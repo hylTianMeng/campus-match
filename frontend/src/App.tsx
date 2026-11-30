@@ -5,7 +5,6 @@ import { Guard, Empty } from './components/ui';
 import { Discover } from './pages/Discover';
 import { Auth } from './pages/Auth';
 import { Register } from './pages/Register';
-import { Verify } from './pages/Verify';
 import { Forgot } from './pages/Forgot';
 import {
   AdminGuard,
@@ -35,14 +34,6 @@ export default function App() {
             <Route path="auth" element={<Auth />} />
             <Route path="register" element={<Register />} />
             <Route path="forgot" element={<Forgot />} />
-            <Route
-              path="verify"
-              element={
-                <Guard>
-                  <Verify />
-                </Guard>
-              }
-            />
             <Route
               path="admin"
               element={

@@ -15,7 +15,7 @@ export function People() {
   const classmates = data.data?.filter((person) => person.id !== user?.id);
   return (
     <>
-      <Header title="找到同频的同学" sub="用技能和兴趣建立连接。仅展示允许被搜索的认证用户。" />
+      <Header title="找到同频的同学" sub="用技能和兴趣建立连接。仅展示允许被搜索的同学。" />
       <div className="panel">
         <form
           className="search"

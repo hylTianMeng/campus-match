@@ -94,7 +94,7 @@ CREATE INDEX IF NOT EXISTS inbox ON messages(recipient_id,sender_id,id);
 CREATE TABLE IF NOT EXISTS email_codes(
  id INTEGER PRIMARY KEY,
  email TEXT NOT NULL,
- purpose TEXT NOT NULL CHECK(purpose IN ('verify','reset')),
+ purpose TEXT NOT NULL CHECK(purpose IN ('verify','reset','register')),
  code_hash TEXT NOT NULL,
  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
  expires_at TEXT NOT NULL,
