@@ -214,7 +214,10 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
             <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
               <time dateTime={m.created_at}>{date(m.created_at)}</time>
               <div className="chat-message-content">
-                <Avatar name={m.sender_name} />
+                <Avatar
+                  name={m.sender_name}
+                  url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
+                />
                 <div className="message">
                   <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
                     {m.sender_name}
