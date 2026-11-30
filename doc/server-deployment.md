@@ -62,3 +62,55 @@ sudo nginx -t
 - 手机端聊天页面无横向溢出。
 
 本次发布包含会话未读数、固定聊天区与自动滚动、发送状态恢复、双向私信拉黑、管理员拉黑权限限制及页面空状态清理。发布使用已提交的 `develop` 代码。
+
+## 邮箱验证独立实例（8082 端口）
+
+为在服务器上验证「校园邮箱验证码」与「邮件找回密码」，额外部署了一个独立实例，运行在 8082 端口，与 8081 的主实例互不影响、共用同一数据库。
+
+- 应用地址为 http://82.157.161.154:8082/ 。
+- 健康检查地址为 http://82.157.161.154:8082/api/health 。
+
+### 与 8081 主实例的差异
+
+| 内容 | 8081（主实例） | 8082（邮箱验证实例） |
+| --- | --- | --- |
+| 后端 systemd 服务 | `campus-match-a7.service` | `campus-match-a7-mail.service` |
+| 后端端口 | `127.0.0.1:8017` | `127.0.0.1:8018` |
+| Nginx 配置 | `campus-match-a7` | `campus-match-a7-mail` |
+| 环境变量文件 | `shared/app.env` | `shared/app-mail.env` |
+| 邮箱验证端点 | Nginx 拦截返回 503 | 走真实 SMTP 发送 |
+| 数据库 | `shared/campuscrew.sqlite3` | 同一个（数据共享） |
+
+### 部署方式
+
+配置模板位于仓库 `deploy/` 目录：
+
+- `deploy/app-mail.env.example` — SMTP 环境变量模板（复制为 `shared/app-mail.env` 并填入真实 SMTP 配置）
+- `deploy/campus-match-a7-mail.service` — systemd 服务文件（复用 `current` 代码，端口 8018）
+- `deploy/campus-match-a7-mail.nginx` — Nginx 配置（监听 8082，不拦截邮箱端点）
+
+部署步骤（SSH 登录服务器后执行）：
+
+```sh
+# 1. 写入 SMTP 环境变量（参考 deploy/app-mail.env.example，填写真实值）
+sudo install -m 600 deploy/app-mail.env /home/ubuntu/campus-match/shared/app-mail.env
+
+# 2. 安装 systemd 服务并启动
+sudo install -m 644 deploy/campus-match-a7-mail.service /etc/systemd/system/campus-match-a7-mail.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now campus-match-a7-mail
+
+# 3. 安装 Nginx 配置并生效
+sudo install -m 644 deploy/campus-match-a7-mail.nginx /etc/nginx/sites-available/campus-match-a7-mail
+sudo ln -sfn /etc/nginx/sites-available/campus-match-a7-mail /etc/nginx/sites-enabled/campus-match-a7-mail
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### 验证邮箱验证
+
+1. 访问 http://82.157.161.154:8082/ 注册一个真实可收信的校园邮箱账号。
+2. 进入「完成校园认证」，点击「发送验证码」。
+3. 验证码邮件由配置的 SMTP 发件邮箱发出，登录邮箱查收并输入验证码完成认证。
+4. 亦可通过「找回密码」输入已存在的校园邮箱，收到重置码邮件验证 SMTP 链路。
+
+注意：`shared/app-mail.env` 含 SMTP 授权码，权限为 `600` 且不应提交到仓库。示例中的发件邮箱为个人 QQ 邮箱，正式交付时应替换为学校邮箱或团队专用邮箱。

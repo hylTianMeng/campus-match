@@ -1,0 +1,24 @@
+[Unit]
+Description=Campus Match A7 Mail API (SMTP enabled)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/campus-match/current/backend
+EnvironmentFile=/home/ubuntu/campus-match/shared/app-mail.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/campus-match/current/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8018 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/campus-match/shared
+
+[Install]
+WantedBy=multi-user.target

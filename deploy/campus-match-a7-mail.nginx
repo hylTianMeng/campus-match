@@ -1,0 +1,28 @@
+server {
+    listen 8082;
+    listen [::]:8082;
+    server_name 82.157.161.154;
+    root /var/www/campus-match/current;
+    index index.html;
+    client_max_body_size 10m;
+    access_log /var/log/nginx/campus-match-a7-mail.access.log;
+    error_log /var/log/nginx/campus-match-a7-mail.error.log;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+
+    # 注意：与 8081 的 campus-match-a7 配置不同，这里不拦截 /api/auth/verify/send
+    # 和 /api/auth/reset/request，邮箱验证与找回密码走真实 SMTP 发送。
+    location /api/ {
+        proxy_pass http://127.0.0.1:8018;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+}
