@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from ..auth import current_user, student, own_user, hash_password, verify_password
 from ..db import get_db, get_db_readonly, now
 from ..emailing import SMTP_ENABLED, hash_code, is_campus_email, make_code, send_code
-from ..schemas import Register, ResetPassword, ResetRequest, VerifyCode, DeleteAccount
+from ..schemas import Register, RegisterConfirm, ResetPassword, ResetRequest, DeleteAccount
 from .auth import start_session
 
 router = APIRouter(prefix="/api", tags=["账户"])
@@ -85,14 +85,40 @@ def _consume_code(db, email, purpose, code):
     return row
 
 
-@router.post("/auth/register", status_code=201)
-def register(data: Register, response: Response, db=Depends(get_db)):
+@router.post("/auth/register/request")
+def register_request(data: Register, db=Depends(get_db)):
+    """注册第一步：校验校园邮箱并发送注册验证码。
+
+    此阶段不创建账号，只记录一条与邮箱绑定的待验证验证码。
+    """
     email = data.email.lower().strip()
     if not is_campus_email(email):
         raise HTTPException(422, "仅支持校园邮箱注册")
+    if db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+        raise HTTPException(409, "该邮箱已注册")
+    if _cooldown_active(db, email, "register"):
+        raise HTTPException(429, "请稍后再试")
+    code = _insert_code(db, email, "register", None)
+    send_code(email, code, "register")
+    result = {"ok": True}
+    if not SMTP_ENABLED:
+        result["dev_code"] = code
+    return result
+
+
+@router.post("/auth/register/confirm", status_code=201)
+def register_confirm(data: RegisterConfirm, response: Response, db=Depends(get_db)):
+    """注册第二步：校验注册验证码，创建账号（verified=1）并登录。
+
+    注册与校园认证合二为一，账号一经创建即为已认证状态。
+    """
+    email = data.email.lower().strip()
+    if not is_campus_email(email):
+        raise HTTPException(422, "仅支持校园邮箱注册")
+    _consume_code(db, email, "register", data.code)
     try:
         user_id = db.execute(
-            "INSERT INTO users(email,password_hash,name,verified) VALUES(?,?,?,0)",
+            "INSERT INTO users(email,password_hash,name,verified) VALUES(?,?,?,1)",
             (email, hash_password(data.password), data.name),
         ).lastrowid
     except sqlite3.IntegrityError:
@@ -100,32 +126,6 @@ def register(data: Register, response: Response, db=Depends(get_db)):
     user = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     start_session(db, response, user)
     return own_user(user)
-
-
-@router.post("/auth/verify/send")
-def send_verify(user=Depends(current_user), db=Depends(get_db)):
-    if user["verified"]:
-        raise HTTPException(409, "已完成校园认证")
-    email = user["email"]
-    if _cooldown_active(db, email, "verify"):
-        raise HTTPException(429, "请稍后再试")
-    code = _insert_code(db, email, "verify", user["id"])
-    send_code(email, code, "verify")
-    result = {"ok": True}
-    if not SMTP_ENABLED:
-        result["dev_code"] = code
-    return result
-
-
-@router.post("/auth/verify/check")
-def check_verify(data: VerifyCode, user=Depends(current_user), db=Depends(get_db)):
-    if user["banned"]:
-        raise HTTPException(403, "账号当前只读")
-    if user["verified"]:
-        raise HTTPException(409, "已完成校园认证")
-    _consume_code(db, user["email"], "verify", data.code)
-    db.execute("UPDATE users SET verified=1 WHERE id=?", (user["id"],))
-    return own_user(db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone())
 
 
 @router.post("/auth/reset/request")

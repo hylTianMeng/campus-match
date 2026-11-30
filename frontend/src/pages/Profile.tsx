@@ -68,7 +68,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
           <Avatar name={user!.name} url={avatarPreview || user!.avatar_url} className="lg" />
           <div>
             <b>{user!.name}</b>
-            <p className="small">{user!.verified ? '校园身份已认证' : '待校园认证'} · 本人账号</p>
+            <p className="small">本人账号</p>
           </div>
         </div>
         {!settings && (
@@ -177,7 +177,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               </label>
             ))}
             <p className="small muted" style={{ margin: '16px 0' }}>
-              申请记录及申请补充资料始终保持私有。主动添加到个人主页的网页和附件会向认证同学展示。
+              申请记录及申请补充资料始终保持私有。主动添加到个人主页的网页和附件会向同学展示。
             </p>
           </>
         ) : (
