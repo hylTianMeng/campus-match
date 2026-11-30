@@ -53,6 +53,10 @@ def migrate(db):
     # here; remove the stale 1 row instead of UPDATE-ing it into a PK conflict.
     db.execute("DELETE FROM schema_version WHERE version<2")
     db.execute("INSERT OR IGNORE INTO schema_version VALUES(2)")
+    # 注册即认证：新流程下账号创建时 verified 恒为 1。存量未注销账号统一补齐，
+    # 已注销账号（deleted_at 非空）的 verified 已被置 0，不在此列，保持不动。
+    # 幂等：重复执行只是把已为 1 的值再次写成 1，无害。
+    db.execute("UPDATE users SET verified=1 WHERE deleted_at IS NULL")
     db.commit()
 
 
@@ -77,6 +81,31 @@ def init_db():
                 db.execute("UPDATE posts SET updated_at=created_at WHERE updated_at=''")
             # A 模块（账号）迁移：is_admin / avatar_path / deleted_at + schema_version=2。
             migrate(db)
+            # 注册验证码：旧库 email_codes 的 purpose 约束不含 'register'，需整表重建。
+            codes_sql = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='email_codes'"
+            ).fetchone()
+            if codes_sql and "register" not in codes_sql["sql"]:
+                db.executescript(
+                    """
+                    CREATE TABLE email_codes_rebuilt(
+                        id INTEGER PRIMARY KEY,
+                        email TEXT NOT NULL,
+                        purpose TEXT NOT NULL CHECK(purpose IN ('verify','reset','register')),
+                        code_hash TEXT NOT NULL,
+                        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                        expires_at TEXT NOT NULL,
+                        attempts INTEGER NOT NULL DEFAULT 0,
+                        consumed INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL
+                    );
+                    INSERT INTO email_codes_rebuilt(id,email,purpose,code_hash,user_id,expires_at,attempts,consumed,created_at)
+                        SELECT id,email,purpose,code_hash,user_id,expires_at,attempts,consumed,created_at FROM email_codes;
+                    DROP TABLE email_codes;
+                    ALTER TABLE email_codes_rebuilt RENAME TO email_codes;
+                    CREATE INDEX IF NOT EXISTS email_code_lookup ON email_codes(email, purpose, consumed);
+                    """
+                )
             additions = {
                 "posts": {"taken_down": "INTEGER NOT NULL DEFAULT 0"},
                 "applications": {"resources": "TEXT NOT NULL DEFAULT '[]'"},

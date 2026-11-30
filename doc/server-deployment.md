@@ -52,7 +52,7 @@ sudo nginx -t
 
 在 `shared/app.env` 中填入 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASSWORD` 与 `MAIL_FROM`，保留 `SMTP_ENABLED=1`。当前邮件实现要求 SMTP 支持 STARTTLS，通常使用 587 端口。
 
-配置并测试邮件发送后，移除本项目 Nginx 配置中 `/api/auth/verify/send` 与 `/api/auth/reset/request` 两个返回 503 的精确匹配段，执行 `sudo nginx -t`，随后重新加载 Nginx 并重启后端。
+配置并测试邮件发送后，移除本项目 Nginx 配置中 `/api/auth/register/request` 与 `/api/auth/reset/request` 两个返回 503 的精确匹配段，执行 `sudo nginx -t`，随后重新加载 Nginx 并重启后端。
 
 ## 部署验证
 
@@ -109,8 +109,8 @@ sudo nginx -t && sudo systemctl reload nginx
 ### 验证邮箱验证
 
 1. 访问 http://82.157.161.154:8082/ 注册一个真实可收信的校园邮箱账号。
-2. 进入「完成校园认证」，点击「发送验证码」。
-3. 验证码邮件由配置的 SMTP 发件邮箱发出，登录邮箱查收并输入验证码完成认证。
+2. 在注册表单填写邮箱、昵称和密码，点击「发送验证码」。
+3. 验证码邮件由配置的 SMTP 发件邮箱发出，登录邮箱查收并输入验证码，点击「完成注册并登录」即建号并完成认证。
 4. 亦可通过「找回密码」输入已存在的校园邮箱，收到重置码邮件验证 SMTP 链路。
 
 注意：`shared/app-mail.env` 含 SMTP 授权码，权限为 `600` 且不应提交到仓库。示例中的发件邮箱为个人 QQ 邮箱，正式交付时应替换为学校邮箱或团队专用邮箱。

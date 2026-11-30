@@ -19,7 +19,7 @@ class Register(Input):
     name: str = Field(min_length=1, max_length=40)
 
 
-class VerifyCode(Input):
+class RegisterConfirm(Register):
     code: str = Field(pattern=r"^\d{6}$")
 
 

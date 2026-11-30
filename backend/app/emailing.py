@@ -10,6 +10,7 @@ import os
 import secrets
 import smtplib
 from email.message import EmailMessage
+from fastapi import HTTPException
 
 CAMPUS_DOMAINS = [
     domain.strip().lower()
@@ -48,7 +49,11 @@ def send_code(email: str, code: str, purpose: str) -> None:
     user = os.getenv("SMTP_USER", "")
     password = os.getenv("SMTP_PASSWORD", "")
     mail_from = os.getenv("MAIL_FROM", user or "noreply@campuscrew.local")
-    subject = "校园认证验证码" if purpose == "verify" else "密码重置验证码"
+    subject = {
+        "verify": "校园认证验证码",
+        "register": "注册验证码",
+        "reset": "密码重置验证码",
+    }.get(purpose, "验证码")
     body = f"您的 CampusCrew 验证码是：{code}（10 分钟内有效）。"
 
     message = EmailMessage()
@@ -57,8 +62,18 @@ def send_code(email: str, code: str, purpose: str) -> None:
     message["To"] = email
     message.set_content(body)
 
-    with smtplib.SMTP(host, port, timeout=15) as server:
-        server.starttls()
-        if user:
-            server.login(user, password)
-        server.send_message(message)
+    try:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            server.starttls()
+            if user:
+                server.login(user, password)
+            server.send_message(message)
+    except smtplib.SMTPRecipientsRefused:
+        # 收件邮箱不存在/被拒绝（如 550 Mailbox unavailable），属于用户输入问题。
+        raise HTTPException(422, "该邮箱无法接收邮件，请检查邮箱地址是否正确")
+    except smtplib.SMTPException:
+        # 认证失败、STARTTLS 不支持、发送被拒等 SMTP 服务端问题。
+        raise HTTPException(502, "邮件服务暂时不可用，请稍后重试")
+    except OSError:
+        # 连接被拒、DNS 失败、超时等网络层问题，同样按服务不可用处理。
+        raise HTTPException(502, "邮件服务暂时不可用，请稍后重试")

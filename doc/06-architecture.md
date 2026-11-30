@@ -57,9 +57,8 @@ flowchart TD
 
 | 能力 | API | 页面或入口 |
 | --- | --- | --- |
-| 注册 | `POST /api/auth/register` | `/register` |
+| 注册 | `POST /api/auth/register/request`、`/register/confirm` | `/register` |
 | 登录退出和资料 | `/api/auth/login`、`/logout`、`/me` | `/auth`、个人中心 |
-| 认证发码和校验 | `POST /api/auth/verify/send`、`/verify/check` | `/verify` |
 | 找回密码 | `POST /api/auth/reset/request`、`/reset/confirm` | `/forgot` |
 | 头像上传删除 | `POST/DELETE /api/auth/avatar` | `/profile` |
 | 头像读取 | `GET /api/users/{user_id}/avatar` | 公共 Avatar 组件 |

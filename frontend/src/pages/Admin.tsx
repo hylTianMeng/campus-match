@@ -104,10 +104,7 @@ export function Admin() {
                   <td data-label="邮箱">{u.email}</td>
                   <td data-label="院系">{u.dept || '—'}</td>
                   <td data-label="状态">
-                    <Badge color={u.banned ? 'red' : 'green'}>{u.banned ? '已封禁' : '正常'}</Badge>{' '}
-                    <Badge color={u.verified ? 'green' : 'gray'}>
-                      {u.verified ? '已认证' : '未认证'}
-                    </Badge>
+                    <Badge color={u.banned ? 'red' : 'green'}>{u.banned ? '已封禁' : '正常'}</Badge>
                   </td>
                   <td data-label="角色">{u.is_admin ? '管理员' : '普通用户'}</td>
                   <td data-label="操作">
