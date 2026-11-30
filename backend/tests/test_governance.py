@@ -365,6 +365,16 @@ def test_legacy_migration_and_notification_transaction(client):
             is None
         )
     notice_id = client.get("/api/notices").json()[0]["id"]
+    with connect() as db:
+        notify(db, 1, "arrived after viewing")
+    login(client, "shen")
+    assert client.post("/api/notices/read-displayed", json=[notice_id]).status_code == 200
+    login(client)
+    assert not next(n for n in client.get("/api/notices").json() if n["id"] == notice_id)["is_read"]
+    assert client.post("/api/notices/read-displayed", json=[notice_id]).status_code == 200
+    notices = client.get("/api/notices").json()
+    assert next(n for n in notices if n["id"] == notice_id)["is_read"]
+    assert not next(n for n in notices if n["body"] == "arrived after viewing")["is_read"]
     assert client.post(f"/api/notices/{notice_id}/read", json={}).status_code == 200
     login(client, "shen")
     assert client.post(f"/api/notices/{notice_id}/read", json={}).status_code == 404
