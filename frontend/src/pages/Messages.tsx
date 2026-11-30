@@ -24,6 +24,24 @@ function Notices() {
   const [busy, setBusy] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
   const { toast } = useSession();
+  const displayedUnread = useRef(new Set<number>());
+  const notify = useRef(toast);
+  useLayoutEffect(() => {
+    notify.current = toast;
+    for (const notice of data.data ?? []) {
+      if (!notice.is_read) displayedUnread.current.add(notice.id);
+    }
+  }, [data.data, toast]);
+  useEffect(() => {
+    const ids = displayedUnread.current;
+    return () => {
+      if (!ids.size) return;
+      void write('/notices/read-displayed', 'POST', [...ids])
+        .then(refreshInbox)
+        .catch((error: Error) => notify.current(error.message));
+      ids.clear();
+    };
+  }, []);
   const hasUnread = !!data.data?.some((n) => !n.is_read);
   async function mark(id: number) {
     setBusy(true);

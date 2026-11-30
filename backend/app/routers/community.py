@@ -98,6 +98,13 @@ def read_notices(user=Depends(current_user), db=Depends(get_db)):
     return {'ok': True}
 
 
+@router.post('/notices/read-displayed')
+def read_displayed_notices(ids: list[int], user=Depends(current_user), db=Depends(get_db)):
+    db.executemany('UPDATE notices SET is_read=1 WHERE id=? AND user_id=? AND is_read=0',
+                   ((notice_id, user['id']) for notice_id in ids))
+    return {'ok': True}
+
+
 @router.post('/notices/{notice_id}/read')
 def read_notice(notice_id: int, user=Depends(current_user), db=Depends(get_db)):
     if not db.execute('UPDATE notices SET is_read=1 WHERE id=? AND user_id=?', (notice_id, user['id'])).rowcount:
