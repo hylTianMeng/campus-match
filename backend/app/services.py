@@ -131,9 +131,10 @@ def ensure_group_chat(db, post, user_id, role_name="成员"):
         chat_id = chat["id"]
         title = post["title"]
     db.execute(
-        """INSERT INTO chat_members(chat_id,user_id,role_name) VALUES(?,?,?)
+        """INSERT INTO chat_members(chat_id,user_id,role_name,history_after_id)
+           SELECT ?,?,?,coalesce(max(id),0) FROM chat_messages WHERE chat_id=?
            ON CONFLICT(chat_id,user_id) DO UPDATE SET role_name=excluded.role_name""",
-        (chat_id, user_id, role_name),
+        (chat_id, user_id, role_name, chat_id),
     )
     if user_id != post["owner_id"]:
         notify(

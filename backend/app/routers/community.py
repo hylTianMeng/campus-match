@@ -122,7 +122,7 @@ def unread(user=Depends(current_user), db=Depends(get_db_readonly)):
     chats = db.execute('''SELECT count(*) FROM chat_messages x
         JOIN chat_members m ON m.chat_id=x.chat_id AND m.user_id=? AND m.deleted_at IS NULL
         JOIN group_chats c ON c.id=m.chat_id AND c.retention_until IS NULL
-        WHERE x.id>m.last_read_id AND x.sender_id<>m.user_id
+        WHERE x.id>max(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
           AND x.id NOT IN (
               SELECT d.message_id FROM chat_message_deletions d
               WHERE d.chat_id=m.chat_id AND d.user_id=m.user_id

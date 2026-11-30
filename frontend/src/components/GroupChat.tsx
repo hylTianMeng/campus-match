@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
+import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
 import type { ChatInfo, ChatMessage } from '../types';
 import { Avatar, ErrorNote, LoadState, Modal, date } from './ui';
@@ -88,7 +88,10 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
           setError('');
           if (reset || received.length) refreshInbox();
         } catch (e) {
-          if (active) setError((e as Error).message);
+          if (active) {
+            if (e instanceof ApiError && (e.status === 403 || e.status === 404)) setMessages([]);
+            setError((e as Error).message);
+          }
         } finally {
           if (active) setLoading(false);
         }
@@ -106,7 +109,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
       clearInterval(timer);
       loadMessages.current = async () => {};
     };
-  }, [chatId]);
+  }, [chatId, info.data?.history_after_id]);
 
   async function send() {
     const data = info.data;
@@ -208,7 +211,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
         }}
       >
         <LoadState loading={loading} />
-        {messages.map((m) => {
+        {messages.filter((m) => m.id > (data?.history_after_id ?? 0)).map((m) => {
           const isOwn = m.sender_id === user!.id;
           return (
             <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>

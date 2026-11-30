@@ -979,15 +979,26 @@ def test_revoke_give_up_and_ban_update_membership(client):
     chat_id = group_of(client)["id"]
     # 撤销录取 → 移出群聊
     login(client, "chen")
+    history = f"/api/chats/{chat_id}/messages"
+    assert client.post(f"/api/chats/{chat_id}", json={"body": "退出前"}).status_code == 201
     assert decision(client, app_id, "revoke").status_code == 200
+    assert client.post(f"/api/chats/{chat_id}", json={"body": "离群期间"}).status_code == 201
     login(client, "shen")
     assert client.get("/api/chats").json() == []
     assert client.get(f"/api/chats/{chat_id}/info").status_code == 403
     # 重新录取恢复成员资格；封禁自动禁言、解封恢复
     login(client, "shen")
     app_id2 = apply(client, post)
+    assert client.get(history).status_code == 403
     login(client, "chen")
     assert decision(client, app_id2, "accept").status_code == 200
+    assert len(client.get(history).json()) == 2
+    login(client, "shen")
+    assert client.get(history).json() == []
+    assert group_of(client)["last_body"] is None
+    assert client.get("/api/unread").json()["chats"] == 0
+    assert client.post(f"/api/chats/{chat_id}", json={"body": "重新加入后"}).status_code == 201
+    assert [m["body"] for m in client.get(history).json()] == ["重新加入后"]
     with connect() as db:
         user_id = db.execute("SELECT id FROM users WHERE email='shen@example.test'").fetchone()["id"]
     login(client, "lin")
