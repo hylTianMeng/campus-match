@@ -498,6 +498,16 @@ textarea {
   margin-top: auto;
   font-size: 12px;
 }
+.card-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cardfoot > .link {
+  flex-shrink: 0;
+}
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 305px;
