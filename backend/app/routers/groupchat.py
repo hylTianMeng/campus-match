@@ -55,18 +55,18 @@ def chat_view(db, chat, post, member=None):
     """群聊信息视图；member 为当前请求者成员行（可为 None，管理员视角）。"""
     owner = db.execute("SELECT * FROM users WHERE id=?", (post["owner_id"],)).fetchone()
     members = db.execute(
-        """SELECT m.user_id,m.muted,m.role_name,m.deleted_at,u.name,u.avatar_path
+        """SELECT u.id,m.muted,m.role_name,m.deleted_at,u.name,u.avatar_path
            FROM chat_members m JOIN users u ON u.id=m.user_id
            WHERE m.chat_id=? ORDER BY (m.user_id=?) DESC, m.user_id""",
         (chat["id"], post["owner_id"]),
     ).fetchall()
     member_list = [
         {
-            "id": row["user_id"],
+            "id": row["id"],
             "name": row["name"],
             "avatar_url": avatar_url(row),
-            "is_owner": row["user_id"] == post["owner_id"],
-            "role_name": "发布者" if row["user_id"] == post["owner_id"] else row["role_name"],
+            "is_owner": row["id"] == post["owner_id"],
+            "role_name": "发布者" if row["id"] == post["owner_id"] else row["role_name"],
             "muted": bool(row["muted"]),
             "left": bool(row["deleted_at"]),
         }

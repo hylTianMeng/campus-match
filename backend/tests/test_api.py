@@ -867,6 +867,10 @@ def group_of(client):
 
 
 def test_group_chat_created_on_accept_and_messaging_flow(client):
+    login(client, "shen")
+    applicant_id = client.get("/api/auth/me").json()["id"]
+    with connect() as db:
+        db.execute("UPDATE users SET avatar_path=? WHERE id=?", ("test-avatar.png", applicant_id))
     post, _app = accept_into(client)
     # 发布者与录取者都进入群聊
     login(client, "chen")
@@ -878,6 +882,9 @@ def test_group_chat_created_on_accept_and_messaging_flow(client):
     info = client.get(f"/api/chats/{chat_id}/info").json()
     assert info["post_id"] == post["id"] and info["can_delete"] is False
     assert len(info["members"]) == 2
+    applicant = next(m for m in info["members"] if m["id"] == applicant_id)
+    assert applicant["avatar_url"] == f"/api/users/{applicant_id}/avatar"
+    assert next(m for m in info["members"] if m["is_owner"])["avatar_url"] is None
     assert any(m["is_owner"] and m["name"] == "陈书宁" for m in info["members"])
     # 成员互发消息、已读水位、未读计数
     assert client.post(f"/api/chats/{chat_id}", json={"body": "大家好"}).status_code == 201
