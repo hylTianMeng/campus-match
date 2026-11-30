@@ -118,6 +118,7 @@ def chat_view(db, chat, post, member=None):
         "is_owner": bool(member and member["user_id"] == post["owner_id"]),
     }
     if member:
+        view["history_after_id"] = member["history_after_id"]
         view["muted"] = bool(member["muted"])
         view["last_read_id"] = member["last_read_id"]
     return view
@@ -131,19 +132,19 @@ def my_chats(user=Depends(current_user), db=Depends(get_db_readonly)):
         for row in db.execute(
             """SELECT c.id,c.post_id,c.read_only,c.dissolved_at,c.retention_until,
                p.title,p.status AS post_status,
-               (SELECT max(id) FROM chat_messages x WHERE x.chat_id=c.id) AS last_id,
-               (SELECT body FROM chat_messages x WHERE x.chat_id=c.id
+               (SELECT max(id) FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id) AS last_id,
+               (SELECT body FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
                  AND x.id NOT IN (
                      SELECT d.message_id FROM chat_message_deletions d
                      WHERE d.chat_id=c.id AND d.user_id=m.user_id
                  ) ORDER BY id DESC LIMIT 1) AS last_body,
-               (SELECT created_at FROM chat_messages x WHERE x.chat_id=c.id
+               (SELECT created_at FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
                  AND x.id NOT IN (
                      SELECT d.message_id FROM chat_message_deletions d
                      WHERE d.chat_id=c.id AND d.user_id=m.user_id
                  ) ORDER BY id DESC LIMIT 1) AS last_at,
                (SELECT count(*) FROM chat_messages x
-                 WHERE x.chat_id=c.id AND x.id>m.last_read_id AND x.sender_id<>m.user_id
+                 WHERE x.chat_id=c.id AND x.id>max(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
                    AND x.id NOT IN (
                        SELECT d.message_id FROM chat_message_deletions d
                        WHERE d.chat_id=c.id AND d.user_id=m.user_id
@@ -172,7 +173,7 @@ def chat_messages(
     user=Depends(current_user),
     db=Depends(get_db_readonly),
 ):
-    require_membership(db, chat_id, user["id"])
+    _, member = require_membership(db, chat_id, user["id"])
     return [
         dict(row)
         for row in db.execute(
@@ -184,7 +185,7 @@ def chat_messages(
                      WHERE chat_id=? AND user_id=?
                  )
                ORDER BY m.id LIMIT 200""",
-            (chat_id, after, chat_id, user["id"]),
+            (chat_id, max(after, member["history_after_id"]), chat_id, user["id"]),
         )
     ]
 
@@ -194,9 +195,9 @@ def delete_chat_message(
     chat_id: int, message_id: int, user=Depends(student), db=Depends(get_db)
 ):
     """成员单方面删除一条群聊消息（仅自己不再可见，其他成员与管理员不受影响）。"""
-    require_membership(db, chat_id, user["id"])
+    _, member = require_membership(db, chat_id, user["id"])
     message = db.execute(
-        "SELECT id FROM chat_messages WHERE id=? AND chat_id=?", (message_id, chat_id)
+        "SELECT id FROM chat_messages WHERE id=? AND chat_id=? AND id>?", (message_id, chat_id, member["history_after_id"])
     ).fetchone()
     if not message:
         raise HTTPException(404, "消息不存在")
@@ -209,16 +210,18 @@ def delete_chat_message(
 
 @router.post("/chats/{chat_id}", status_code=201)
 def send_chat_message(chat_id: int, data: Message, user=Depends(student), db=Depends(get_db)):
+    chat, member = require_membership(db, chat_id, user["id"])
     if data.client_id:
         existing = db.execute(
             "SELECT id,body FROM chat_messages WHERE chat_id=? AND sender_id=? AND client_id=?",
             (chat_id, user["id"], data.client_id),
         ).fetchone()
         if existing:
+            if existing["id"] <= member["history_after_id"]:
+                raise HTTPException(409, "请重新发送消息")
             if existing["body"] != data.body:
                 raise HTTPException(409, "请求标识已用于其他消息")
             return {"id": existing["id"]}
-    chat, member = require_membership(db, chat_id, user["id"])
     post = chat_post(db, chat)
     require_interaction(db, post)
     if chat["read_only"] or chat["dissolved_at"] or chat["retention_until"]:

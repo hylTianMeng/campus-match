@@ -77,6 +77,18 @@ def init_db():
                 db.execute("UPDATE posts SET updated_at=created_at WHERE updated_at=''")
             # A 模块（账号）迁移：is_admin / avatar_path / deleted_at + schema_version=2。
             migrate(db)
+            if "history_after_id" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_members)")}:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("ALTER TABLE chat_members ADD COLUMN history_after_id INTEGER NOT NULL DEFAULT 0")
+                    db.execute("""UPDATE chat_members AS m SET history_after_id=(
+                        SELECT coalesce(max(x.id),0) FROM chat_messages x WHERE x.chat_id=m.chat_id
+                        AND x.created_at <= coalesce((
+                            SELECT a.updated_at FROM applications a JOIN group_chats c ON c.post_id=a.post_id
+                            WHERE c.id=m.chat_id AND a.user_id=m.user_id AND a.status='accepted'
+                        ), '9999')
+                    ) WHERE m.user_id<>(SELECT p.owner_id FROM group_chats c JOIN posts p ON p.id=c.post_id
+                                        WHERE c.id=m.chat_id)""")
             additions = {
                 "posts": {"taken_down": "INTEGER NOT NULL DEFAULT 0"},
                 "applications": {"resources": "TEXT NOT NULL DEFAULT '[]'"},

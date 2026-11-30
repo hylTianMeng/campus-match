@@ -79,7 +79,7 @@ def create_report(data: ReportCreate, user=Depends(student), db=Depends(get_db))
             """SELECT m.*,c.post_id AS chat_post_id,p.title AS chat_title FROM chat_messages m
                JOIN group_chats c ON c.id=m.chat_id JOIN posts p ON p.id=c.post_id
                WHERE m.id=? AND EXISTS(
-                   SELECT 1 FROM chat_members v WHERE v.chat_id=m.chat_id AND v.user_id=? AND v.deleted_at IS NULL)""",
+                   SELECT 1 FROM chat_members v WHERE v.chat_id=m.chat_id AND v.user_id=? AND m.id>v.history_after_id AND v.deleted_at IS NULL)""",
             (data.target_id, user["id"]),
         ).fetchone()
         if not message:

@@ -135,6 +135,7 @@ CREATE INDEX IF NOT EXISTS group_chats_retention ON group_chats(retention_until)
 CREATE TABLE IF NOT EXISTS chat_members(
  chat_id INTEGER NOT NULL REFERENCES group_chats(id) ON DELETE CASCADE,
  user_id INTEGER NOT NULL REFERENCES users(id),
+ history_after_id INTEGER NOT NULL DEFAULT 0,
  last_read_id INTEGER NOT NULL DEFAULT 0,
  muted INTEGER NOT NULL DEFAULT 0,
  role_name TEXT NOT NULL DEFAULT '',

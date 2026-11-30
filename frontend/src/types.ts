@@ -182,6 +182,7 @@ export interface ChatInfo {
   can_delete: boolean;
   is_owner: boolean;
   muted?: boolean;
+  history_after_id?: number;
   last_read_id?: number;
 }
 export interface ChatMessage {
