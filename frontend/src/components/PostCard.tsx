@@ -53,8 +53,9 @@ export function PostCard({ post }: { post: Post }) {
         {post.place || '地点待定'}
       </div>
       <div className="cardfoot">
-        <span>
-          <Avatar name={post.owner.name} url={post.owner.avatar_url} /> {post.owner.name}
+        <span className="card-author">
+          <Avatar name={post.owner.name} url={post.owner.avatar_url} />
+          <span>{post.owner.name}</span>
         </span>
         <Link className="link" to={'/detail/' + post.id}>
           查看招募 ↗
