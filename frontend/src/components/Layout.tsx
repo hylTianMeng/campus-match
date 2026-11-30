@@ -2,10 +2,11 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useEffect, useState } from 'react';
 import { useSession } from '../context';
 import { useData, MESSAGE_POLL_MS } from '../api';
-import { Avatar } from './ui';
+import { Avatar, Modal } from './ui';
 export function Layout() {
   const { user, logout, toast } = useSession();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { data, refresh } = useData<{ total: number }>(user ? '/unread' : null, MESSAGE_POLL_MS);
@@ -18,6 +19,7 @@ export function Layout() {
   }, [pathname]);
 
   async function handleLogout() {
+    setConfirmLogout(false);
     setLoggingOut(true);
     try {
       await logout();
@@ -81,7 +83,7 @@ export function Layout() {
                 type="button"
                 className="btn secondary"
                 disabled={loggingOut}
-                onClick={handleLogout}
+                onClick={() => setConfirmLogout(true)}
               >
                 退出登录
               </button>
@@ -98,6 +100,15 @@ export function Layout() {
           )}
         </div>
       </header>
+      {user && confirmLogout && (
+        <Modal title="退出登录" onClose={() => setConfirmLogout(false)}>
+          <p>您确定要退出当前账号吗？</p>
+          <div className="actions">
+            <button className="btn secondary" onClick={() => setConfirmLogout(false)}>取消</button>
+            <button className="btn danger" onClick={handleLogout}>确认退出</button>
+          </div>
+        </Modal>
+      )}
       <main className="wrap">
         <Outlet />
       </main>
