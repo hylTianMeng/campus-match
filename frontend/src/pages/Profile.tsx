@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { uploadAvatar, removeAvatar, write } from '../api';
+import { uploadAvatar, removeAvatar, useData, write } from '../api';
 import { useSession } from '../context';
 import type { User, ResourceItem } from '../types';
+import { Combobox } from '../components/Combobox';
 import { ResourceEditor } from '../components/ResourceEditor';
 import { Header, Field, ErrorNote, Modal, Avatar, tagsFrom } from '../components/ui';
 export function Profile({ settings = false }: { settings?: boolean }) {
   const { user, setUser, toast } = useSession();
+  const options = useData<{ schools: string[] }>(settings ? null : '/role-options');
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
   // 初始值用空字段兜底，避免 user 为 null 时崩溃；真实数据由下方 useEffect 填充。
@@ -183,21 +185,15 @@ export function Profile({ settings = false }: { settings?: boolean }) {
         ) : (
           <>
             <div className="formgrid">
-              {(
-                [
-                  ['name', '昵称 *'],
-                  ['dept', '院系'],
-                  ['year', '年级'],
-                ] as const
-              ).map(([key, label]) => (
-                <Field key={key} label={label}>
-                  <input
-                    required={key === 'name'}
-                    value={form[key]}
-                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                  />
-                </Field>
-              ))}
+              <Field label="昵称 *">
+                <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+              </Field>
+              <Combobox label="院系" value={form.dept} options={options.data?.schools ?? []}
+                searchPlaceholder="搜索院系名称" disabled={!options.data}
+                onChange={dept => setForm({ ...form, dept })} />
+              <Combobox label="年级" value={form.year} options={['大一', '大二', '大三', '大四']}
+                onChange={year => setForm({ ...form, year })} />
+              {options.error && <ErrorNote error={options.error.message} />}
               <Field label="技能与兴趣标签">
                 <input
                   value={tagsText}

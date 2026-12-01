@@ -1,3 +1,4 @@
+from .academic import display_grade
 import hashlib
 import hmac
 import json
@@ -75,7 +76,8 @@ def avatar_url(user):
 
 def public_user(user):
     return {
-        **{k: user[k] for k in ("id", "name", "dept", "year", "bio")},
+        **{k: user[k] for k in ("id", "name", "dept", "bio")},
+        "year": display_grade(user["year"]),
         "tags": json.loads(user["tags"]),
         "avatar_url": avatar_url(user),
     }

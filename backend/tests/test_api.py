@@ -1190,3 +1190,28 @@ def test_role_restrictions(client):
         result = client.post(f"/api/posts/{post['id']}/applications",
                              json={"role_id": post["roles"][0]["id"], "message": "申请"})
         assert result.status_code == (201 if year == "大一" and dept == school else 403), result.text
+
+
+def test_profile_academic_choices_and_rollover(client, monkeypatch):
+    from datetime import date
+    from app import academic
+
+    monkeypatch.setattr(academic, "academic_year", lambda day=None: 2026)
+    login(client, "chen")
+    profile = {"name": "测试学生", "dept": "环境学院", "year": "大三"}
+    assert client.patch("/api/auth/me", json=profile).json()["year"] == "大三"
+    for key, invalid in (("year", "研究生"), ("dept", "自定义学院")):
+        assert client.patch("/api/auth/me", json={**profile, key: invalid}).status_code == 422
+    uid = client.get("/api/auth/me").json()["id"]
+    with connect() as db:
+        # Reproduce a legacy literal grade and verify startup normalizes it only once.
+        db.execute("UPDATE users SET year='大三' WHERE id=?", (uid,))
+        init_db()
+        assert db.execute("SELECT year FROM users WHERE id=?", (uid,)).fetchone()[0] == "2024"
+    monkeypatch.setattr(academic, "academic_year", lambda day=None: 2027)
+    init_db()
+    assert client.get("/api/auth/me").json()["year"] == "大四"
+    monkeypatch.undo()
+    assert academic.display_grade("2024 级", date(2026, 8, 31)) == "大二"
+    assert academic.display_grade("2024", date(2026, 9, 1)) == "大三"
+    assert academic.display_grade("2024", date(2028, 9, 1)) == "已毕业"
