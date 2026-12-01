@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { uploadAvatar, removeAvatar, useData, write } from '../api';
 import { useSession } from '../context';
 import type { User, ResourceItem } from '../types';
+import { Combobox } from '../components/Combobox';
 import { ResourceEditor } from '../components/ResourceEditor';
 import { Header, Field, ErrorNote, Modal, Avatar, tagsFrom } from '../components/ui';
 export function Profile({ settings = false }: { settings?: boolean }) {
@@ -187,18 +188,11 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               <Field label="昵称 *">
                 <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
               </Field>
-              {(['dept', 'year'] as const).map(key => {
-                const choices = key === 'dept' ? (options.data?.schools ?? []) : ['大一', '大二', '大三', '大四'];
-                const value = form[key];
-                return <Field key={key} label={key === 'dept' ? '院系' : '年级'}>
-                  <select value={value} disabled={key === 'dept' && !options.data}
-                    onChange={e => setForm({ ...form, [key]: e.target.value })}>
-                    <option value="">未设置</option>
-                    {value && !choices.includes(value) && <option disabled value={value}>{value}</option>}
-                    {choices.map(choice => <option key={choice}>{choice}</option>)}
-                  </select>
-                </Field>;
-              })}
+              <Combobox label="院系" value={form.dept} options={options.data?.schools ?? []}
+                searchPlaceholder="搜索院系名称" disabled={!options.data}
+                onChange={dept => setForm({ ...form, dept })} />
+              <Combobox label="年级" value={form.year} options={['大一', '大二', '大三', '大四']}
+                onChange={year => setForm({ ...form, year })} />
               {options.error && <ErrorNote error={options.error.message} />}
               <Field label="技能与兴趣标签">
                 <input

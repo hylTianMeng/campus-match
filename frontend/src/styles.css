@@ -2096,3 +2096,27 @@ button:disabled {
   box-shadow: 0 4px 18px #0002;
 }
 .school-list-popover:popover-open { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.combo { position: relative; min-width: 0; }
+.combo-trigger {
+  position: relative; width: 100%; text-align: left; padding: 10px 38px 10px 12px;
+  color: var(--muted); background: white; border: 1px solid #ddd4e3; border-radius: 4px;
+}
+.combo-trigger[data-selected="true"] { color: var(--ink); }
+.combo-trigger > svg { position: absolute; right: 12px; top: calc(50% - 9px); transition: transform .15s; }
+.combo-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.combo-trigger:focus-visible, .combo-trigger[aria-expanded="true"] { outline: none; border-color: var(--p); box-shadow: 0 0 0 3px var(--light); }
+.combo-panel {
+  position: absolute; z-index: 20; inset-inline: 0; top: calc(100% + 6px);
+  display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line);
+  border-radius: 10px; background: white; box-shadow: 0 5px 18px #35133e18;
+}
+.combo-panel[data-above="true"] { top: auto; bottom: calc(100% + 6px); }
+.combo-search { margin: 8px; position: relative; }
+.combo-search > svg { position: absolute; top: calc(50% - 9px); left: 10px; color: var(--muted); }
+.combo-search input { padding: 7px 10px 7px 35px; border-radius: 6px; }
+.combo-panel ul { position: relative; list-style: none; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain; }
+.combo-panel li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; padding: 6px 9px; border-radius: 6px; cursor: pointer; }
+.combo-panel li:hover, .combo-panel li[data-active="true"] { background: var(--bg); }
+.combo-panel li[aria-selected="true"] { background: var(--light); color: var(--p); }
+.combo-empty { padding: 4px 12px 12px; color: var(--muted); }
