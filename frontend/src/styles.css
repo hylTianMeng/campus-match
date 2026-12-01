@@ -2057,3 +2057,42 @@ button:disabled {
 .chat-drawer-actions .btn {
   width: 100%;
 }
+.role-restrictions { margin: 18px 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; min-width: 0; background: white; }
+.role-restrictions strong { font-size: 20px; }
+.role-restrictions small { color: var(--muted); }
+.restriction-chips, .school-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.restriction-chips button { border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; background: white; }
+.restriction-chips button[aria-pressed="true"], .school-selection button { color: var(--p); background: #f2ebf6; border-color: #ba99cd; }
+.school-heading { margin: 20px 0 10px; }
+.school-picker { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.school-selection, .school-panel { padding: 14px; }
+.school-selection button { border: 0; border-radius: 8px; padding: 7px 10px; }
+.school-selection .school-toggle { background: transparent; color: inherit; flex: 1; display: flex; align-items: center; gap: 8px; }
+.school-toggle span:last-child { margin-left: auto; }
+.school-panel, .school-footer { border-top: 1px solid var(--line); }
+.school-panel > input { display: block; width: 100%; box-sizing: border-box; }
+.school-options { max-height: 220px; overflow-y: auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; margin: 12px 0; }
+.school-options label { display: flex; align-items: center; gap: 10px; margin: 0; min-height: 46px; padding: 8px; border-radius: 8px; cursor: pointer; }
+.school-options label:has(:checked) { background: #f4eff7; }
+.school-options input[type=checkbox] { appearance: none; width: 22px; height: 22px; padding: 0; margin: 0; flex: none; border: 1px solid #bbb; border-radius: 50%; }
+.school-options input:checked { background: #202124; color: white; }
+.school-options input:checked::after { content: '✓'; display: grid; place-items: center; }
+.school-footer { padding-top: 12px; }
+.school-footer .btn { background: #202124; color: white; }
+.school-badges { margin: 10px 0; font-size: 13px; }
+@media (max-width: 580px) { .school-options { grid-template-columns: 1fr; } }
+.school-badges .school-list-trigger { display: inline-flex; align-items: center; gap: 5px; border: 0; padding: 4px; color: var(--p); background: transparent; }
+.school-list-popover {
+  inset: auto;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  margin: 4px 0;
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(240px, 45vh);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 18px #0002;
+}
+.school-list-popover:popover-open { display: flex; flex-wrap: wrap; gap: 6px; }

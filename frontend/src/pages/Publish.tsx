@@ -4,6 +4,7 @@ import { api, useData, write } from '../api';
 import { useSession } from '../context';
 import type { Draft, Post, PostInput, RoleInput, InformationItem } from '../types';
 import { Header, Field, ErrorNote, LoadState, Modal, tagsFrom } from '../components/ui';
+import { RestrictionEditor } from '../components/RoleRestrictions';
 const blankRole = (): RoleInput => ({ name: '', capacity: 1, description: '', tags: [] });
 const blankPost = (): PostInput => ({
   title: '',
@@ -23,6 +24,7 @@ function localDate(iso: string) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 export function Publish() {
+  const options = useData<{ grades: string[]; schools: string[] }>('/role-options');
   const { id } = useParams(),
     [params] = useSearchParams(),
     navigate = useNavigate(),
@@ -97,8 +99,8 @@ export function Publish() {
               attachment_name: p.attachment?.filename ?? '',
               deadline: localDate(p.deadline),
               event_time: localDate(p.event_time),
-              roles: p.roles.map(({ id, name, capacity, description, tags, accepting, accepted, application_count }) => ({
-                id, accepting: accepting ?? true, accepted, application_count,
+              roles: p.roles.map(({ id, name, capacity, description, tags, grades, schools, accepting, accepted, application_count }) => ({
+                id, grades, schools, accepting: accepting ?? true, accepted, application_count,
                 name,
                 capacity,
                 description,
@@ -394,7 +396,7 @@ export function Publish() {
                         category: form.category,
                         event_time: form.event_time === localDate(originalEventTime.current) ? originalEventTime.current : (form.event_time ? new Date(form.event_time).toISOString() : ''),
                         deadline: form.deadline === localDate(originalDeadline.current) ? originalDeadline.current : new Date(form.deadline).toISOString(),
-                        roles: form.roles.map(({ id, name, capacity, description, tags, accepting }) => ({ id, name, capacity, description, tags, accepting: accepting ?? true })),
+                        roles: form.roles.map(({ id, name, capacity, description, tags, grades, schools, accepting }) => ({ id, name, capacity, description, tags, grades, schools, accepting: accepting ?? true })),
                       }
                     : endReason === 'expired' && form.deadline !== localDate(originalDeadline.current)
                       ? { deadline: new Date(form.deadline).toISOString() }
@@ -549,6 +551,8 @@ export function Publish() {
                       />
                     </Field>
                   </div>
+                  <LoadState {...options} retry={options.refresh} />
+                  {options.data && <RestrictionEditor role={r} options={options.data} disabled={ended} update={(patch) => setRole(i, patch)} />}
                   <label className="small">
                     <input type="checkbox" disabled={ended} checked={r.accepting ?? true} onChange={(e) => setRole(i, { accepting: e.target.checked })} /> 接收新申请
                   </label>

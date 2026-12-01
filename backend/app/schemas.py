@@ -49,7 +49,26 @@ class TakedownPost(Input):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+import json
+from pathlib import Path
+
+ROLE_OPTIONS = json.loads(Path(__file__).with_name("role_options.json").read_text(encoding="utf-8"))
+
+
 class Role(Input):
+    grades: list[str] = Field(default_factory=list)
+    schools: list[str] = Field(default_factory=list)
+
+    @field_validator("grades", "schools")
+    @classmethod
+    def validate_options(cls, values, info):
+        allowed = ROLE_OPTIONS[info.field_name]
+        if any(value not in allowed for value in values):
+            raise ValueError("包含无效的年级或学院")
+        if info.field_name == "schools":
+            return list(dict.fromkeys(values))
+        return [option for option in allowed if option in values]
+
     name: str = Field(min_length=1, max_length=80)
     capacity: int = Field(ge=1, le=100)
     description: str = Field(default="", max_length=2000)

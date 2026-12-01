@@ -1168,3 +1168,25 @@ def test_chat_full_time_and_admin_force_dissolve(client):
     assert client.post(f"/api/chats/{chat_id}", json={"body": "x"}).status_code == 409
     notices = client.get("/api/notices").json()
     assert any("管理员解散" in n["body"] for n in notices)
+
+def test_role_restrictions(client):
+    login(client, "chen")
+    options = client.get("/api/role-options").json()
+    school = options["schools"][0]
+    role = {"name": "岗位", "capacity": 2, "grades": ["大一"], "schools": ["自定义学院"]}
+    payload = {"title": "限制测试", "description": "岗位申请限制", "category": "课程项目",
+               "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(), "roles": [role]}
+    assert client.post("/api/posts", json=payload).status_code == 422
+    role["schools"] = [options["schools"][-1], school]
+    response = client.post("/api/posts", json=payload)
+    assert response.status_code == 201, response.text
+    post = response.json()
+    assert post["roles"][0]["schools"] == [options["schools"][-1], school]
+    login(client, "shen")
+    user_id = client.get("/api/auth/me").json()["id"]
+    for year, dept in [("大二", school), ("大一", ""), ("大一", school)]:
+        with connect() as db:
+            db.execute("UPDATE users SET year=?,dept=? WHERE id=?", (year, dept, user_id))
+        result = client.post(f"/api/posts/{post['id']}/applications",
+                             json={"role_id": post["roles"][0]["id"], "message": "申请"})
+        assert result.status_code == (201 if year == "大一" and dept == school else 403), result.text

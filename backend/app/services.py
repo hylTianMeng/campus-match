@@ -64,6 +64,8 @@ def post_view(db, post, viewer=None):
             {
                 **dict(role),
                 "tags": json.loads(role["tags"]),
+                "schools": json.loads(role["schools"]),
+                "grades": json.loads(role["grades"]),
                 "accepting": bool(role["accepting"]),
                 "application_count": db.execute("SELECT count(*) FROM applications WHERE role_id=?", (role["id"],)).fetchone()[0],
                 "accepted": db.execute(
