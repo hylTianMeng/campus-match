@@ -39,6 +39,10 @@ def migrate(db):
     error; new tables and indexes use ``CREATE ... IF NOT EXISTS`` in schema.sql
     and are therefore created on every startup for both fresh and legacy databases.
     """
+    from .academic import GRADES, enrollment_year
+
+    for grade in GRADES:
+        db.execute("UPDATE users SET year=? WHERE year=?", (enrollment_year(grade), grade))
     existing = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
     if "resources" not in existing:
         db.execute("ALTER TABLE users ADD COLUMN resources TEXT NOT NULL DEFAULT '[]'")

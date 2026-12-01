@@ -1,5 +1,6 @@
 """Administrator endpoints for user management (list / ban / unban)."""
 
+from ..academic import display_grade
 from fastapi import APIRouter, Body, Depends, Query
 
 from ..auth import admin
@@ -34,7 +35,7 @@ def list_users(
             "email": r["email"],
             "name": r["name"],
             "dept": r["dept"],
-            "year": r["year"],
+            "year": display_grade(r["year"]),
             "verified": bool(r["verified"]),
             "banned": bool(r["banned"]),
             "is_admin": bool(r["is_admin"]),

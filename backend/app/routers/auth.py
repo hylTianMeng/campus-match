@@ -12,6 +12,8 @@ from ..auth import (
     verify_password,
     token_hash,
 )
+from ..academic import GRADES, display_grade, enrollment_year
+from ..schemas import ROLE_OPTIONS
 from ..schemas import Login, Profile, AttachmentUpload
 from ..attachments import decode_attachment
 
@@ -85,6 +87,13 @@ def me(user=Depends(current_user)):
 
 @router.patch("/me")
 def update_profile(data: Profile, user=Depends(student), db=Depends(get_db)):
+    if data.dept and data.dept != user["dept"] and data.dept not in ROLE_OPTIONS["schools"]:
+        raise HTTPException(422, "请选择配置中的院系")
+    stored_year = user["year"]
+    if data.year != display_grade(stored_year):
+        if data.year and data.year not in GRADES:
+            raise HTTPException(422, "请选择大一至大四")
+        stored_year = enrollment_year(data.year) if data.year else ""
     if data.resources is not None:
         resources = []
         ids = set()
@@ -112,7 +121,7 @@ def update_profile(data: Profile, user=Depends(student), db=Depends(get_db)):
         (
             data.name,
             data.dept,
-            data.year,
+            stored_year,
             data.bio,
             json.dumps(data.tags, ensure_ascii=False),
             data.searchable,

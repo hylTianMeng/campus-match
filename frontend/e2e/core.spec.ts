@@ -141,3 +141,20 @@ test('profile privacy, real messages and empty results', async ({ browser }) => 
   await a.close();
   await b.close();
 });
+
+test('profile offers configured schools and four undergraduate grades', async ({ page }) => {
+  await login(page, 'zhou');
+  await page.goto('/#/profile');
+  const school = page.getByRole('combobox', { name: '院系' });
+  const grade = page.getByRole('combobox', { name: '年级' });
+  const options = await (await page.request.get('/api/role-options')).json();
+  await expect(school.locator('option')).toHaveText(['未设置', ...options.schools]);
+  await expect(grade.locator('option')).toHaveText(['未设置', '大一', '大二', '大三', '大四']);
+  await school.selectOption('环境学院');
+  await grade.selectOption('大三');
+  await page.getByRole('button', { name: '保存资料' }).click();
+  await expect(page.getByText('资料已保存')).toBeVisible();
+  await page.reload();
+  await expect(school).toHaveValue('环境学院');
+  await expect(grade).toHaveValue('大三');
+});

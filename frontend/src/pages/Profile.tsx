@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { uploadAvatar, removeAvatar, write } from '../api';
+import { uploadAvatar, removeAvatar, useData, write } from '../api';
 import { useSession } from '../context';
 import type { User, ResourceItem } from '../types';
 import { ResourceEditor } from '../components/ResourceEditor';
 import { Header, Field, ErrorNote, Modal, Avatar, tagsFrom } from '../components/ui';
 export function Profile({ settings = false }: { settings?: boolean }) {
   const { user, setUser, toast } = useSession();
+  const options = useData<{ schools: string[] }>(settings ? null : '/role-options');
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
   // 初始值用空字段兜底，避免 user 为 null 时崩溃；真实数据由下方 useEffect 填充。
@@ -183,21 +184,22 @@ export function Profile({ settings = false }: { settings?: boolean }) {
         ) : (
           <>
             <div className="formgrid">
-              {(
-                [
-                  ['name', '昵称 *'],
-                  ['dept', '院系'],
-                  ['year', '年级'],
-                ] as const
-              ).map(([key, label]) => (
-                <Field key={key} label={label}>
-                  <input
-                    required={key === 'name'}
-                    value={form[key]}
-                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                  />
-                </Field>
-              ))}
+              <Field label="昵称 *">
+                <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+              </Field>
+              {(['dept', 'year'] as const).map(key => {
+                const choices = key === 'dept' ? (options.data?.schools ?? []) : ['大一', '大二', '大三', '大四'];
+                const value = form[key];
+                return <Field key={key} label={key === 'dept' ? '院系' : '年级'}>
+                  <select value={value} disabled={key === 'dept' && !options.data}
+                    onChange={e => setForm({ ...form, [key]: e.target.value })}>
+                    <option value="">未设置</option>
+                    {value && !choices.includes(value) && <option disabled value={value}>{value}</option>}
+                    {choices.map(choice => <option key={choice}>{choice}</option>)}
+                  </select>
+                </Field>;
+              })}
+              {options.error && <ErrorNote error={options.error.message} />}
               <Field label="技能与兴趣标签">
                 <input
                   value={tagsText}
