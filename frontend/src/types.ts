@@ -23,6 +23,8 @@ export interface Role {
   application_count: number;
   id: number;
   name: string;
+  grades?: string[];
+  schools?: string[];
   capacity: number;
   accepted: number;
   description: string;
@@ -103,6 +105,8 @@ export interface RoleInput {
   accepted?: number;
   application_count?: number;
   name: string;
+  grades?: string[];
+  schools?: string[];
   capacity: number;
   description: string;
   tags: string[];

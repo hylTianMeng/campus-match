@@ -1,3 +1,4 @@
+import { SchoolBadges } from '../components/RoleRestrictions';
 import { ReportButton, BlockButton } from '../components/SafetyActions';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -153,12 +154,13 @@ export function Detail() {
                   </div>
                   <p>{r.description}</p>
                   <Tags values={r.tags} />
+                  <SchoolBadges schools={r.schools ?? []} />
                   <div className="progress">
                     <span style={{ width: `${(r.accepted / r.capacity) * 100}%` }} />
                   </div>
                   <div className="between">
                     <span className="small muted">
-                      已录取 {r.accepted} / {r.capacity} 人
+                      {r.grades?.join('、') || '不限年级'}　|　已录取 {r.accepted} / {r.capacity} 人
                     </span>
                     {!own && (
                       <button
@@ -172,7 +174,7 @@ export function Detail() {
                         {ended ? '招募已结束' : '申请此岗位'}
                       </button>
                     )}
-                    {own && <span className="small muted">本人招募 · 可在右侧管理申请</span>}
+
                   </div>
                 </div>
               ))}
@@ -378,12 +380,13 @@ export function Detail() {
                   </div>
                   <p>{r.description}</p>
                   <Tags values={r.tags} />
+                  <SchoolBadges schools={r.schools ?? []} />
                   <div className="progress">
                     <span style={{ width: `${(r.accepted / r.capacity) * 100}%` }} />
                   </div>
                   <div className="between">
                     <span className="small muted">
-                      已录取 {r.accepted} / {r.capacity} 人
+                      {r.grades?.join('、') || '不限年级'}　|　已录取 {r.accepted} / {r.capacity} 人
                     </span>
                     <button
                       className="btn"

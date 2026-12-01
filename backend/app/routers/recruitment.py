@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from ..db import get_db, get_db_readonly, now, notify
 from ..auth import optional_user, current_user, student, avatar_url
-from ..schemas import PostCreate, PostEdit, ApplicationCreate, Decision, ApplicationBan, Draft, AttachmentUpload
+from ..schemas import ROLE_OPTIONS, PostCreate, PostEdit, ApplicationCreate, Decision, ApplicationBan, Draft, AttachmentUpload
 from ..services import require_post, require_owner, require_open, post_view, decide, legacy_attachment, transition
 
 from ..attachments import decode_attachment
@@ -13,6 +13,11 @@ from ..governance import require_visible, require_interaction, blocked
 
 router = APIRouter(prefix="/api", tags=["招募与申请"])
 
+
+
+@router.get("/role-options")
+def role_options():
+    return ROLE_OPTIONS
 
 
 def attachment_for_post(db, attachment_id, user, post_id=None):
@@ -190,14 +195,14 @@ def create(data: PostCreate, user=Depends(student), db=Depends(get_db)):
     ).lastrowid
     for role in data.roles:
         db.execute(
-            "INSERT INTO roles(post_id,name,capacity,description,tags,accepting) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO roles(post_id,name,capacity,description,tags,accepting,grades,schools) VALUES(?,?,?,?,?,?,?,?)",
             (
                 post_id,
                 role.name,
                 role.capacity,
                 role.description,
                 json.dumps(role.tags, ensure_ascii=False),
-                role.accepting,
+                role.accepting, json.dumps(role.grades), json.dumps(role.schools),
             ),
         )
     for attachment_id in attachment_ids:
@@ -261,18 +266,19 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)
                 raise HTTPException(409, "有申请记录的岗位不能删除，请停止接收申请")
         for role in data.roles:
             if role.id is None:
-                db.execute("INSERT INTO roles(post_id,name,capacity,description,tags,accepting) VALUES(?,?,?,?,?,?)",
-                           (post_id, role.name, role.capacity, role.description, json.dumps(role.tags, ensure_ascii=False), role.accepting))
+                db.execute("INSERT INTO roles(post_id,name,capacity,description,tags,accepting,grades,schools) VALUES(?,?,?,?,?,?,?,?)",
+                           (post_id, role.name, role.capacity, role.description, json.dumps(role.tags, ensure_ascii=False), role.accepting, json.dumps(role.grades), json.dumps(role.schools)))
                 continue
             old = existing[role.id]
             accepted = db.execute("SELECT count(*) FROM applications WHERE role_id=? AND status='accepted'", (role.id,)).fetchone()[0]
             if role.capacity < accepted:
                 raise HTTPException(409, "招募人数不能低于已录取人数")
             changed = (role.name != old["name"] or role.description != old["description"]
+                       or role.grades != json.loads(old["grades"]) or role.schools != json.loads(old["schools"])
                        or role.tags != json.loads(old["tags"]) or role.capacity != old["capacity"]
                        or role.accepting != bool(old["accepting"]))
-            db.execute("UPDATE roles SET name=?,capacity=?,description=?,tags=?,accepting=? WHERE id=?",
-                       (role.name, role.capacity, role.description, json.dumps(role.tags, ensure_ascii=False), role.accepting, role.id))
+            db.execute("UPDATE roles SET name=?,capacity=?,description=?,tags=?,accepting=?,grades=?,schools=? WHERE id=?",
+                       (role.name, role.capacity, role.description, json.dumps(role.tags, ensure_ascii=False), role.accepting, json.dumps(role.grades), json.dumps(role.schools), role.id))
             if changed:
                 for row in db.execute("SELECT DISTINCT user_id FROM applications WHERE role_id=?", (role.id,)):
                     notify(db, row["user_id"], f"岗位「{old['name']}」信息已更新，请查看最新岗位要求与名额。", post_id)
@@ -373,7 +379,7 @@ def copy_draft(post_id: int, user=Depends(student), db=Depends(get_db)):
         if item["type"] == "attachment":
             item["attachment_id"] = ids[item["attachment_id"]]
     payload["roles"] = [{"name": role["name"], "capacity": role["capacity"], "description": role["description"],
-                         "tags": json.loads(role["tags"]), "accepting": True}
+                         "tags": json.loads(role["tags"]), "grades": json.loads(role["grades"]), "schools": json.loads(role["schools"]), "accepting": True}
                         for role in db.execute("SELECT * FROM roles WHERE post_id=? ORDER BY id", (post_id,))]
     draft_id = db.execute("INSERT INTO drafts(user_id,payload,updated_at) VALUES(?,?,?)",
                           (user["id"], json.dumps(payload, ensure_ascii=False), now())).lastrowid
@@ -458,6 +464,10 @@ def apply(
     ).fetchone()
     if not role:
         raise HTTPException(404, "岗位不存在")
+    for restriction, profile_field, label in (("grades", "year", "年级"), ("schools", "dept", "学院")):
+        allowed = json.loads(role[restriction])
+        if allowed and user[profile_field].strip() not in allowed:
+            raise HTTPException(403, f"你的{label}不符合岗位要求，请核对个人资料")
     if not role["accepting"]:
         raise HTTPException(409, "该岗位已停止接收申请")
     if db.execute(

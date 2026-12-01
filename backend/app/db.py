@@ -120,6 +120,7 @@ def init_db():
                     """
                 )
             additions = {
+                "roles": {"grades": "TEXT NOT NULL DEFAULT '[]'", "schools": "TEXT NOT NULL DEFAULT '[]'"},
                 "posts": {"taken_down": "INTEGER NOT NULL DEFAULT 0"},
                 "applications": {"resources": "TEXT NOT NULL DEFAULT '[]'"},
                 "messages": {"client_id": "TEXT"},
