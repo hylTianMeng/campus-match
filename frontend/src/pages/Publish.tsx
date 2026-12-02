@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, useData, write } from '../api';
 import { useSession } from '../context';
-import type { Draft, Post, PostInput, RoleInput, InformationItem } from '../types';
+import type { Draft, Post, PostInput, RoleInput, InformationItem, TopicSummary } from '../types';
 import { Header, Field, ErrorNote, LoadState, Modal, tagsFrom } from '../components/ui';
 import { RestrictionEditor } from '../components/RoleRestrictions';
 const blankRole = (): RoleInput => ({ name: '', capacity: 1, description: '', tags: [] });
 const blankPost = (): PostInput => ({
   title: '',
   category: '',
+  topic_id: null,
+  topic_name: null,
+  topic_period: null,
   description: '',
   place: '',
   deadline: '',
@@ -47,12 +50,21 @@ export function Publish() {
     [loading, setLoading] = useState(true),
     [loadError, setLoadError] = useState(''),
     [confirmNoRoles, setConfirmNoRoles] = useState(false);
+  const [topicMode, setTopicMode] = useState<'none' | 'existing' | 'new'>('none');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const formRef = useRef<HTMLFormElement>(null),
     allowNoRoles = useRef(false);
   const categories = useData<string[]>('/categories');
+  const topicCategory = ['课程项目', '学科竞赛'].includes(form.category) ? form.category : '';
+  const topicOptions = useData<TopicSummary[]>(
+    topicCategory
+      ? '/topics?' + new URLSearchParams({ category: topicCategory, for_posting: 'true' })
+      : null,
+  );
   const edit = Boolean(id);
   const sourceDraft = params.get('draft');
+  const requestedCategory = params.get('category') ?? '';
+  const requestedTopicId = Number(params.get('topic_id')) || null;
   const nextRoleKey = useRef(0);
   const draftIdRef = useRef<number | undefined>(undefined);
   const latestRevision = useRef(0);
@@ -64,6 +76,7 @@ export function Publish() {
   const originalEventTime = useRef('');
   function loadForm(value: PostInput, loadedDraftId?: number) {
     setForm(value);
+    setTopicMode(value.topic_id ? 'existing' : value.topic_name || value.topic_period ? 'new' : 'none');
     setPostTagText(value.tags.join(', '));
     setRoleTagTexts(value.roles.map((role) => role.tags.join(', ')));
     setRoleKeys(value.roles.map(() => nextRoleKey.current++));
@@ -113,7 +126,10 @@ export function Publish() {
           const draft = drafts.find((d) => d.id === +sourceDraft);
           if (!draft) throw new Error('草稿不存在');
           if (active) loadForm({ ...blankPost(), ...draft.payload }, draft.id);
-        } else if (active) { setEnded(false); loadForm(blankPost()); }
+        } else if (active) {
+          setEnded(false);
+          loadForm({ ...blankPost(), category: requestedCategory, topic_id: requestedTopicId });
+        }
       } catch (e) {
         if (active) setLoadError((e as Error).message);
       } finally {
@@ -124,13 +140,19 @@ export function Publish() {
     return () => {
       active = false;
     };
-  }, [id, sourceDraft]);
+  }, [id, sourceDraft, requestedCategory, requestedTopicId]);
   const set = <K extends keyof PostInput>(key: K, value: PostInput[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     latestRevision.current++;
     setRevision(latestRevision.current);
     if (!edit) setSaveStatus('pending');
   };
+  function clearTopic(mode: 'none' | 'new' = 'none') {
+    setTopicMode(mode);
+    set('topic_id', null);
+    set('topic_name', null);
+    set('topic_period', null);
+  }
   const setRole = (index: number, values: Partial<RoleInput>) =>
     set(
       'roles',
@@ -252,6 +274,11 @@ export function Publish() {
     const deadlineEditable = !edit || !ended || endReason === 'expired';
     if (titleEditable && !form.title.trim()) errs.title = '请填写招募标题';
     if (baseEditable && !form.category) errs.category = '请选择一级分类';
+    if (baseEditable && ['课程项目', '学科竞赛'].includes(form.category)) {
+      if (topicMode === 'none') errs.topic = '请选择或创建主题';
+      if (topicMode === 'new' && !form.topic_name?.trim()) errs.topic_name = '请填写主题名称';
+      if (topicMode === 'new' && !form.topic_period?.trim()) errs.topic_period = '请填写学期或届次';
+    }
     if (!form.description.trim()) errs.description = '请填写招募说明';
     if (rolesEditable)
       form.roles.forEach((r, i) => {
@@ -278,7 +305,7 @@ export function Publish() {
     Boolean(form.event_time && form.deadline) &&
     new Date(form.event_time).getTime() < new Date(form.deadline).getTime();
   function scrollToFirstError(errs: Record<string, string>) {
-    const order = ['title', 'category', 'description'];
+    const order = ['title', 'category', 'topic', 'topic_name', 'topic_period', 'description'];
     form.roles.forEach((_, i) => order.push(`role-${i}-name`, `role-${i}-capacity`));
     order.push('deadline', 'event_time');
     (form.extras.items ?? []).forEach((_, i) =>
@@ -394,6 +421,9 @@ export function Publish() {
                   ...(!ended
                     ? {
                         category: form.category,
+                        topic_id: form.topic_id ?? null,
+                        topic_name: topicMode === 'new' ? form.topic_name?.trim() || null : null,
+                        topic_period: topicMode === 'new' ? form.topic_period?.trim() || null : null,
                         event_time: form.event_time === localDate(originalEventTime.current) ? originalEventTime.current : (form.event_time ? new Date(form.event_time).toISOString() : ''),
                         deadline: form.deadline === localDate(originalDeadline.current) ? originalDeadline.current : new Date(form.deadline).toISOString(),
                         roles: form.roles.map(({ id, name, capacity, description, tags, grades, schools, accepting }) => ({ id, name, capacity, description, tags, grades, schools, accepting: accepting ?? true })),
@@ -410,6 +440,9 @@ export function Publish() {
                   tags,
                   extras,
                   attachment_id,
+                  topic_id: form.topic_id ?? null,
+                  topic_name: topicMode === 'new' ? form.topic_name?.trim() || null : null,
+                  topic_period: topicMode === 'new' ? form.topic_period?.trim() || null : null,
                   deadline: new Date(form.deadline).toISOString(),
                   event_time: form.event_time ? new Date(form.event_time).toISOString() : '',
                   draft_id: draftIdRef.current,
@@ -453,7 +486,10 @@ export function Publish() {
                   disabled={ended}
                   style={markErr('category')}
                   value={form.category}
-                  onChange={(e) => set('category', e.target.value)}
+                  onChange={(e) => {
+                    set('category', e.target.value);
+                    clearTopic();
+                  }}
                 >
                   <option value="">请选择分类</option>
                   {categories.data?.map((c) => (
@@ -463,6 +499,75 @@ export function Publish() {
                 {fieldErr('category')}
               </Field>
               <ErrorNote error={categories.error} />
+              {!ended && topicCategory && (
+                <>
+                  <Field label="主题 *" id="pf-topic">
+                    <select
+                      required
+                      disabled={topicOptions.loading}
+                      value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
+                      onChange={(e) => {
+                        if (e.target.value === 'new') {
+                          clearTopic('new');
+                        } else if (e.target.value) {
+                          const selected = topicOptions.data?.find((item) => item.id === Number(e.target.value));
+                          if (selected) {
+                            setTopicMode('existing');
+                            set('topic_id', selected.id);
+                            set('topic_name', selected.name);
+                            set('topic_period', selected.period);
+                          }
+                        } else {
+                          clearTopic();
+                        }
+                      }}
+                    >
+                      <option value="">选择已有主题</option>
+                      {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
+                        <option value={form.topic_id}>{form.topic_name} · {form.topic_period}（已归档）</option>
+                      )}
+                      {topicOptions.data?.map((item) => (
+                        <option key={item.id} value={item.id}>{item.name} · {item.period}</option>
+                      ))}
+                      <option value="new">＋ 创建新主题</option>
+                    </select>
+                    {fieldErr('topic')}
+                  </Field>
+                  <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
+                  {topicMode === 'new' && (
+                    <div className="formgrid">
+                      <Field label={topicCategory === '课程项目' ? '课程名称 *' : '赛事名称 *'} id="pf-topic_name">
+                        <input
+                          maxLength={100}
+                          value={form.topic_name ?? ''}
+                          onChange={(e) => {
+                            setTopicMode('new');
+                            set('topic_name', e.target.value);
+                          }}
+                          placeholder={topicCategory === '课程项目' ? '例如：思想道德与法治' : '例如：中国国际大学生创新大赛'}
+                        />
+                        {fieldErr('topic_name')}
+                      </Field>
+                      <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
+                        <input
+                          maxLength={60}
+                          value={form.topic_period ?? ''}
+                          onChange={(e) => {
+                            setTopicMode('new');
+                            set('topic_period', e.target.value);
+                          }}
+                          placeholder={topicCategory === '课程项目' ? '例如：2026 秋季学期' : '例如：2027 届'}
+                        />
+                        {fieldErr('topic_period')}
+                      </Field>
+                    </div>
+                  )}
+                  <p className="small muted">选择已有主题可把招募聚合在一起；新主题发布后立即可用，相似主题由管理员后续整理。</p>
+                </>
+              )}
+              {ended && form.topic_name && (
+                <p className="small muted">主题：{form.topic_name} · {form.topic_period}</p>
+              )}
               <Field label="招募者联系方式（选填）">
                 <input
                   value={form.extras.contact ?? ''}

@@ -133,11 +133,13 @@ def init_db():
                 "group_chats": {"full_at": "TEXT"},
                 "chat_members": {"role_name": "TEXT NOT NULL DEFAULT ''"},
             }
+            additions["posts"]["topic_id"] = "INTEGER REFERENCES topics(id) ON DELETE SET NULL"
             for table, columns in additions.items():
                 existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
                 for name, definition in columns.items():
                     if name not in existing:
                         db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+            db.execute("CREATE INDEX IF NOT EXISTS posts_topic_status_created ON posts(topic_id,status,created_at)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS message_request_key ON messages(sender_id,client_id) WHERE client_id IS NOT NULL")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS notice_event_key ON notices(user_id,event_key) WHERE event_key IS NOT NULL")
             # 群聊举报：旧库的 reports 表 CHECK 约束不含 chat_message，需整表重建。

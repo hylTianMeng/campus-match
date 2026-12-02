@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from .db import init_db, connect, expire_posts, sweep_group_chats, WRITE_LOCK
 from .routers import auth, recruitment, community, account, admin, governance
 from .routers import groupchat as groupchat_router
+from .routers import topics as topics_router
 
 
 def sweep():
@@ -94,6 +95,7 @@ business = [Depends(require_profile)]
 app.include_router(recruitment.router, dependencies=business)
 app.include_router(community.router, dependencies=business)
 app.include_router(groupchat_router.router, dependencies=business)
+app.include_router(topics_router.router)
 app.include_router(account.router)
 app.include_router(admin.router, dependencies=business)
 
