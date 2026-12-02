@@ -1184,11 +1184,19 @@ def test_role_restrictions(client):
     assert post["roles"][0]["schools"] == [options["schools"][-1], school]
     login(client, "shen")
     user_id = client.get("/api/auth/me").json()["id"]
-    for year, dept in [("大二", school), ("大一", ""), ("大一", school)]:
+    other = options["schools"][1]
+    for year, dept, reason in [
+        ("大二", school, "年级"), ("大一", other, "学院"), ("大二", other, "年级和学院"), ("大一", school, ""),
+    ]:
         with connect() as db:
             db.execute("UPDATE users SET year=?,dept=? WHERE id=?", (year, dept, user_id))
+        detail = client.get(f"/api/posts/{post['id']}").json()
+        mismatch = detail["roles"][0]["academic_mismatch"]
+        assert mismatch == (f"你的{reason}不符合岗位要求" if reason else "")
         result = client.post(f"/api/posts/{post['id']}/applications",
                              json={"role_id": post["roles"][0]["id"], "message": "申请"})
+        if reason:
+            assert mismatch in result.json()["detail"]
         assert result.status_code == (201 if year == "大一" and dept == school else 403), result.text
 
 

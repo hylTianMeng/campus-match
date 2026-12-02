@@ -164,14 +164,14 @@ export function Detail() {
                     </span>
                     {!own && (
                       <button
-                        className="btn"
-                        disabled={ended || post.interaction_paused || r.accepting === false || r.accepted >= r.capacity}
+                        className={r.academic_mismatch ? 'btn role-ineligible' : 'btn'}
+                        disabled={!!r.academic_mismatch || ended || post.interaction_paused || r.accepting === false || r.accepted >= r.capacity}
                         onClick={() => authAction(() => {
                           setRole(r);
                           setJoin(true);
                         })}
                       >
-                        {ended ? '招募已结束' : '申请此岗位'}
+                        {r.academic_mismatch ? '不符合要求' : ended ? '招募已结束' : '申请此岗位'}
                       </button>
                     )}
 
@@ -389,16 +389,16 @@ export function Detail() {
                       {r.grades?.join('、') || '不限年级'}　|　已录取 {r.accepted} / {r.capacity} 人
                     </span>
                     <button
-                      className="btn"
+                      className={r.academic_mismatch ? 'btn role-ineligible' : 'btn'}
                       disabled={
-                        ended ||
+                        !!r.academic_mismatch || ended ||
                         post.interaction_paused ||
                         r.accepting === false ||
                         r.accepted >= r.capacity
                       }
                       onClick={() => setRole(r)}
                     >
-                      申请此岗位
+                      {r.academic_mismatch ? '不符合要求' : '申请此岗位'}
                     </button>
                   </div>
                 </div>

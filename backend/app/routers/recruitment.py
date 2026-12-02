@@ -5,9 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from ..db import get_db, get_db_readonly, now, notify
 from ..auth import optional_user, current_user, student, avatar_url
-from ..academic import display_grade
 from ..schemas import ROLE_OPTIONS, PostCreate, PostEdit, ApplicationCreate, Decision, ApplicationBan, Draft, AttachmentUpload
-from ..services import require_post, require_owner, require_open, post_view, decide, legacy_attachment, transition
+from ..services import academic_mismatch, require_post, require_owner, require_open, post_view, decide, legacy_attachment, transition
 
 from ..attachments import decode_attachment
 from ..governance import require_visible, require_interaction, blocked
@@ -468,11 +467,9 @@ def apply(
     ).fetchone()
     if not role:
         raise HTTPException(404, "岗位不存在")
-    for restriction, profile_field, label in (("grades", "year", "年级"), ("schools", "dept", "学院")):
-        allowed = json.loads(role[restriction])
-        value = display_grade(user["year"]) if profile_field == "year" else user["dept"]
-        if allowed and value.strip() not in allowed:
-            raise HTTPException(403, f"你的{label}不符合岗位要求，请核对个人资料")
+    mismatch = academic_mismatch(user, json.loads(role["grades"]), json.loads(role["schools"]))
+    if mismatch:
+        raise HTTPException(403, mismatch + "，请核对个人资料")
     if not role["accepting"]:
         raise HTTPException(409, "该岗位已停止接收申请")
     if db.execute(
