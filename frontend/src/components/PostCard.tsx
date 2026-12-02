@@ -27,6 +27,11 @@ export function PostCard({ post }: { post: Post }) {
       <h3>
         <Link to={'/detail/' + post.id}>{post.title}</Link>
       </h3>
+      {post.topic_id && post.topic_name && (
+        <Link className="topic-post-link" to={'/topic/' + post.topic_id}>
+          {post.topic_name} · {post.topic_period}
+        </Link>
+      )}
       <p>{post.description.split('\n')[0]}</p>
       <Tags values={post.tags} />
       <div className="roleline">

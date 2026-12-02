@@ -24,6 +24,8 @@ import { Posts, Drafts, Applications, Favorites } from './pages/Manage';
 import { People, PersonPage } from './pages/People';
 import { Profile } from './pages/Profile';
 import { Chats } from './pages/Messages';
+import { TopicManager } from './pages/TopicManager';
+import { TopicPage, Zone } from './pages/Zones';
 export default function App() {
   return (
     <SessionProvider>
@@ -32,6 +34,8 @@ export default function App() {
           <Route element={<ProfileGate><Layout /></ProfileGate>}>
             <Route index element={<Navigate to="/discover" replace />} />
             <Route path="discover" element={<Discover />} />
+            <Route path="zone/:kind" element={<Zone />} />
+            <Route path="topic/:id" element={<TopicPage />} />
             <Route path="auth" element={<Auth />} />
             <Route path="register" element={<Register />} />
             <Route path="forgot" element={<Forgot />} />
@@ -51,6 +55,16 @@ export default function App() {
                 <Guard>
                   <AdminGuard>
                     <PostAdmin />
+                  </AdminGuard>
+                </Guard>
+              }
+            />
+            <Route
+              path="admin/topics"
+              element={
+                <Guard>
+                  <AdminGuard>
+                    <TopicManager />
                   </AdminGuard>
                 </Guard>
               }

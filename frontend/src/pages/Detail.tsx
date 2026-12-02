@@ -121,6 +121,9 @@ export function Detail() {
               </Badge>
             </div>
             <h1 className="title">{post.title}</h1>{post.interaction_paused && <div className="notice warn">该招募当前暂停申请与审核，历史记录保留。</div>}
+            {post.topic_id && post.topic_name && (
+              <p className="small"><Link className="link" to={'/topic/' + post.topic_id}>{post.topic_name} · {post.topic_period}</Link></p>
+            )}
             <p className="small">
               发布于 {date(post.created_at)} · 截止 {date(post.deadline)}
             </p>
