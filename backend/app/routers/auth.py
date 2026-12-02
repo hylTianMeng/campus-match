@@ -3,7 +3,7 @@ import secrets
 import json
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
-from ..db import get_db, now
+from ..db import get_db, get_db_readonly, now
 from ..auth import (
     current_user,
     student,
@@ -15,7 +15,7 @@ from ..auth import (
 from ..academic import GRADES, display_grade, enrollment_year
 from ..schemas import ROLE_OPTIONS
 from ..schemas import Login, Profile, AttachmentUpload
-from ..attachments import decode_attachment
+from ..attachments import attachment_response, decode_attachment
 
 router = APIRouter(prefix="/api/auth", tags=["账户"])
 DUMMY_HASH = hash_password("constant-time-fallback")
@@ -153,3 +153,14 @@ def upload_profile_attachment(data: AttachmentUpload, user=Depends(student), db=
         (user["id"], filename, content_type, content, now()),
     ).lastrowid
     return {"id": attachment_id, "filename": filename, "size": len(content)}
+
+
+@router.get("/me/attachments/{attachment_id}")
+def own_profile_attachment(
+    attachment_id: int, preview: bool = False, user=Depends(current_user), db=Depends(get_db_readonly),
+):
+    row = db.execute(
+        "SELECT filename,content FROM profile_attachments WHERE id=? AND owner_id=?",
+        (attachment_id, user["id"]),
+    ).fetchone()
+    return attachment_response(row, preview)
