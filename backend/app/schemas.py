@@ -216,13 +216,9 @@ class AttachmentUpload(Input):
     content_base64: str = Field(min_length=1, max_length=7000000)
 
 
-class Message(Input):
-    body: str = Field(min_length=1, max_length=4000)
-    client_id: Optional[str] = Field(default=None, min_length=1, max_length=80)
-
-
-class ChatMessageInput(Message):
+class MessageInput(Input):
     body: str = Field(default="", max_length=4000)
+    client_id: Optional[str] = Field(default=None, min_length=1, max_length=80)
     attachment: AttachmentUpload | None = None
 
     @model_validator(mode="after")

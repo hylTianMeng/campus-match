@@ -145,6 +145,7 @@ export interface Message {
   sender_id: number;
   recipient_id: number;
   body: string;
+  attachment_filename: string | null;
   created_at: string;
 }
 export interface ChatSummary {

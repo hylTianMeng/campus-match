@@ -1,5 +1,6 @@
 """Integration coverage for private data, moderation, retries, and legacy databases."""
 
+import base64
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -632,6 +633,61 @@ def test_private_messages_block_both_directions_and_require_all_blocks_removed(c
     assert client.get("/api/conversations/3").json()["can_message"] is True
     send(client, 3, "restored from chen", "new-request")
     assert len(client.get("/api/messages/3").json()) == 3
+
+
+def test_private_message_attachment_send_retry_and_access(client):
+    sender = login(client, "chen")
+    recipient = login(client, "shen")
+    login(client, "chen")
+    recipient_url = f"/api/messages/{recipient['id']}"
+    content = b"one\ntwo"
+    file = {"filename": "notes.txt", "content_base64": base64.b64encode(content).decode()}
+    payload = {"client_id": "attachment-request", "attachment": file}
+    assert client.post(recipient_url, json={"body": " "}).status_code == 422
+    assert client.post(recipient_url, json={"attachment": {**file, "filename": "invalid.pdf"}}).status_code == 422
+    sent = client.post(recipient_url, json=payload)
+    assert sent.status_code == 201, sent.text
+    message_id = sent.json()["id"]
+    assert client.post(recipient_url, json=payload).json() == sent.json()
+    changed = {**file, "content_base64": base64.b64encode(b"different file").decode()}
+    assert client.post(recipient_url, json={**payload, "attachment": changed}).status_code == 409
+    url = f"/api/messages/{message_id}/attachment"
+    assert client.get(url).content == content
+
+    outsider = login(client, "zhou")
+    assert client.get(url, params={"preview": True}).status_code == 404
+    login(client, "shen")
+    messages = client.get(f"/api/messages/{sender['id']}").json()
+    assert [(m["body"], m["attachment_filename"]) for m in messages] == [("", "notes.txt")]
+    assert client.get("/api/conversations").json()[0]["last"]["body"] == "[附件]"
+    preview = client.get(url, params={"preview": True})
+    assert preview.content == content
+    assert preview.headers["content-type"] == "text/plain; charset=utf-8"
+    assert client.delete(f"/api/messages/{message_id}").status_code == 200
+    assert client.get(url).status_code == 404
+    assert client.get(url, params={"preview": True}).status_code == 404
+    assert client.put(f"/api/blocks/{sender['id']}", json={}).status_code == 200
+    login(client, "chen")
+    assert client.get(url).content == content
+    assert client.post(recipient_url, json={"body": "请查收", "attachment": file}).status_code == 403
+    other_url = f"/api/messages/{outsider['id']}"
+    other = client.post(other_url, json={"body": "请查收", "attachment": file})
+    assert other.status_code == 201
+    assert client.get(other_url).json()[-1]["body"] == "请查收"
+
+    login(client, "lin")
+    assert client.get(url).status_code == 404
+    access_url = "/api/admin/conversations/access"
+    audit_download = f"{access_url}/1/messages/{message_id}/attachment"
+    assert client.get(audit_download).status_code == 403
+    audit = client.post(access_url, json={
+        "first_user_id": sender["id"], "second_user_id": recipient["id"], "reason": "附件举报核查",
+    }).json()
+    assert audit["messages"][0]["attachment_filename"] == "notes.txt"
+    audit_download = f"{access_url}/{audit['audit']['id']}/messages/{message_id}/attachment"
+    assert client.get(audit_download, params={"preview": True}).content == content
+    other_download = f"{access_url}/{audit['audit']['id']}/messages/{other.json()['id']}/attachment"
+    assert client.get(other_download).status_code == 404
 
 
 def test_admins_cannot_participate_in_blacklists_and_old_blocks_do_not_restrict_them(client):

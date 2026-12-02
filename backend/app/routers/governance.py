@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
+from ..attachments import attachment_response
 from ..auth import current_user, student, admin, public_user
 from ..db import get_db, get_db_readonly, now, notify
 from ..schemas import ReportCreate, ReportDecision, Reason, ConversationAccess
@@ -291,10 +292,11 @@ def audited_messages(db, audit, after):
         dict(r)
         for r in db.execute(
             """SELECT m.id,m.sender_id,m.recipient_id,m.body,m.created_at,
-               su.name AS sender_name,ru.name AS recipient_name
+               su.name AS sender_name,ru.name AS recipient_name,a.filename AS attachment_filename
                FROM messages m
                JOIN users su ON su.id=m.sender_id
                JOIN users ru ON ru.id=m.recipient_id
+               LEFT JOIN message_attachments a ON a.message_id=m.id
         WHERE m.id>? AND ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?)) ORDER BY m.id LIMIT 200""",
             (
                 after,
@@ -331,6 +333,16 @@ def open_conversation(
     return {"audit": dict(audit), "messages": audited_messages(db, audit, 0)}
 
 
+def require_conversation_audit(db, audit_id, admin_id):
+    audit = db.execute(
+        "SELECT * FROM message_access_audits WHERE id=? AND admin_id=?",
+        (audit_id, admin_id),
+    ).fetchone()
+    if not audit or audit["expires_at"] <= now():
+        raise HTTPException(403, "访问授权已失效，请重新填写原因")
+    return audit
+
+
 @router.get("/admin/conversations/access/{audit_id}")
 def page_conversation(
     audit_id: int,
@@ -338,13 +350,21 @@ def page_conversation(
     user=Depends(admin),
     db=Depends(get_db),
 ):
-    audit = db.execute(
-        "SELECT * FROM message_access_audits WHERE id=? AND admin_id=?",
-        (audit_id, user["id"]),
+    return audited_messages(db, require_conversation_audit(db, audit_id, user["id"]), after)
+
+
+@router.get("/admin/conversations/access/{audit_id}/messages/{message_id}/attachment")
+def audited_direct_message_attachment(
+    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=Depends(get_db),
+):
+    audit = require_conversation_audit(db, audit_id, user["id"])
+    first, second = audit["first_user_id"], audit["second_user_id"]
+    row = db.execute(
+        """SELECT a.filename,a.content FROM message_attachments a JOIN messages m ON m.id=a.message_id
+           WHERE m.id=? AND ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?))""",
+        (message_id, first, second, second, first),
     ).fetchone()
-    if not audit or audit["expires_at"] <= now():
-        raise HTTPException(403, "访问授权已失效，请重新填写原因")
-    return audited_messages(db, audit, after)
+    return attachment_response(row, preview)
 
 
 @router.get("/admin/message-audits")

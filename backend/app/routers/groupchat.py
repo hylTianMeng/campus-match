@@ -19,7 +19,7 @@ from ..db import (
     CHAT_COUNTDOWN_DAYS,
 )
 from ..governance import require_interaction
-from ..schemas import ChatMessageInput, Reason
+from ..schemas import MessageInput, Reason
 
 router = APIRouter(prefix="/api", tags=["群聊"])
 
@@ -230,7 +230,7 @@ def delete_chat_message(
 
 
 @router.post("/chats/{chat_id}", status_code=201)
-def send_chat_message(chat_id: int, data: ChatMessageInput, user=Depends(student), db=Depends(get_db)):
+def send_chat_message(chat_id: int, data: MessageInput, user=Depends(student), db=Depends(get_db)):
     chat, member = require_membership(db, chat_id, user["id"])
     attachment = None
     if data.attachment:

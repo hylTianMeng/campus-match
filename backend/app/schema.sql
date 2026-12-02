@@ -90,6 +90,10 @@ CREATE TABLE IF NOT EXISTS messages(
  CHECK(sender_id<>recipient_id)
 );
 CREATE INDEX IF NOT EXISTS inbox ON messages(recipient_id,sender_id,id);
+CREATE TABLE IF NOT EXISTS message_attachments(
+ message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ filename TEXT NOT NULL, content BLOB NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS email_codes(
  id INTEGER PRIMARY KEY,
