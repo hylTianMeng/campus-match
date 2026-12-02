@@ -44,10 +44,10 @@ export function Register() {
     setBusy(true);
     setError('');
     try {
-      setUser(
-        await write<User>('/auth/register/confirm', 'POST', { email, password, name, code }),
-      );
-      navigate('/discover', { replace: true });
+      const account = await write<User>('/auth/register/confirm', 'POST', { email, password, name, code });
+      localStorage.removeItem('profile-reminder-seen-' + account.id);
+      setUser(account);
+      navigate('/profile', { replace: true });
     } catch (e) {
       setError((e as Error).message);
     } finally {

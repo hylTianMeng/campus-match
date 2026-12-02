@@ -55,8 +55,10 @@ export function Profile({ settings = false }: { settings?: boolean }) {
   const [delPassword, setDelPassword] = useState('');
   const [delBusy, setDelBusy] = useState(false);
   const [delError, setDelError] = useState('');
+  const valid = settings || (!!form.name.trim() && !!options.data?.schools.includes(form.dept) && ['大一', '大二', '大三', '大四'].includes(form.year));
   return (
     <>
+      {!user!.profile_complete && <p className="notice" role="status">请完善年级和院系信息，以继续使用平台功能。</p>}
       <Header
         title={settings ? '账号设置' : '个人资料'}
         sub={settings ? '管理账号与资料公开范围。' : '完善你的介绍，让合作从了解开始。'}
@@ -140,7 +142,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
         className="panel"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (uploading) return;
+          if (uploading || !valid) return;
           setBusy(true);
           setError('');
           try {
@@ -150,7 +152,8 @@ export function Profile({ settings = false }: { settings?: boolean }) {
                 ? undefined
                 : form.resources.map(({ filename: _filename, ...item }) => item),
             };
-            setUser(await write<User>('/auth/me', 'PATCH', payload));
+            const saved = await write<User>('/auth/me', 'PATCH', payload);
+            setUser(saved);
             toast('资料已保存');
           } catch (e) {
             setError((e as Error).message);
@@ -188,10 +191,10 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               <Field label="昵称 *">
                 <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
               </Field>
-              <Combobox label="院系" value={form.dept} options={options.data?.schools ?? []}
+              <Combobox required label="院系" value={form.dept} options={options.data?.schools ?? []}
                 searchPlaceholder="搜索院系名称" disabled={!options.data}
                 onChange={dept => setForm({ ...form, dept })} />
-              <Combobox label="年级" value={form.year} options={['大一', '大二', '大三', '大四']}
+              <Combobox required label="年级" value={form.year} options={['大一', '大二', '大三', '大四']}
                 onChange={year => setForm({ ...form, year })} />
               {options.error && <ErrorNote error={options.error.message} />}
               <Field label="技能与兴趣标签">
@@ -219,7 +222,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
           </>
         )}
         <ErrorNote error={error} />
-        <button className="btn" disabled={busy || uploading}>
+        <button className="btn" disabled={busy || uploading || !valid}>
           {busy ? '保存中…' : '保存' + (settings ? '设置' : '资料')}
         </button>
       </form>

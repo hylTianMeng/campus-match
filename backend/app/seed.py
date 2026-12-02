@@ -168,7 +168,7 @@ def seed():
             return
         password = os.getenv("SEED_PASSWORD", "CampusCrew-Dev-2026")
         for name, email, dept, tags in [
-            ("林知夏", "lin@example.test", "计算机系", ["React", "用户研究", "徒步"]),
+            ("林知夏", "lin@example.test", "信息科学技术学院", ["React", "用户研究", "徒步"]),
             (
                 "陈书宁",
                 "chen@example.test",

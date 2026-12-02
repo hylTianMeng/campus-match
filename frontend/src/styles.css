@@ -2120,3 +2120,5 @@ button:disabled {
 .combo-panel li:hover, .combo-panel li[data-active="true"] { background: var(--bg); }
 .combo-panel li[aria-selected="true"] { background: var(--light); color: var(--p); }
 .combo-empty { padding: 4px 12px 12px; color: var(--muted); }
+
+dialog .profile-reminder-body { margin-bottom: 20px; }

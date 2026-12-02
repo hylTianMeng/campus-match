@@ -87,13 +87,13 @@ def me(user=Depends(current_user)):
 
 @router.patch("/me")
 def update_profile(data: Profile, user=Depends(student), db=Depends(get_db)):
-    if data.dept and data.dept != user["dept"] and data.dept not in ROLE_OPTIONS["schools"]:
+    dept = data.dept if "dept" in data.model_fields_set else user["dept"]
+    year = data.year if "year" in data.model_fields_set else display_grade(user["year"])
+    if dept not in ROLE_OPTIONS["schools"]:
         raise HTTPException(422, "请选择配置中的院系")
-    stored_year = user["year"]
-    if data.year != display_grade(stored_year):
-        if data.year and data.year not in GRADES:
-            raise HTTPException(422, "请选择大一至大四")
-        stored_year = enrollment_year(data.year) if data.year else ""
+    if year not in GRADES:
+        raise HTTPException(422, "请选择大一至大四")
+    stored_year = enrollment_year(year)
     if data.resources is not None:
         resources = []
         ids = set()
@@ -120,7 +120,7 @@ def update_profile(data: Profile, user=Depends(student), db=Depends(get_db)):
         "UPDATE users SET name=?,dept=?,year=?,bio=?,tags=?,searchable=?,public_posts=?,public_teams=? WHERE id=?",
         (
             data.name,
-            data.dept,
+            dept,
             stored_year,
             data.bio,
             json.dumps(data.tags, ensure_ascii=False),

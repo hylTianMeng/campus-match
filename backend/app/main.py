@@ -8,7 +8,8 @@ import asyncio
 import os
 import threading
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
+from .auth import require_profile
 from fastapi.responses import JSONResponse
 from .db import init_db, connect, expire_posts, sweep_group_chats, WRITE_LOCK
 from .routers import auth, recruitment, community, account, admin, governance
@@ -88,10 +89,12 @@ def health():
 
 
 app.include_router(auth.router)
-app.include_router(recruitment.router)
-app.include_router(community.router)
-app.include_router(groupchat_router.router)
+app.include_router(recruitment.options_router)
+business = [Depends(require_profile)]
+app.include_router(recruitment.router, dependencies=business)
+app.include_router(community.router, dependencies=business)
+app.include_router(groupchat_router.router, dependencies=business)
 app.include_router(account.router)
-app.include_router(admin.router)
+app.include_router(admin.router, dependencies=business)
 
-app.include_router(governance.router)
+app.include_router(governance.router, dependencies=business)

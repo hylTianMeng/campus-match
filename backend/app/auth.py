@@ -1,4 +1,5 @@
-from .academic import display_grade
+from .academic import GRADES, display_grade
+from .schemas import ROLE_OPTIONS
 import hashlib
 import hmac
 import json
@@ -83,9 +84,20 @@ def public_user(user):
     }
 
 
+def profile_complete(user):
+    return bool(user["name"].strip() and user["dept"] in ROLE_OPTIONS["schools"]
+                and display_grade(user["year"]) in GRADES)
+
+
+def require_profile(user=Depends(optional_user)):
+    if user is not None and not profile_complete(user):
+        raise HTTPException(403, detail={"code": "PROFILE_INCOMPLETE", "message": "请先完善个人资料"})
+
+
 def own_user(user):
     return {
         **public_user(user),
+        "profile_complete": profile_complete(user),
         "resources": json.loads(user["resources"]),
         **{
             k: user[k]
