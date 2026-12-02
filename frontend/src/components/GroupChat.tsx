@@ -6,6 +6,7 @@ import { Avatar, ErrorNote, LoadState, Modal, date } from './ui';
 import { MessageBody } from './MessageBody';
 import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
 import { MessageDotMenu } from './MessageDotMenu';
+import { AttachmentFile } from './AttachmentFile';
 
 /** 满员（招募结束）后距自动遣散的剩余时间，格式 XdXh / XhXm。 */
 function countdownText(scatterAt: string, nowMs: number): string | null {
@@ -255,13 +256,10 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
                   </b>
                   <MessageBody body={m.body} />
                   {m.attachment_filename && (
-                    <a
-                      className="chat-attachment"
-                      download={m.attachment_filename}
-                      href={`/api/chats/${chatId}/messages/${m.id}/attachment`}
-                    >
-                      下载附件：{m.attachment_filename}
-                    </a>
+                    <AttachmentFile
+                      filename={m.attachment_filename}
+                      url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
+                    />
                   )}
                 </div>
                 {user!.verified && !user!.banned && (
