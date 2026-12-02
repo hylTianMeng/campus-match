@@ -9,6 +9,8 @@ import { GroupChatView } from '../components/GroupChat';
 import { MessageDotMenu } from '../components/MessageDotMenu';
 import { MessageBody } from '../components/MessageBody';
 import { ChatEmojiPicker, insertComposerText } from '../components/ChatEmojiPicker';
+import { AttachmentFile } from '../components/AttachmentFile';
+import { ChatFilePicker, SelectedChatFile, readChatAttachment } from '../components/ChatFilePicker';
 
 function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) {
   const path = notice.target_path || (notice.post_id ? '/detail/' + notice.post_id : '/settings');
@@ -189,10 +191,12 @@ export function Chats() {
   const myPosts = useData<Post[]>(canMessage ? '/me/posts' : null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [body, setBody] = useState('');
+  const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, File>>({});
   const [composerMenu, setComposerMenu] = useState<'share' | 'emoji'>();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [sendError, setSendError] = useState('');
   const [loading, setLoading] = useState(false);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -206,18 +210,35 @@ export function Chats() {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const drafts = useRef<Record<string, string>>({});
-  const requests = useRef<Record<string, { body: string; id: string }>>({});
-  const draftKey = user!.id + ':' + peerId;
+  const requests = useRef<Record<string, { body: string; attachment?: File; id: string }>>({});
+  const userId = user!.id;
+  const draftKey = userId + ':' + peerId;
+  const attachment = attachmentDrafts[draftKey];
   const currentKey = useRef(draftKey);
   currentKey.current = draftKey;
+  const currentUserId = useRef<number | undefined>(userId);
+  useLayoutEffect(() => {
+    currentUserId.current = userId;
+    return () => {
+      currentUserId.current = undefined;
+    };
+  }, [userId]);
   useEffect(() => {
     setBody(drafts.current[draftKey] ?? '');
     setError('');
+    setSendError('');
     setComposerMenu(undefined);
   }, [draftKey]);
   function editBody(value: string) {
     drafts.current[draftKey] = value;
     setBody(value);
+  }
+  function removeAttachment(key: string) {
+    setAttachmentDrafts((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
   }
   useLayoutEffect(() => {
     const container = chatBodyRef.current;
@@ -300,25 +321,31 @@ export function Chats() {
     setComposerMenu(undefined);
   }
   async function send() {
-    if (!canMessage || busy || !body.trim()) return;
+    if (!canMessage || busy || (!body.trim() && !attachment)) return;
     const key = draftKey,
       text = body;
-    if (!requests.current[key] || requests.current[key].body !== text) {
+    const pending = requests.current[key];
+    if (!pending || pending.body !== text || pending.attachment !== attachment) {
       const requestBytes = crypto.getRandomValues(new Uint8Array(16));
       const requestId = Array.from(requestBytes, (byte) => byte.toString(16).padStart(2, '0')).join(
         '',
       );
-      requests.current[key] = { body: text, id: requestId };
+      requests.current[key] = { body: text, attachment, id: requestId };
     }
     setBusy(true);
-    setError('');
+    setSendError('');
+    setComposerMenu(undefined);
     try {
+      const filePayload = attachment ? await readChatAttachment(attachment) : undefined;
+      if (currentUserId.current !== userId) return;
       await write('/messages/' + peerId, 'POST', {
         body: text,
         client_id: requests.current[key].id,
+        attachment: filePayload,
       });
       delete requests.current[key];
       drafts.current[key] = '';
+      if (attachment) removeAttachment(key);
       if (currentKey.current === key) {
         setBody('');
         followLatest.current = true;
@@ -332,7 +359,7 @@ export function Chats() {
       refreshInbox();
     } catch (e) {
       if (currentKey.current === key) {
-        setError((e as Error).message);
+        setSendError((e as Error).message);
         if (e instanceof ApiError && e.status === 403) peer.refresh();
       }
     } finally {
@@ -516,6 +543,12 @@ export function Chats() {
                         <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
                         <div className="message">
                           <MessageBody body={m.body} />
+                          {m.attachment_filename && (
+                            <AttachmentFile
+                              filename={m.attachment_filename}
+                              url={`/api/messages/${m.id}/attachment`}
+                            />
+                          )}
                         </div>
                         {!user!.banned && user!.verified && (
                           <MessageDotMenu
@@ -565,7 +598,6 @@ export function Chats() {
                   <textarea
                     ref={inputRef}
                     aria-label="私信内容"
-                    required
                     maxLength={4000}
                     placeholder="输入文字，或粘贴链接…"
                     value={body}
@@ -583,6 +615,15 @@ export function Chats() {
                       }
                     }}
                   />
+                  <SelectedChatFile
+                    file={attachment}
+                    disabled={busy}
+                    onRemove={() => {
+                      removeAttachment(draftKey);
+                      setSendError('');
+                    }}
+                  />
+                  <ErrorNote error={sendError} />
                   <div className="composer-footer">
                     <div
                       className="composer-tools"
@@ -593,6 +634,16 @@ export function Chats() {
                         }
                       }}
                     >
+                      <ChatFilePicker
+                        key={draftKey}
+                        disabled={busy || !canMessage}
+                        onOpen={() => setComposerMenu(undefined)}
+                        onSelect={(file) => {
+                          setAttachmentDrafts((previous) => ({ ...previous, [draftKey]: file }));
+                          setSendError('');
+                        }}
+                        onError={setSendError}
+                      />
                       <button
                         type="button"
                         className="composer-icon"
@@ -613,7 +664,7 @@ export function Chats() {
                           strokeLinejoin="round"
                           aria-hidden="true"
                         >
-                          <path d="m20.8 11.6-8.5 8.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+                          <path d="M10 13a4 4 0 0 0 6 0l3.5-3.5a4 4 0 0 0-5.7-5.7l-2 2m2.2 5.2a4 4 0 0 0-6 0l-3.5 3.5a4 4 0 0 0 5.7 5.7l2-2" />
                         </svg>
                       </button>
                       <ChatEmojiPicker

@@ -1,9 +1,9 @@
 import json
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from ..attachments import attachment_response
+from ..attachments import attachment_response, decode_attachment
 from ..db import get_db, get_db_readonly, now
 from ..auth import current_user, student, public_user
-from ..schemas import Message
+from ..schemas import MessageInput
 from ..services import post_view
 from ..governance import blocked, conversation_blocked, public_post
 
@@ -147,7 +147,7 @@ def conversations(user=Depends(current_user), db=Depends(get_db_readonly)):
     for row in rows:
         peer = db.execute('SELECT * FROM users WHERE id=?', (row['peer'],)).fetchone()
         result.append({'peer': {'id': peer['id'], 'name': peer['name']},
-                       'last': {'body': row['body'], 'created_at': row['created_at']},
+                       'last': {'body': row['body'] or '[附件]', 'created_at': row['created_at']},
                        'unread_count': row['unread_count']})
     return result
 
@@ -178,10 +178,24 @@ def hide_conversation(peer_id: int, user=Depends(student), db=Depends(get_db)):
 
 @router.get('/messages/{peer_id}')
 def messages(peer_id: int, after: int = Query(0, ge=0), user=Depends(current_user), db=Depends(get_db_readonly)):
-    return [dict(r) for r in db.execute('''SELECT m.id,sender_id,recipient_id,body,m.created_at FROM messages m
+    return [dict(r) for r in db.execute('''SELECT m.id,m.sender_id,m.recipient_id,m.body,m.created_at,
+        a.filename AS attachment_filename FROM messages m
+        LEFT JOIN message_attachments a ON a.message_id=m.id
         WHERE m.id>? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
         AND NOT EXISTS(SELECT 1 FROM message_deletions d WHERE d.user_id=? AND d.message_id=m.id)
         ORDER BY m.id LIMIT 200''', (after, user['id'], peer_id, peer_id, user['id'], user['id']))]
+
+
+@router.get('/messages/{message_id}/attachment')
+def direct_message_attachment(
+    message_id: int, preview: bool = False, user=Depends(current_user), db=Depends(get_db_readonly),
+):
+    row = db.execute('''SELECT a.filename,a.content FROM message_attachments a
+        JOIN messages m ON m.id=a.message_id
+        WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)
+        AND NOT EXISTS(SELECT 1 FROM message_deletions d WHERE d.user_id=? AND d.message_id=m.id)''',
+                     (message_id, user['id'], user['id'], user['id'])).fetchone()
+    return attachment_response(row, preview)
 
 
 @router.delete('/messages/{message_id}')
@@ -201,12 +215,19 @@ def read_messages(peer_id: int, through_id: int | None = Body(default=None, embe
 
 
 @router.post('/messages/{peer_id}', status_code=201)
-def send_message(peer_id: int, data: Message, user=Depends(student), db=Depends(get_db)):
+def send_message(peer_id: int, data: MessageInput, user=Depends(student), db=Depends(get_db)):
+    attachment = None
+    if data.attachment:
+        filename, _, content = decode_attachment(data.attachment)
+        attachment = (filename, content)
     if data.client_id:
-        existing = db.execute('SELECT id,recipient_id,body FROM messages WHERE sender_id=? AND client_id=?',
+        existing = db.execute('''SELECT m.id,m.recipient_id,m.body,a.filename,a.content FROM messages m
+                              LEFT JOIN message_attachments a ON a.message_id=m.id
+                              WHERE m.sender_id=? AND m.client_id=?''',
                               (user['id'], data.client_id)).fetchone()
         if existing:
-            if existing['recipient_id'] != peer_id or existing['body'] != data.body:
+            saved_attachment = (existing['filename'], existing['content']) if existing['filename'] else None
+            if existing['recipient_id'] != peer_id or existing['body'] != data.body or saved_attachment != attachment:
                 raise HTTPException(409, '请求标识已用于其他消息')
             return {'id': existing['id']}
     if peer_id == user['id']:
@@ -217,4 +238,7 @@ def send_message(peer_id: int, data: Message, user=Depends(student), db=Depends(
         raise HTTPException(403, '当前无法向该用户发送私信')
     message_id = db.execute('INSERT INTO messages(sender_id,recipient_id,body,created_at,client_id) VALUES(?,?,?,?,?)',
                             (user['id'], peer_id, data.body, now(), data.client_id)).lastrowid
+    if attachment:
+        db.execute('INSERT INTO message_attachments(message_id,filename,content) VALUES(?,?,?)',
+                   (message_id, *attachment))
     return {'id': message_id}

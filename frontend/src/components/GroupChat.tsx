@@ -7,6 +7,7 @@ import { MessageBody } from './MessageBody';
 import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
 import { MessageDotMenu } from './MessageDotMenu';
 import { AttachmentFile } from './AttachmentFile';
+import { ChatFilePicker, SelectedChatFile, readChatAttachment } from './ChatFilePicker';
 
 /** 满员（招募结束）后距自动遣散的剩余时间，格式 XdXh / XhXm。 */
 function countdownText(scatterAt: string, nowMs: number): string | null {
@@ -33,7 +34,6 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
   const [sendError, setSendError] = useState('');
   const [loading, setLoading] = useState(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -131,16 +131,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
     setEmojiOpen(false);
     setSendError('');
     try {
-      let filePayload;
-      if (attachment) {
-        const content_base64 = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(',')[1]);
-          reader.onerror = () => reject(new Error('读取附件失败，请重新选择文件'));
-          reader.readAsDataURL(attachment);
-        });
-        filePayload = { filename: attachment.name, content_base64 };
-      }
+      const filePayload = attachment ? await readChatAttachment(attachment) : undefined;
       await write('/chats/' + chatId, 'POST', { body, client_id, attachment: filePayload });
       pending.current = undefined;
       setBody('');
@@ -310,42 +301,14 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
               }
             }}
           />
-          <input
-            ref={fileRef}
-            hidden
-            type="file"
-            accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-            disabled={composerDisabled}
-            onChange={(e) => {
-              const file = e.currentTarget.files?.[0];
-              e.currentTarget.value = '';
-              if (!file) return;
-              if (!file.size || file.size > 5 * 1024 * 1024) {
-                setSendError('附件需为 5 MB 以内的非空文件');
-              } else if (!/\.(pdf|docx|png|jpe?g|txt)$/i.test(file.name)) {
-                setSendError('仅支持 PDF、DOCX、PNG、JPG 和 TXT 文件');
-              } else {
-                setSendError('');
-                setAttachment(file);
-              }
+          <SelectedChatFile
+            file={attachment}
+            disabled={busy}
+            onRemove={() => {
+              setAttachment(undefined);
+              setSendError('');
             }}
           />
-          {attachment && (
-            <div className="composer-attachment">
-              <span>{attachment.name}</span>
-              <button
-                type="button"
-                className="link"
-                disabled={busy}
-                onClick={() => {
-                  setAttachment(undefined);
-                  setSendError('');
-                }}
-              >
-                移除附件
-              </button>
-            </div>
-          )}
           <ErrorNote error={sendError} />
           <div className="composer-footer">
             <div
@@ -357,29 +320,15 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
                 }
               }}
             >
-              <button
-                type="button"
-                className="composer-icon"
-                aria-label="添加附件"
-                title="添加附件（最大 5 MB）"
+              <ChatFilePicker
                 disabled={composerDisabled}
-                onClick={() => {
-                  setEmojiOpen(false);
-                  fileRef.current?.click();
+                onOpen={() => setEmojiOpen(false)}
+                onSelect={(file) => {
+                  setAttachment(file);
+                  setSendError('');
                 }}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m20.8 11.6-8.5 8.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
-                </svg>
-              </button>
+                onError={setSendError}
+              />
               <ChatEmojiPicker
                 open={emojiOpen}
                 disabled={composerDisabled}

@@ -546,6 +546,13 @@ export function PrivateMessageAdmin() {
               </p>
               <div className="bodycopy">
                 <MessageBody body={m.body} />
+                {m.attachment_filename && (
+                  <AttachmentFile
+                    key={`${audit.id}:${m.id}`}
+                    filename={m.attachment_filename}
+                    url={`/api/admin/conversations/access/${audit.id}/messages/${m.id}/attachment`}
+                  />
+                )}
               </div>
             </div>
           ))}
