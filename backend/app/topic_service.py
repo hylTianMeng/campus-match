@@ -40,7 +40,7 @@ def resolve_post_topic(
     name: str | None,
     period: str | None,
     creator_id: int,
-    required: bool = True,
+    required: bool = False,
     allow_archived: bool = False,
 ):
     """Resolve an existing topic or create the user's new topic in the post transaction."""

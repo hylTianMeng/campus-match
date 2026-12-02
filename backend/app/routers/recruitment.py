@@ -270,7 +270,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)
     elif next_category != post["category"]:
         topic_id = resolve_post_topic(
             db, next_category, topic_id=None, name=None, period=None,
-            creator_id=user["id"], required=next_category in {"课程项目", "学科竞赛"},
+            creator_id=user["id"],
         )
     else:
         topic_id = post["topic_id"]

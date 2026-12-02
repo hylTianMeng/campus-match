@@ -14,8 +14,6 @@ def new_post(client, capacities=(1, 1)):
         json={
             "title": "集成测试招募",
             "category": "课程项目",
-            "topic_name": "集成测试课程",
-            "topic_period": "2026 秋",
             "description": "协作完成真实项目",
             "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
             "roles": [
@@ -35,8 +33,6 @@ def test_post_tags_can_be_published_edited_and_searched(client):
         json={
             "title": "小标签招募",
             "category": "课程项目",
-            "topic_name": "标签测试课程",
-            "topic_period": "2026 秋",
             "description": "一起做项目",
             "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
             "tags": [" 零基础友好 ", "周末活动", "零基础友好"],
@@ -64,12 +60,9 @@ def test_post_search_prioritizes_tags_before_pagination_and_filters_category(cli
     categories = client.get("/api/categories").json()
     created = []
     for index, tags in enumerate([["检索标记"], ["检索标记扩展"], []]):
-        category = categories[index % 2]
         response = client.post("/api/posts", json={
             "title": "检索标记" if not tags else "协作招募",
-            "category": category,
-            **({"topic_name": "检索测试主题", "topic_period": "2026 秋"}
-               if category in {"课程项目", "学科竞赛"} else {}),
+            "category": categories[index % 2],
             "description": "一起完成项目",
             "tags": tags,
             "deadline": (datetime.now(timezone.utc) + timedelta(days=4-index)).isoformat(),
@@ -105,7 +98,6 @@ def test_custom_information_and_multiple_attachments(client):
     ]
     body = {
         "title": "自定义信息招募", "description": "协作项目", "category": "课程项目",
-        "topic_name": "自定义信息测试课程", "topic_period": "2026 秋",
         "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
         "roles": [{"name": "成员", "capacity": 1}],
         "extras": {"items": items}, "attachment_id": uploaded[2],
@@ -207,7 +199,6 @@ def test_post_attachment_upload_publish_replace_and_download(client):
     assert client.get("/api/drafts").json()[0]["payload"]["attachment_id"] == attachment_id
     post_data = {
         "title": "带附件的招募", "category": "课程项目", "description": "一起完成项目",
-        "topic_name": "附件测试课程", "topic_period": "2026 秋",
         "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
         "roles": [{"name": "开发", "capacity": 1}],
         "attachment_id": attachment_id, "draft_id": draft.json()["id"],
@@ -598,8 +589,6 @@ def test_post_without_roles_can_be_published_edited_and_rejected(client):
         json={
             "title": "无岗位招募",
             "category": "课程项目",
-            "topic_name": "无岗位测试课程",
-            "topic_period": "2026 秋",
             "description": "先收集意向，稍后补充岗位",
             "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
             "roles": [],
@@ -1186,7 +1175,6 @@ def test_role_restrictions(client):
     school = options["schools"][0]
     role = {"name": "岗位", "capacity": 2, "grades": ["大一"], "schools": ["自定义学院"]}
     payload = {"title": "限制测试", "description": "岗位申请限制", "category": "课程项目",
-               "topic_name": "岗位限制测试课程", "topic_period": "2026 秋",
                "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(), "roles": [role]}
     assert client.post("/api/posts", json=payload).status_code == 422
     role["schools"] = [options["schools"][-1], school]

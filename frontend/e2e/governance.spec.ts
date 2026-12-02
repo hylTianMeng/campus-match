@@ -14,8 +14,6 @@ async function createPost(page: Page, title: string) {
       title,
       description: '治理功能测试',
       category: '课程项目',
-      topic_name: '治理测试课程',
-      topic_period: '2026 秋',
       deadline: new Date(Date.now() + 86400000 * 3).toISOString(),
       roles: [{ name: '志愿者', capacity: 3 }],
     },

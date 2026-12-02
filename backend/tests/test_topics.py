@@ -17,17 +17,19 @@ def create_post(client, *, category, title, topic_name, topic_period="2026 秋")
     return response.json()
 
 
-def test_course_topics_are_required_normalized_and_listed(client):
+def test_course_topics_are_optional_normalized_and_listed(client):
     login(client, "chen")
     payload = {
-        "title": "缺少主题的课程招募",
-        "description": "测试课程主题必填",
+        "title": "暂不关联主题的课程招募",
+        "description": "验证课程主题为选填",
         "category": "课程项目",
         "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
         "roles": [{"name": "测试成员", "capacity": 1}],
     }
     missing = client.post("/api/posts", json=payload)
-    assert missing.status_code == 422
+    assert missing.status_code == 201, missing.text
+    assert missing.json()["topic_id"] is None
+    assert client.get("/api/topics", params={"category": "课程项目"}).json() == []
 
     first = create_post(
         client, category="课程项目", title="课程招募一",

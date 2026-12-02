@@ -60,8 +60,6 @@ test('real draft → publish → apply → owner approval → notification', asy
   await expect(owner.getByLabel('招募标题 *', { exact: true })).toHaveValue(title);
   await expect(owner.getByText(/已上传：/)).toBeVisible();
   await owner.getByLabel('一级分类 *').selectOption('课程项目');
-  await owner.getByLabel('课程名称 *').fill('端到端测试课程');
-  await owner.getByLabel('学期 *').fill('2026 秋');
   await owner.getByLabel('招募说明 *').fill('共同完成可运行的校园协作项目。');
   await owner.getByRole('button', { name: '＋ 新增岗位' }).click();
   await owner.getByLabel('岗位名称 *').fill('React 开发');

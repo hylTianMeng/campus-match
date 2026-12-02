@@ -8,7 +8,6 @@ def prepare(client):
     owner = login(client, "chen")
     response = client.post("/api/posts", json={
         "title": "申请资料测试", "description": "一起完成项目", "category": "课程项目",
-        "topic_name": "申请资料测试课程", "topic_period": "2026 秋",
         "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
         "roles": [{"name": "开发", "capacity": 2}, {"name": "设计", "capacity": 2}],
     })

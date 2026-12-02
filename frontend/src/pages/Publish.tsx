@@ -275,7 +275,6 @@ export function Publish() {
     if (titleEditable && !form.title.trim()) errs.title = '请填写招募标题';
     if (baseEditable && !form.category) errs.category = '请选择一级分类';
     if (baseEditable && ['课程项目', '学科竞赛'].includes(form.category)) {
-      if (topicMode === 'none') errs.topic = '请选择或创建主题';
       if (topicMode === 'new' && !form.topic_name?.trim()) errs.topic_name = '请填写主题名称';
       if (topicMode === 'new' && !form.topic_period?.trim()) errs.topic_period = '请填写学期或届次';
     }
@@ -501,9 +500,8 @@ export function Publish() {
               <ErrorNote error={categories.error} />
               {!ended && topicCategory && (
                 <>
-                  <Field label="主题 *" id="pf-topic">
+                  <Field label="主题（选填）" id="pf-topic">
                     <select
-                      required
                       disabled={topicOptions.loading}
                       value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
                       onChange={(e) => {
@@ -522,7 +520,7 @@ export function Publish() {
                         }
                       }}
                     >
-                      <option value="">选择已有主题</option>
+                      <option value="">暂不关联主题</option>
                       {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
                         <option value={form.topic_id}>{form.topic_name} · {form.topic_period}（已归档）</option>
                       )}
@@ -562,7 +560,7 @@ export function Publish() {
                       </Field>
                     </div>
                   )}
-                  <p className="small muted">选择已有主题可把招募聚合在一起；新主题发布后立即可用，相似主题由管理员后续整理。</p>
+                  <p className="small muted">关联主题后，招募会出现在对应专区；暂不关联也可正常发布，之后可编辑补充主题。</p>
                 </>
               )}
               {ended && form.topic_name && (
