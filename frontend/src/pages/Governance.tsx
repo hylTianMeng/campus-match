@@ -6,6 +6,7 @@ import type { Message, Person, ChatMessage, AuditedDirectMessage } from '../type
 import { Header, LoadState, Empty, ErrorNote, Modal, Field, Badge, date } from '../components/ui';
 import { BlockButton } from '../components/SafetyActions';
 import { MessageBody } from './Messages';
+import { AttachmentFile } from '../components/AttachmentFile';
 
 export function AdminNav() {
   return (
@@ -854,13 +855,10 @@ export function GroupChatAdmin() {
               <div className="bodycopy">
                 <MessageBody body={m.body} />
                 {m.attachment_filename && (
-                  <a
-                    className="chat-attachment"
-                    download={m.attachment_filename}
-                    href={`/api/admin/chats/access/${audit.id}/messages/${m.id}/attachment`}
-                  >
-                    下载附件：{m.attachment_filename}
-                  </a>
+                  <AttachmentFile
+                    filename={m.attachment_filename}
+                    url={`/api/admin/chats/access/${audit.id}/messages/${m.id}/attachment`}
+                  />
                 )}
               </div>
             </div>

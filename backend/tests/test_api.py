@@ -924,6 +924,7 @@ def test_group_chat_attachment_visibility_and_retry(client):
 
     login(client, "zhou")
     assert client.get(download).status_code == 403
+    assert client.get(download, params={"preview": True}).status_code == 403
     assert client.post(path, json=payload).status_code == 403
 
     login(client, "chen")
@@ -936,6 +937,7 @@ def test_group_chat_attachment_visibility_and_retry(client):
     assert response.headers["cache-control"] == "no-store"
     assert client.delete(f"{path}/messages/{message_id}").status_code == 200
     assert client.get(download).status_code == 404
+    assert client.get(download, params={"preview": True}).status_code == 404
 
     login(client, "shen")
     assert client.get(download).content == content
@@ -943,7 +945,45 @@ def test_group_chat_attachment_visibility_and_retry(client):
     with connect() as db:
         db.execute("UPDATE chat_members SET muted=1,history_after_id=? WHERE chat_id=? AND user_id=?", (message_id, chat_id, user_id))
     assert client.get(download).status_code == 404
+    assert client.get(download, params={"preview": True}).status_code == 404
     assert client.post(path, json={**payload, "client_id": "muted-send"}).status_code == 403
+
+
+def test_group_chat_attachment_preview_formats(client):
+    accept_into(client)
+    chat_id = group_of(client)["id"]
+    path = f"/api/chats/{chat_id}"
+    formats = [
+        ("sample.PNG", b"\x89PNG\r\n\x1a\n", "image/png"),
+        ("sample.jpg", b"\xff\xd8\xff", "image/jpeg"),
+        ("sample.jpeg", b"\xff\xd8\xff", "image/jpeg"),
+        ("sample.pdf", b"%PDF-1.7\n", "application/pdf"),
+        ("sample.txt", b"First line\n<script>test</script>", "text/plain; charset=utf-8"),
+        ("sample.docx", b"PK\x03\x04", None),
+    ]
+    for filename, content, media_type in formats:
+        sent = client.post(path, json={"attachment": {
+            "filename": filename,
+            "content_base64": base64.b64encode(content).decode(),
+        }})
+        assert sent.status_code == 201, sent.text
+        url = f"{path}/messages/{sent.json()['id']}/attachment"
+        download = client.get(url)
+        assert download.content == content
+        assert download.headers["content-type"] == "application/octet-stream"
+        assert download.headers["content-disposition"].startswith("attachment;")
+        preview = client.get(url, params={"preview": True})
+        if not media_type:
+            assert preview.status_code == 415
+        else:
+            assert preview.status_code == 200
+            assert preview.content == content
+            assert preview.headers["content-type"] == media_type
+            assert preview.headers["content-disposition"].startswith("inline;")
+            assert preview.headers["x-content-type-options"] == "nosniff"
+            assert preview.headers["cache-control"] == "no-store"
+            if media_type == "application/pdf":
+                assert preview.headers["content-security-policy"] == "frame-ancestors 'self'"
 
 
 def test_group_chat_delete_requires_ended_recruitment(client):
@@ -1005,6 +1045,7 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
     assert paged[0]["attachment_filename"] == "notes.txt"
     download = f"/api/admin/chats/access/{audit['audit']['id']}/messages/{message_id}/attachment"
     assert client.get(download).content == content
+    assert client.get(download, params={"preview": True}).content == content
     with connect() as db:
         expired_id = db.execute(
             "INSERT INTO chat_access_audits(admin_id,chat_id,reason,created_at,expires_at) VALUES(?,?,?,?,?)",
@@ -1012,6 +1053,7 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
         ).lastrowid
     expired_download = f"/api/admin/chats/access/{expired_id}/messages/{message_id}/attachment"
     assert client.get(expired_download).status_code == 403
+    assert client.get(expired_download, params={"preview": True}).status_code == 403
     assert client.get("/api/admin/chat-audits").json()[0]["chat_id"] == chat_id
     # 无理由不能开审计
     assert client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": ""}).status_code == 422

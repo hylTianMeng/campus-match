@@ -1,7 +1,6 @@
 import json
-from urllib.parse import quote
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from fastapi.responses import Response
+from ..attachments import attachment_response
 from ..db import get_db, get_db_readonly, now
 from ..auth import current_user, student, public_user
 from ..schemas import Message
@@ -64,7 +63,10 @@ def person(person_id: int, user=Depends(verified_viewer), db=Depends(get_db_read
 
 
 @router.get("/people/{person_id}/attachments/{attachment_id}")
-def profile_attachment(person_id: int, attachment_id: int, user=Depends(verified_viewer), db=Depends(get_db_readonly)):
+def profile_attachment(
+    person_id: int, attachment_id: int, preview: bool = False,
+    user=Depends(verified_viewer), db=Depends(get_db_readonly),
+):
     person = db.execute(
         "SELECT resources FROM users WHERE id=? AND verified=1 AND banned=0 AND deleted_at IS NULL", (person_id,)
     ).fetchone()
@@ -76,13 +78,7 @@ def profile_attachment(person_id: int, attachment_id: int, user=Depends(verified
     row = db.execute(
         "SELECT filename,content FROM profile_attachments WHERE id=? AND owner_id=?", (attachment_id, person_id)
     ).fetchone()
-    if not row:
-        raise HTTPException(404, "附件不存在")
-    return Response(content=row["content"], media_type="application/octet-stream", headers={
-        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(row["filename"]),
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "no-store",
-    })
+    return attachment_response(row, preview)
 
 
 @router.get('/notices')

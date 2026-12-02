@@ -6,6 +6,7 @@ import type { Person, Post, ResourceItem } from '../types';
 import { useSession } from '../context';
 import { Header, Tags, LoadState, Empty, Badge, Avatar, SafeLink } from '../components/ui';
 import { PostCard } from '../components/PostCard';
+import { AttachmentFile } from '../components/AttachmentFile';
 export function People() {
   const { user } = useSession();
   const [name, setName] = useState(''),
@@ -130,18 +131,18 @@ export function PersonPage() {
         <div className="panel">
           <h2>网页与附件</h2>
           {p.resources.map((item, index) => (
-            <div className="roleform" key={index}>
+            <div
+              className="roleform"
+              key={item.type === 'attachment' ? 'attachment-' + item.attachment_id : index}
+            >
               <h3>{item.title}</h3>
               {item.type === 'link' ? (
                 <SafeLink url={item.content}>{item.content}</SafeLink>
               ) : (
-                <a
-                  className="link"
-                  href={`/api/people/${p.id}/attachments/${item.attachment_id}`}
-                  download
-                >
-                  {item.filename || '下载附件'}
-                </a>
+                <AttachmentFile
+                  filename={item.filename || '附件'}
+                  url={`/api/people/${p.id}/attachments/${item.attachment_id}`}
+                />
               )}
             </div>
           ))}

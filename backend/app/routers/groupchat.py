@@ -6,10 +6,9 @@
 """
 
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from ..attachments import decode_attachment
+from fastapi import APIRouter, Depends, HTTPException, Query
+from ..attachments import attachment_response, decode_attachment
 from ..auth import admin, current_user, student, avatar_url
 from ..db import (
     get_db,
@@ -195,19 +194,10 @@ def chat_messages(
     ]
 
 
-def attachment_response(row):
-    if not row:
-        raise HTTPException(404, "附件不存在")
-    return Response(content=row["content"], media_type="application/octet-stream", headers={
-        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(row["filename"]),
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "no-store",
-    })
-
-
 @router.get("/chats/{chat_id}/messages/{message_id}/attachment")
 def download_chat_attachment(
-    chat_id: int, message_id: int, user=Depends(current_user), db=Depends(get_db_readonly)
+    chat_id: int, message_id: int, preview: bool = False,
+    user=Depends(current_user), db=Depends(get_db_readonly),
 ):
     _, member = require_membership(db, chat_id, user["id"])
     row = db.execute(
@@ -218,7 +208,7 @@ def download_chat_attachment(
                              WHERE d.chat_id=m.chat_id AND d.message_id=m.id AND d.user_id=?)""",
         (message_id, chat_id, member["history_after_id"], user["id"]),
     ).fetchone()
-    return attachment_response(row)
+    return attachment_response(row, preview)
 
 
 @router.delete("/chats/{chat_id}/messages/{message_id}")
@@ -511,7 +501,7 @@ def page_chat(
 
 @router.get("/admin/chats/access/{audit_id}/messages/{message_id}/attachment")
 def download_audited_chat_attachment(
-    audit_id: int, message_id: int, user=Depends(admin), db=Depends(get_db)
+    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=Depends(get_db),
 ):
     audit = require_chat_audit(db, audit_id, user["id"])
     row = db.execute(
@@ -519,7 +509,7 @@ def download_audited_chat_attachment(
            JOIN chat_messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=?""",
         (message_id, audit["chat_id"]),
     ).fetchone()
-    return attachment_response(row)
+    return attachment_response(row, preview)
 
 
 @router.post("/admin/chats/{chat_id}/dissolve")

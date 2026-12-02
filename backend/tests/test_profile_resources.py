@@ -20,6 +20,8 @@ def test_profile_resources_save_view_replace_and_remove(client):
     attachment_id = uploaded.json()["id"]
     path = f"/api/people/{owner['id']}/attachments/{attachment_id}"
     assert client.get(path).status_code == 404  # Upload alone does not publish.
+    preview_path = path + "?preview=true"
+    assert client.get(preview_path).status_code == 404
     items = [
         {"title": "个人主页", "type": "link", "content": "https://example.com/me"},
         {"title": "作品集", "type": "attachment", "attachment_id": attachment_id},
@@ -39,12 +41,19 @@ def test_profile_resources_save_view_replace_and_remove(client):
     assert downloaded.content == b"my portfolio"
     assert downloaded.headers["x-content-type-options"] == "nosniff"
     assert "attachment;" in downloaded.headers["content-disposition"]
+    preview = client.get(preview_path)
+    assert preview.content == downloaded.content
+    assert preview.headers["content-type"] == "text/plain; charset=utf-8"
+    assert preview.headers["content-disposition"].startswith("inline;")
+    assert preview.headers["cache-control"] == "no-store"
     assert client.get(f"/api/people/1/attachments/{attachment_id}").status_code == 404
+    assert client.get(f"/api/people/1/attachments/{attachment_id}?preview=true").status_code == 404
     login(client, "chen")
     replacement = upload(client, "新版.txt", b"updated").json()["id"]
     items[1]["attachment_id"] = replacement
     assert save(client, items).status_code == 200
     assert client.get(path).status_code == 404
+    assert client.get(preview_path).status_code == 404
     assert save(client, []).json()["resources"] == []
     assert client.get(f"/api/people/{owner['id']}/attachments/{replacement}").status_code == 404
 
@@ -75,16 +84,20 @@ def test_profile_resources_access_and_account_deletion(client):
     path = f"/api/people/{owner['id']}/attachments/{attachment_id}"
     client.post("/api/auth/logout", json={})
     assert client.get(path).status_code == 401
+    preview_path = path + "?preview=true"
+    assert client.get(preview_path).status_code == 401
     assert upload(client).status_code == 401
     viewer = login(client, "lin")
     db = connect()
     try:
         db.execute("UPDATE users SET verified=0 WHERE id=?", (viewer["id"],))
         assert client.get(path).status_code == 403
+        assert client.get(preview_path).status_code == 403
         assert upload(client).status_code == 403
         db.execute("UPDATE users SET verified=1 WHERE id=?", (viewer["id"],))
         db.execute("UPDATE users SET banned=1 WHERE id=?", (owner["id"],))
         assert client.get(path).status_code == 404
+        assert client.get(preview_path).status_code == 404
         db.execute("UPDATE users SET banned=0 WHERE id=?", (owner["id"],))
     finally:
         db.close()
@@ -92,6 +105,7 @@ def test_profile_resources_access_and_account_deletion(client):
     assert client.post("/api/auth/delete", json={"password": "test-password"}).status_code == 200
     login(client, "lin")
     assert client.get(path).status_code == 404
+    assert client.get(preview_path).status_code == 404
     db = connect()
     try:
         assert db.execute("SELECT count(*) FROM profile_attachments WHERE owner_id=?", (owner["id"],)).fetchone()[0] == 0
