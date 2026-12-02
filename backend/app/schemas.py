@@ -221,6 +221,17 @@ class Message(Input):
     client_id: Optional[str] = Field(default=None, min_length=1, max_length=80)
 
 
+class ChatMessageInput(Message):
+    body: str = Field(default="", max_length=4000)
+    attachment: AttachmentUpload | None = None
+
+    @model_validator(mode="after")
+    def require_content(self):
+        if not self.body and self.attachment is None:
+            raise ValueError("请输入消息或添加附件")
+        return self
+
+
 class Reason(Input):
     reason: str = Field(min_length=1, max_length=1000)
 

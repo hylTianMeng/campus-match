@@ -196,6 +196,7 @@ export interface ChatMessage {
   sender_id: number;
   sender_name: string;
   body: string;
+  attachment_filename: string | null;
   created_at: string;
 }
 export interface AuditedDirectMessage extends Message {

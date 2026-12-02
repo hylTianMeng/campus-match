@@ -853,6 +853,15 @@ export function GroupChatAdmin() {
               </p>
               <div className="bodycopy">
                 <MessageBody body={m.body} />
+                {m.attachment_filename && (
+                  <a
+                    className="chat-attachment"
+                    download={m.attachment_filename}
+                    href={`/api/admin/chats/access/${audit.id}/messages/${m.id}/attachment`}
+                  >
+                    下载附件：{m.attachment_filename}
+                  </a>
+                )}
               </div>
             </div>
           ))}

@@ -3,7 +3,8 @@ import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '..
 import { useSession } from '../context';
 import type { ChatInfo, ChatMessage } from '../types';
 import { Avatar, ErrorNote, LoadState, Modal, date } from './ui';
-import { MessageBody } from '../pages/Messages';
+import { MessageBody } from './MessageBody';
+import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
 import { MessageDotMenu } from './MessageDotMenu';
 
 /** 满员（招募结束）后距自动遣散的剩余时间，格式 XdXh / XhXm。 */
@@ -24,9 +25,15 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
   const info = useData<ChatInfo>(chatId ? '/chats/' + chatId + '/info' : null, MESSAGE_POLL_MS, true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [body, setBody] = useState('');
+  const [attachment, setAttachment] = useState<File>();
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [sendError, setSendError] = useState('');
   const [loading, setLoading] = useState(true);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const loadMessages = useRef<(reset?: boolean) => Promise<void>>(async () => {});
@@ -112,18 +119,36 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
   }, [chatId, info.data?.history_after_id]);
 
   async function send() {
-    const data = info.data;
-    if (!data?.can_send || busy || !body.trim()) return;
+    if (!info.data?.can_send || busy || (!body.trim() && !attachment)) return;
+    if (!pending.current || pending.current.body !== body || pending.current.attachment !== attachment) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      pending.current = { body, attachment, id };
+    }
+    const client_id = pending.current.id;
     setBusy(true);
-    setError('');
+    setEmojiOpen(false);
+    setSendError('');
     try {
-      await write('/chats/' + chatId, 'POST', { body });
+      let filePayload;
+      if (attachment) {
+        const content_base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]);
+          reader.onerror = () => reject(new Error('读取附件失败，请重新选择文件'));
+          reader.readAsDataURL(attachment);
+        });
+        filePayload = { filename: attachment.name, content_base64 };
+      }
+      await write('/chats/' + chatId, 'POST', { body, client_id, attachment: filePayload });
+      pending.current = undefined;
       setBody('');
+      setAttachment(undefined);
       followLatest.current = true;
       await loadMessages.current();
       refreshInbox();
     } catch (e) {
-      setError((e as Error).message);
+      setSendError((e as Error).message);
       if (e instanceof Error && /遣散|禁言|暂停/.test(e.message)) info.refresh();
     } finally {
       setBusy(false);
@@ -140,9 +165,10 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
     setConfirm('delete');
   }
 
-  async function deleteMessage(message: ChatMessage) {
+  function deleteMessage(message: ChatMessage) {
     setActionError('');
     setConfirmMessage(message);
+    setConfirm('message');
   }
 
   function restrictionNotice(data: ChatInfo): string {
@@ -154,6 +180,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
   }
 
   const data = info.data;
+  const composerDisabled = busy || !data?.can_send;
   const activeMembers = data?.members.filter((m) => !m.left) ?? [];
   const showCountdown = Boolean(
     data && data.scatter_at && !data.dissolved && !data.read_only && countdown,
@@ -227,12 +254,21 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
                     {data && m.sender_id === data.owner.id ? '（群主）' : ''}
                   </b>
                   <MessageBody body={m.body} />
+                  {m.attachment_filename && (
+                    <a
+                      className="chat-attachment"
+                      download={m.attachment_filename}
+                      href={`/api/chats/${chatId}/messages/${m.id}/attachment`}
+                    >
+                      下载附件：{m.attachment_filename}
+                    </a>
+                  )}
                 </div>
                 {user!.verified && !user!.banned && (
                   <MessageDotMenu
                     targetId={m.id}
                     reportType={isOwn ? undefined : 'chat_message'}
-                    onDelete={() => void deleteMessage(m)}
+                    onDelete={() => deleteMessage(m)}
                   />
                 )}
               </div>
@@ -262,12 +298,12 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
           }}
         >
           <textarea
+            ref={inputRef}
             aria-label="群聊内容"
-            required
             maxLength={4000}
             placeholder={data.can_send ? '输入文字，或粘贴链接…' : '群聊当前转为只读'}
             value={body}
-            disabled={busy || !data.can_send}
+            disabled={composerDisabled}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -276,9 +312,95 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
               }
             }}
           />
+          <input
+            ref={fileRef}
+            hidden
+            type="file"
+            accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+            disabled={composerDisabled}
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = '';
+              if (!file) return;
+              if (!file.size || file.size > 5 * 1024 * 1024) {
+                setSendError('附件需为 5 MB 以内的非空文件');
+              } else if (!/\.(pdf|docx|png|jpe?g|txt)$/i.test(file.name)) {
+                setSendError('仅支持 PDF、DOCX、PNG、JPG 和 TXT 文件');
+              } else {
+                setSendError('');
+                setAttachment(file);
+              }
+            }}
+          />
+          {attachment && (
+            <div className="composer-attachment">
+              <span>{attachment.name}</span>
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() => {
+                  setAttachment(undefined);
+                  setSendError('');
+                }}
+              >
+                移除附件
+              </button>
+            </div>
+          )}
+          <ErrorNote error={sendError} />
           <div className="composer-footer">
+            <div
+              className="composer-tools"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && emojiOpen) {
+                  setEmojiOpen(false);
+                  inputRef.current?.focus();
+                }
+              }}
+            >
+              <button
+                type="button"
+                className="composer-icon"
+                aria-label="添加附件"
+                title="添加附件（最大 5 MB）"
+                disabled={composerDisabled}
+                onClick={() => {
+                  setEmojiOpen(false);
+                  fileRef.current?.click();
+                }}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m20.8 11.6-8.5 8.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+                </svg>
+              </button>
+              <ChatEmojiPicker
+                open={emojiOpen}
+                disabled={composerDisabled}
+                onToggle={() => setEmojiOpen(!emojiOpen)}
+                onClose={() => setEmojiOpen(false)}
+                onSelect={(emoji) => {
+                  if (insertComposerText(inputRef.current, body, emoji, setBody)) {
+                    setEmojiOpen(false);
+                  } else {
+                    toast('消息最多 4000 字，请缩短后再插入');
+                  }
+                }}
+              />
+            </div>
             <span className="composer-hint">Enter 发送，Shift + Enter 换行</span>
-            <button className="btn composer-send" disabled={busy || !data.can_send}>
+            <button
+              className="btn composer-send"
+              disabled={composerDisabled || (!body.trim() && !attachment)}
+            >
               <span aria-hidden="true">➤</span> 发送
             </button>
           </div>
@@ -394,7 +516,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
                   info.refresh();
                 } else if (confirmMessage) {
                   await write('/chats/' + chatId + '/messages/' + confirmMessage.id, 'DELETE');
-                  await loadMessages.current();
+                  await loadMessages.current(true);
                   setConfirmMessage(undefined);
                 }
                 setConfirm(undefined);
