@@ -20,6 +20,7 @@ export interface User extends Person {
   avatar_url?: string | null;
 }
 export interface Role {
+  academic_mismatch?: string;
   accepting: boolean;
   application_count: number;
   id: number;

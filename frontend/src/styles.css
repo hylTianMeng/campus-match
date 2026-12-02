@@ -2122,3 +2122,5 @@ button:disabled {
 .combo-empty { padding: 4px 12px 12px; color: var(--muted); }
 
 dialog .profile-reminder-body { margin-bottom: 20px; }
+
+.btn.role-ineligible:disabled { background: #e5e7eb; border-color: #e5e7eb; color: #555b65; opacity: 1; }

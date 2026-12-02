@@ -2,6 +2,7 @@
 
 import json
 from fastapi import HTTPException
+from .academic import display_grade
 from .db import now, notify
 from .auth import public_user, avatar_url
 from .governance import require_interaction, public_post, blocked
@@ -34,6 +35,17 @@ def legacy_attachment(db, post, attachments=None):
     return next((row for row in attachments if row["id"] not in custom_ids), None)
 
 
+def academic_mismatch(user, grades, schools):
+    if user is None:
+        return ""
+    missing = []
+    if grades and display_grade(user["year"]) not in grades:
+        missing.append("年级")
+    if schools and user["dept"].strip() not in schools:
+        missing.append("学院")
+    return "你的" + "和".join(missing) + "不符合岗位要求" if missing else ""
+
+
 def post_view(db, post, viewer=None):
     result = dict(post)
     owner_status = db.execute("SELECT banned,deleted_at FROM users WHERE id=?", (post["owner_id"],)).fetchone()
@@ -60,12 +72,15 @@ def post_view(db, post, viewer=None):
     for role in db.execute(
         "SELECT * FROM roles WHERE post_id=? ORDER BY id", (post["id"],)
     ):
+        grades = json.loads(role["grades"])
+        schools = json.loads(role["schools"])
         roles.append(
             {
                 **dict(role),
                 "tags": json.loads(role["tags"]),
-                "schools": json.loads(role["schools"]),
-                "grades": json.loads(role["grades"]),
+                "schools": schools,
+                "grades": grades,
+                "academic_mismatch": academic_mismatch(viewer, grades, schools),
                 "accepting": bool(role["accepting"]),
                 "application_count": db.execute("SELECT count(*) FROM applications WHERE role_id=?", (role["id"],)).fetchone()[0],
                 "accepted": db.execute(
