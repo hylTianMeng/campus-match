@@ -8,6 +8,7 @@ export interface Person {
   avatar_url?: string | null;
 }
 export interface User extends Person {
+  profile_complete: boolean;
   resources?: ResourceItem[];
   email: string;
   verified: boolean;

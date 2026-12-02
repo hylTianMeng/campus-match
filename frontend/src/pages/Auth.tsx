@@ -21,9 +21,12 @@ export function Auth() {
           setBusy(true);
           setError('');
           try {
-            setUser(await write<User>('/auth/login', 'POST', { email, password }));
+            const account = await write<User>('/auth/login', 'POST', { email, password });
+            localStorage.removeItem('profile-reminder-seen-' + account.id);
+            setUser(account);
             const target = params.get('return');
-            navigate(target?.startsWith('/') && !target.startsWith('//') ? target : '/discover', {
+            const destination = target?.startsWith('/') && !target.startsWith('//') ? target : '/discover';
+            navigate(account.profile_complete ? destination : '/profile', {
               replace: true,
             });
           } catch (e) {

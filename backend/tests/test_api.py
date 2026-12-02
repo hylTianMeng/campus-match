@@ -1215,3 +1215,21 @@ def test_profile_academic_choices_and_rollover(client, monkeypatch):
     assert academic.display_grade("2024 级", date(2026, 8, 31)) == "大二"
     assert academic.display_grade("2024", date(2026, 9, 1)) == "大三"
     assert academic.display_grade("2024", date(2028, 9, 1)) == "已毕业"
+
+
+def test_profile_gate_on_session_and_business_routes(client):
+    uid = login(client, "lin")["id"]
+    with connect() as db:
+        db.execute("UPDATE users SET dept='历史无效院系' WHERE id=?", (uid,))
+    assert not client.get("/api/auth/me").json()["profile_complete"]
+    for route in ("posts", "people", "admin/users", "chats", "unread"):
+        response = client.get("/api/" + route)
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "PROFILE_INCOMPLETE"
+    assert client.post("/api/drafts", json={"payload": {}}).status_code == 403
+    assert client.get("/api/role-options").status_code == 200
+    profile = {"name": "测试学生", "dept": "环境学院", "year": "大二"}
+    assert client.patch("/api/auth/me", json=profile).json()["profile_complete"]
+    for field in profile:
+        assert client.patch("/api/auth/me", json={**profile, field: " "}).status_code == 422
+    assert client.get("/api/admin/users").status_code == 200

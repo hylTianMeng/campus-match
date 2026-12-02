@@ -16,7 +16,10 @@ router = APIRouter(prefix="/api", tags=["招募与申请"])
 
 
 
-@router.get("/role-options")
+options_router = APIRouter(prefix="/api")
+
+
+@options_router.get("/role-options")
 def role_options():
     return ROLE_OPTIONS
 

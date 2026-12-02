@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from './context';
 import { Layout, PersonalLayout } from './components/Layout';
+import { ProfileGate } from './components/ProfileGate';
 import { Guard, Empty } from './components/ui';
 import { Discover } from './pages/Discover';
 import { Auth } from './pages/Auth';
@@ -28,7 +29,7 @@ export default function App() {
     <SessionProvider>
       <HashRouter>
         <Routes>
-          <Route element={<Layout />}>
+          <Route element={<ProfileGate><Layout /></ProfileGate>}>
             <Route index element={<Navigate to="/discover" replace />} />
             <Route path="discover" element={<Discover />} />
             <Route path="auth" element={<Auth />} />

@@ -9,7 +9,7 @@ export function Layout() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { data, refresh } = useData<{ total: number }>(user ? '/unread' : null, MESSAGE_POLL_MS);
+  const { data, refresh } = useData<{ total: number }>(user?.profile_complete ? '/unread' : null, MESSAGE_POLL_MS);
   useEffect(() => {
     window.addEventListener('inbox-changed', refresh);
     return () => window.removeEventListener('inbox-changed', refresh);
