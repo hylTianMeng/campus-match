@@ -18,6 +18,12 @@ def test_profile_resources_save_view_replace_and_remove(client):
     uploaded = upload(client)
     assert uploaded.status_code == 201
     attachment_id = uploaded.json()["id"]
+    editor_path = f"/api/auth/me/attachments/{attachment_id}"
+    editor_preview = client.get(editor_path, params={"preview": True})
+    assert editor_preview.content == b"my portfolio"
+    assert editor_preview.headers["content-type"] == "text/plain; charset=utf-8"
+    assert editor_preview.headers["content-disposition"].startswith("inline;")
+    assert editor_preview.headers["cache-control"] == "no-store"
     path = f"/api/people/{owner['id']}/attachments/{attachment_id}"
     assert client.get(path).status_code == 404  # Upload alone does not publish.
     preview_path = path + "?preview=true"
@@ -46,6 +52,7 @@ def test_profile_resources_save_view_replace_and_remove(client):
     assert preview.headers["content-type"] == "text/plain; charset=utf-8"
     assert preview.headers["content-disposition"].startswith("inline;")
     assert preview.headers["cache-control"] == "no-store"
+    assert client.get(editor_path, params={"preview": True}).status_code == 404
     assert client.get(f"/api/people/1/attachments/{attachment_id}").status_code == 404
     assert client.get(f"/api/people/1/attachments/{attachment_id}?preview=true").status_code == 404
     login(client, "chen")
@@ -54,6 +61,7 @@ def test_profile_resources_save_view_replace_and_remove(client):
     assert save(client, items).status_code == 200
     assert client.get(path).status_code == 404
     assert client.get(preview_path).status_code == 404
+    assert client.get(editor_path).status_code == 404
     assert save(client, []).json()["resources"] == []
     assert client.get(f"/api/people/{owner['id']}/attachments/{replacement}").status_code == 404
 
@@ -65,6 +73,9 @@ def test_profile_resources_ownership_and_validation(client):
     assert save(client, [item, item]).status_code == 422
     login(client, "lin")
     assert save(client, [item]).status_code == 422
+    editor_path = f"/api/auth/me/attachments/{attachment_id}"
+    assert client.get(editor_path).status_code == 404
+    assert client.get(editor_path, params={"preview": True}).status_code == 404
     for items in [
         [{"title": "危险网址", "type": "link", "content": "javascript:alert(1)"}],
         [{"title": "缺少附件", "type": "attachment"}],
@@ -84,6 +95,7 @@ def test_profile_resources_access_and_account_deletion(client):
     path = f"/api/people/{owner['id']}/attachments/{attachment_id}"
     client.post("/api/auth/logout", json={})
     assert client.get(path).status_code == 401
+    assert client.get(f"/api/auth/me/attachments/{attachment_id}?preview=true").status_code == 401
     preview_path = path + "?preview=true"
     assert client.get(preview_path).status_code == 401
     assert upload(client).status_code == 401

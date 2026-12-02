@@ -167,7 +167,7 @@ export function Modal({
     <dialog ref={ref} aria-labelledby={id} onCancel={onClose}>
       <div className="modalhead">
         <h2 id={id}>{title}</h2>
-        <button className="close" onClick={onClose} aria-label="关闭弹窗">
+        <button type="button" className="close" onClick={onClose} aria-label="关闭弹窗">
           ×
         </button>
       </div>

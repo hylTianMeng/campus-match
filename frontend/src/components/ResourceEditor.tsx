@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { write } from '../api';
 import type { ResourceItem } from '../types';
 import { ErrorNote, Field } from './ui';
+import { AttachmentFile } from './AttachmentFile';
 
 export function ResourceEditor({
   purpose,
@@ -68,7 +69,7 @@ export function ResourceEditor({
       <h2>网页与附件（选填）</h2>
       <p className="small muted">
         {purpose === 'profile'
-          ? '可添加个人主页、作品集或介绍附件。保存后将在对外主页展示，供同学查看和下载。'
+          ? '可添加个人主页、作品集或介绍附件。上传后可先预览，保存资料后才会在对外主页展示。'
           : '可添加个人主页、作品集或简历附件。随申请提交，仅本人和本次招募发布者可查看和下载。'}
       </p>
       <fieldset
@@ -125,19 +126,30 @@ export function ResourceEditor({
                 />
               </Field>
             ) : (
-              <Field label="附件 *" id={`profile-resource-${index}-file`}>
-                <input
-                  type="file"
-                  required={!item.attachment_id}
-                  accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void upload(file, index);
-                    e.target.value = '';
-                  }}
-                />
-                {item.attachment_id && <p className="small">已上传：{item.filename}</p>}
-              </Field>
+              <>
+                <Field label="附件 *" id={`profile-resource-${index}-file`}>
+                  <input
+                    type="file"
+                    required={!item.attachment_id}
+                    accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void upload(file, index);
+                      e.target.value = '';
+                    }}
+                  />
+                  {purpose === 'application' && item.attachment_id && (
+                    <p className="small">已上传：{item.filename}</p>
+                  )}
+                </Field>
+                {purpose === 'profile' && item.attachment_id && (
+                  <AttachmentFile
+                    key={item.attachment_id}
+                    filename={item.filename || '附件'}
+                    url={`/api/auth/me/attachments/${item.attachment_id}`}
+                  />
+                )}
+              </>
             )}
           </div>
         ))}
