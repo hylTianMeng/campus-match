@@ -904,6 +904,48 @@ def test_group_chat_created_on_accept_and_messaging_flow(client):
     assert client.get("/api/chats").json() == []
 
 
+def test_group_chat_attachment_visibility_and_retry(client):
+    accept_into(client)
+    login(client, "shen")
+    chat_id = group_of(client)["id"]
+    path = f"/api/chats/{chat_id}"
+    content = "会议纪要".encode()
+    payload = {"client_id": "attachment-retry", "attachment": {
+        "filename": "纪要.txt", "content_base64": base64.b64encode(content).decode(),
+    }}
+    assert client.post(path, json={"body": "  "}).status_code == 422
+    assert client.post(path, json={"attachment": {**payload["attachment"], "filename": "fake.pdf"}}).status_code == 422
+    sent = client.post(path, json=payload)
+    assert sent.status_code == 201
+    message_id = sent.json()["id"]
+    assert client.post(path, json=payload).json() == sent.json()
+    assert client.post(path, json={**payload, "body": "👍"}).status_code == 409
+    download = f"{path}/messages/{message_id}/attachment"
+
+    login(client, "zhou")
+    assert client.get(download).status_code == 403
+    assert client.post(path, json=payload).status_code == 403
+
+    login(client, "chen")
+    assert group_of(client)["last_body"] == "[附件]"
+    messages = client.get(f"{path}/messages").json()
+    assert [(m["body"], m["attachment_filename"]) for m in messages] == [("", "纪要.txt")]
+    response = client.get(download)
+    assert response.content == content
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert response.headers["cache-control"] == "no-store"
+    assert client.delete(f"{path}/messages/{message_id}").status_code == 200
+    assert client.get(download).status_code == 404
+
+    login(client, "shen")
+    assert client.get(download).content == content
+    user_id = client.get("/api/auth/me").json()["id"]
+    with connect() as db:
+        db.execute("UPDATE chat_members SET muted=1,history_after_id=? WHERE chat_id=? AND user_id=?", (message_id, chat_id, user_id))
+    assert client.get(download).status_code == 404
+    assert client.post(path, json={**payload, "client_id": "muted-send"}).status_code == 403
+
+
 def test_group_chat_delete_requires_ended_recruitment(client):
     accept_into(client)
     login(client, "shen")
@@ -930,7 +972,12 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
     post, _app = accept_into(client)
     login(client, "chen")
     chat_id = group_of(client)["id"]
-    assert client.post(f"/api/chats/{chat_id}", json={"body": "欢迎加入"}).status_code == 201
+    content = b"Team notes"
+    sent = client.post(f"/api/chats/{chat_id}", json={"body": "欢迎加入", "attachment": {
+        "filename": "notes.txt", "content_base64": base64.b64encode(content).decode(),
+    }})
+    assert sent.status_code == 201
+    message_id = sent.json()["id"]
     end_recruitment(client, post["id"])
     login(client, "shen")
     assert client.get(f"/api/chats/{chat_id}/info").json()["can_delete"] is True
@@ -945,6 +992,7 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
         login(client, name)
         assert client.get("/api/chats").json() == []
         assert client.get(f"/api/chats/{chat_id}/info").status_code == 404
+        assert client.get(f"/api/chats/{chat_id}/messages/{message_id}/attachment").status_code == 404
     # 管理员在保留期内仍可审计查看
     login(client, "lin")
     listed = client.get("/api/admin/chats", params={"q": post["title"]}).json()
@@ -954,6 +1002,16 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
     assert [m["body"] for m in audit["messages"]] == ["欢迎加入"]
     paged = client.get(f"/api/admin/chats/access/{audit['audit']['id']}").json()
     assert paged and paged[0]["sender_name"] == "陈书宁"
+    assert paged[0]["attachment_filename"] == "notes.txt"
+    download = f"/api/admin/chats/access/{audit['audit']['id']}/messages/{message_id}/attachment"
+    assert client.get(download).content == content
+    with connect() as db:
+        expired_id = db.execute(
+            "INSERT INTO chat_access_audits(admin_id,chat_id,reason,created_at,expires_at) VALUES(?,?,?,?,?)",
+            (audit["audit"]["admin_id"], chat_id, "已过期的审计", now(), now()),
+        ).lastrowid
+    expired_download = f"/api/admin/chats/access/{expired_id}/messages/{message_id}/attachment"
+    assert client.get(expired_download).status_code == 403
     assert client.get("/api/admin/chat-audits").json()[0]["chat_id"] == chat_id
     # 无理由不能开审计
     assert client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": ""}).status_code == 422
@@ -969,6 +1027,7 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
     assert client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": "复查"}).status_code == 404
     with connect() as db:
         assert db.execute("SELECT count(*) FROM chat_messages WHERE chat_id=?", (chat_id,)).fetchone()[0] == 0
+        assert db.execute("SELECT 1 FROM chat_message_attachments WHERE message_id=?", (message_id,)).fetchone() is None
         # 审计留痕不随群聊清库删除
         assert db.execute("SELECT count(*) FROM chat_access_audits WHERE chat_id=?", (chat_id,)).fetchone()[0] >= 1
 

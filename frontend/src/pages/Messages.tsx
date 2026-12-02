@@ -8,6 +8,7 @@ import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, date } from '../com
 import { GroupChatView } from '../components/GroupChat';
 import { MessageDotMenu } from '../components/MessageDotMenu';
 import { MessageBody } from '../components/MessageBody';
+import { ChatEmojiPicker, insertComposerText } from '../components/ChatEmojiPicker';
 
 function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) {
   const path = notice.target_path || (notice.post_id ? '/detail/' + notice.post_id : '/settings');
@@ -292,20 +293,11 @@ export function Chats() {
   }, [peerId, user!.id, conversations.refresh]);
   function insertText(text: string) {
     if (busy || !canMessage) return;
-    const input = inputRef.current;
-    const start = input?.selectionStart ?? body.length;
-    const end = input?.selectionEnd ?? body.length;
-    const nextBody = body.slice(0, start) + text + body.slice(end);
-    if (nextBody.length > 4000) {
+    if (!insertComposerText(inputRef.current, body, text, editBody)) {
       toast('消息最多 4000 字，请缩短后再插入');
       return;
     }
-    editBody(nextBody);
     setComposerMenu(undefined);
-    requestAnimationFrame(() => {
-      input?.focus();
-      input?.setSelectionRange(start + text.length, start + text.length);
-    });
   }
   async function send() {
     if (!canMessage || busy || !body.trim()) return;
@@ -439,7 +431,7 @@ export function Chats() {
           {showNotices ? (
             <Notices />
           ) : chatId ? (
-            <GroupChatView chatId={chatId} onClose={() => setParams({})} />
+            <GroupChatView key={`${user!.id}:${chatId}`} chatId={chatId} onClose={() => setParams({})} />
           ) : !peerId ? (
             <div className="chat-placeholder">
               <h2>暂无私信消息</h2>
@@ -624,19 +616,15 @@ export function Chats() {
                           <path d="m20.8 11.6-8.5 8.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
                         </svg>
                       </button>
-                      <button
-                        type="button"
-                        className="composer-icon"
-                        aria-label="插入表情"
-                        aria-expanded={composerMenu === 'emoji'}
-                        aria-controls="composer-emoji-menu"
+                      <ChatEmojiPicker
+                        open={composerMenu === 'emoji'}
                         disabled={busy || !canMessage}
-                        onClick={() =>
+                        onToggle={() =>
                           setComposerMenu(composerMenu === 'emoji' ? undefined : 'emoji')
                         }
-                      >
-                        <span aria-hidden="true">☺</span>
-                      </button>
+                        onClose={() => setComposerMenu(undefined)}
+                        onSelect={insertText}
+                      />
                       {composerMenu === 'share' && (
                         <div className="composer-popover" id="composer-share-menu">
                           <label htmlFor="share-post">分享我的招募</label>
@@ -670,32 +658,6 @@ export function Chats() {
                             !myPosts.data.some((p) => !p.unavailable && !p.interaction_paused) && (
                               <p>暂无可分享的招募</p>
                             )}
-                          <button
-                            type="button"
-                            className="link"
-                            onClick={() => setComposerMenu(undefined)}
-                          >
-                            关闭菜单
-                          </button>
-                        </div>
-                      )}
-                      {composerMenu === 'emoji' && (
-                        <div
-                          className="composer-popover emoji-picker"
-                          id="composer-emoji-menu"
-                          aria-label="选择表情"
-                        >
-                          {['😀', '😊', '👍', '🎉', '🙏', '🤝', '❤️', '👋'].map((emoji) => (
-                            <button
-                              type="button"
-                              key={emoji}
-                              aria-label={'插入 ' + emoji}
-                              disabled={busy || !canMessage}
-                              onClick={() => insertText(emoji)}
-                            >
-                              {emoji}
-                            </button>
-                          ))}
                           <button
                             type="button"
                             className="link"

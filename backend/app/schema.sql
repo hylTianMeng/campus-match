@@ -157,3 +157,7 @@ CREATE TABLE IF NOT EXISTS chat_messages(
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat_id,id);
 CREATE UNIQUE INDEX IF NOT EXISTS chat_message_request_key ON chat_messages(chat_id,sender_id,client_id) WHERE client_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS chat_message_attachments(
+ message_id INTEGER PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+ filename TEXT NOT NULL, content BLOB NOT NULL
+);

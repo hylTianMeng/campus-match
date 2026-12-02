@@ -808,6 +808,23 @@ td .btn {
 .composer textarea {
   min-height: 94px;
 }
+.composer-attachment {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+.composer-attachment span,
+.chat-attachment {
+  overflow-wrap: anywhere;
+}
+.composer-attachment button {
+  flex-shrink: 0;
+}
+.chat-attachment {
+  display: block;
+}
 /* Administrator review workspace */
 .admin-layout {
   display: grid;

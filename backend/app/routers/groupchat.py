@@ -6,8 +6,10 @@
 """
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from ..attachments import decode_attachment
 from ..auth import admin, current_user, student, avatar_url
 from ..db import (
     get_db,
@@ -18,7 +20,7 @@ from ..db import (
     CHAT_COUNTDOWN_DAYS,
 )
 from ..governance import require_interaction
-from ..schemas import Message, Reason
+from ..schemas import ChatMessageInput, Reason
 
 router = APIRouter(prefix="/api", tags=["群聊"])
 
@@ -133,7 +135,8 @@ def my_chats(user=Depends(current_user), db=Depends(get_db_readonly)):
             """SELECT c.id,c.post_id,c.read_only,c.dissolved_at,c.retention_until,
                p.title,p.status AS post_status,
                (SELECT max(id) FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id) AS last_id,
-               (SELECT body FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
+               (SELECT CASE WHEN x.body='' THEN '[附件]' ELSE x.body END
+                 FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
                  AND x.id NOT IN (
                      SELECT d.message_id FROM chat_message_deletions d
                      WHERE d.chat_id=c.id AND d.user_id=m.user_id
@@ -177,8 +180,10 @@ def chat_messages(
     return [
         dict(row)
         for row in db.execute(
-            """SELECT m.id,m.sender_id,u.name AS sender_name,m.body,m.created_at
+            """SELECT m.id,m.sender_id,u.name AS sender_name,m.body,m.created_at,
+                      a.filename AS attachment_filename
                FROM chat_messages m JOIN users u ON u.id=m.sender_id
+               LEFT JOIN chat_message_attachments a ON a.message_id=m.id
                WHERE m.chat_id=? AND m.id>?
                  AND m.id NOT IN (
                      SELECT message_id FROM chat_message_deletions
@@ -188,6 +193,32 @@ def chat_messages(
             (chat_id, max(after, member["history_after_id"]), chat_id, user["id"]),
         )
     ]
+
+
+def attachment_response(row):
+    if not row:
+        raise HTTPException(404, "附件不存在")
+    return Response(content=row["content"], media_type="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(row["filename"]),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+    })
+
+
+@router.get("/chats/{chat_id}/messages/{message_id}/attachment")
+def download_chat_attachment(
+    chat_id: int, message_id: int, user=Depends(current_user), db=Depends(get_db_readonly)
+):
+    _, member = require_membership(db, chat_id, user["id"])
+    row = db.execute(
+        """SELECT a.filename,a.content FROM chat_message_attachments a
+           JOIN chat_messages m ON m.id=a.message_id
+           WHERE m.id=? AND m.chat_id=? AND m.id>?
+             AND NOT EXISTS (SELECT 1 FROM chat_message_deletions d
+                             WHERE d.chat_id=m.chat_id AND d.message_id=m.id AND d.user_id=?)""",
+        (message_id, chat_id, member["history_after_id"], user["id"]),
+    ).fetchone()
+    return attachment_response(row)
 
 
 @router.delete("/chats/{chat_id}/messages/{message_id}")
@@ -209,17 +240,24 @@ def delete_chat_message(
 
 
 @router.post("/chats/{chat_id}", status_code=201)
-def send_chat_message(chat_id: int, data: Message, user=Depends(student), db=Depends(get_db)):
+def send_chat_message(chat_id: int, data: ChatMessageInput, user=Depends(student), db=Depends(get_db)):
     chat, member = require_membership(db, chat_id, user["id"])
+    attachment = None
+    if data.attachment:
+        filename, _, content = decode_attachment(data.attachment)
+        attachment = (filename, content)
     if data.client_id:
         existing = db.execute(
-            "SELECT id,body FROM chat_messages WHERE chat_id=? AND sender_id=? AND client_id=?",
+            """SELECT m.id,m.body,a.filename,a.content FROM chat_messages m
+               LEFT JOIN chat_message_attachments a ON a.message_id=m.id
+               WHERE m.chat_id=? AND m.sender_id=? AND m.client_id=?""",
             (chat_id, user["id"], data.client_id),
         ).fetchone()
         if existing:
             if existing["id"] <= member["history_after_id"]:
                 raise HTTPException(409, "请重新发送消息")
-            if existing["body"] != data.body:
+            saved_attachment = (existing["filename"], existing["content"]) if existing["filename"] else None
+            if existing["body"] != data.body or saved_attachment != attachment:
                 raise HTTPException(409, "请求标识已用于其他消息")
             return {"id": existing["id"]}
     post = chat_post(db, chat)
@@ -232,6 +270,11 @@ def send_chat_message(chat_id: int, data: Message, user=Depends(student), db=Dep
         "INSERT INTO chat_messages(chat_id,sender_id,body,client_id,created_at) VALUES(?,?,?,?,?)",
         (chat_id, user["id"], data.body, data.client_id, now()),
     ).lastrowid
+    if attachment:
+        db.execute(
+            "INSERT INTO chat_message_attachments(message_id,filename,content) VALUES(?,?,?)",
+            (message_id, *attachment),
+        )
     return {"id": message_id}
 
 
@@ -415,8 +458,10 @@ def _audited_chat_messages(db, audit, after):
     return [
         dict(row)
         for row in db.execute(
-            """SELECT m.id,m.sender_id,u.name AS sender_name,m.body,m.created_at
+            """SELECT m.id,m.sender_id,u.name AS sender_name,m.body,m.created_at,
+                      a.filename AS attachment_filename
                FROM chat_messages m JOIN users u ON u.id=m.sender_id
+               LEFT JOIN chat_message_attachments a ON a.message_id=m.id
                WHERE m.chat_id=? AND m.id>? ORDER BY m.id LIMIT 200""",
             (audit["chat_id"], after),
         )
@@ -443,6 +488,17 @@ def open_chat(chat_id: int, data: Reason, user=Depends(admin), db=Depends(get_db
     }
 
 
+def require_chat_audit(db, audit_id, admin_id):
+    audit = db.execute(
+        """SELECT a.* FROM chat_access_audits a JOIN group_chats c ON c.id=a.chat_id
+           WHERE a.id=? AND a.admin_id=? AND c.created_at<=a.created_at""",
+        (audit_id, admin_id),
+    ).fetchone()
+    if not audit or audit["expires_at"] <= now():
+        raise HTTPException(403, "访问授权已失效，请重新填写原因")
+    return audit
+
+
 @router.get("/admin/chats/access/{audit_id}")
 def page_chat(
     audit_id: int,
@@ -450,13 +506,20 @@ def page_chat(
     user=Depends(admin),
     db=Depends(get_db),
 ):
-    audit = db.execute(
-        "SELECT * FROM chat_access_audits WHERE id=? AND admin_id=?",
-        (audit_id, user["id"]),
+    return _audited_chat_messages(db, require_chat_audit(db, audit_id, user["id"]), after)
+
+
+@router.get("/admin/chats/access/{audit_id}/messages/{message_id}/attachment")
+def download_audited_chat_attachment(
+    audit_id: int, message_id: int, user=Depends(admin), db=Depends(get_db)
+):
+    audit = require_chat_audit(db, audit_id, user["id"])
+    row = db.execute(
+        """SELECT a.filename,a.content FROM chat_message_attachments a
+           JOIN chat_messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=?""",
+        (message_id, audit["chat_id"]),
     ).fetchone()
-    if not audit or audit["expires_at"] <= now():
-        raise HTTPException(403, "访问授权已失效，请重新填写原因")
-    return _audited_chat_messages(db, audit, after)
+    return attachment_response(row)
 
 
 @router.post("/admin/chats/{chat_id}/dissolve")
