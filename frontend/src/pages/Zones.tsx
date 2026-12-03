@@ -19,21 +19,60 @@ const zones = {
 } as const;
 
 export function ZoneEntrances() {
+  const entries = [
+    {
+      category: '课程项目',
+      description: '按课程与学期聚合招募，一起完成课程项目和课堂展示。',
+      to: '/zone/course-projects',
+      action: '浏览课程主题',
+      className: 'course-zone zone-entry-featured',
+      icon: 'book',
+    },
+    {
+      category: '学科竞赛',
+      description: '关注赛事节点，发现近期组队需求和主题热度。',
+      to: '/zone/competitions',
+      action: '浏览竞赛主题',
+      className: 'contest-zone zone-entry-featured',
+      icon: 'medal',
+    },
+    {
+      category: '学术科研',
+      description: '寻找研究兴趣相近、愿意共同探索的伙伴。',
+      to: '/discover',
+      action: '浏览相关招募',
+      className: 'research-zone',
+      icon: 'research',
+    },
+    {
+      category: '兴趣活动',
+      description: '从共同兴趣出发，约上伙伴一起行动。',
+      to: '/discover',
+      action: '浏览相关招募',
+      className: 'interest-zone',
+      icon: 'plane',
+    },
+    {
+      category: '公益实践',
+      description: '发现公益项目与志愿实践，让善意落到行动。',
+      to: '/discover',
+      action: '浏览相关招募',
+      className: 'service-zone',
+      icon: 'charity',
+    },
+  ] as const;
+
   return (
-    <section className="zone-entry-grid" aria-label="主题专区">
-      <Link to="/zone/course-projects" className="zone-entry course-zone">
-        <span className="eyebrow">COURSE PROJECTS</span>
-        <strong>课程项目专区</strong>
-        <span>按课程和学期聚合同学的组队招募</span>
-        <b>浏览课程主题 <span aria-hidden="true">→</span></b>
-      </Link>
-      <Link to="/zone/competitions" className="zone-entry contest-zone">
-        <span className="eyebrow">COMPETITIONS</span>
-        <strong>学科竞赛专区</strong>
-        <span>查看赛事届次与近期组队需求热榜</span>
-        <b>浏览竞赛主题 <span aria-hidden="true">→</span></b>
-      </Link>
-    </section>
+    <div className="zone-entry-grid zone-art-illustrated" aria-label="五大主题分区">
+      {entries.map((entry) => (
+        <Link key={entry.category} to={entry.to} className={'zone-entry ' + entry.className}>
+          <span className={'zone-entry-art zone-art-' + entry.icon} aria-hidden="true" />
+          <strong>{entry.category}</strong>
+          <span className="zone-entry-description">{entry.description}</span>
+          <b>{entry.action}<span className="zone-entry-arrow" aria-hidden="true">↗</span></b>
+        </Link>
+      ))}
+    </div>
   );
 }
 

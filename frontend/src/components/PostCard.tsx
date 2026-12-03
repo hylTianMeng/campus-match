@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { Post } from '../types';
 import { Tags, Badge, Avatar } from './ui';
-export function PostCard({ post }: { post: Post }) {
+export function PostCard({ post, showDeadline = true }: { post: Post; showDeadline?: boolean }) {
   if (post.unavailable)
     return (
       <article className="card">
@@ -49,7 +49,7 @@ export function PostCard({ post }: { post: Post }) {
         <span style={{ width: `${total ? (accepted / total) * 100 : 0}%` }} />
       </div>
       <div className="small muted">
-        {post.status === 'open' && days <= 7 && (
+        {showDeadline && post.status === 'open' && days <= 7 && (
           <>
             <Badge color={days <= 1 ? 'red' : 'amber'}>不足 {Math.max(1, days)} 天截止</Badge>{' '}
             ·{' '}
