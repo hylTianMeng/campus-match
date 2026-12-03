@@ -157,11 +157,27 @@ def conversation_info(peer_id: int, user=Depends(current_user), db=Depends(get_d
     peer = db.execute('SELECT * FROM users WHERE id=?', (peer_id,)).fetchone()
     if not peer:
         raise HTTPException(404, '同学不存在')
+    can_message = (
+        user['verified']
+        and not user['banned']
+        and peer['verified']
+        and not peer['banned']
+        and not peer['deleted_at']
+        and not conversation_blocked(db, user['id'], peer_id)
+        and peer_id != user['id']
+    ) or (
+        # 被封禁用户仅可私信管理员申诉；其余私信能力保持关闭。
+        user['banned']
+        and peer['is_admin']
+        and not peer['banned']
+        and peer['verified']
+        and not peer['deleted_at']
+        and peer_id != user['id']
+    )
     return {'id': peer_id, 'name': peer['name'], 'blocked_by_me': blocked(db, peer_id, user['id']),
             'can_block': bool(user['verified'] and not user['banned'] and not user['is_admin']
                               and not peer['is_admin'] and not peer['deleted_at'] and peer_id != user['id']),
-            'can_message': bool(user['verified'] and not user['banned'] and peer['verified'] and not peer['banned']
-                                and not peer['deleted_at'] and not conversation_blocked(db, user['id'], peer_id) and peer_id != user['id'])}
+            'can_message': bool(can_message)}
 
 
 @router.post('/conversations/{peer_id}/hide')
@@ -215,11 +231,33 @@ def read_messages(peer_id: int, through_id: int | None = Body(default=None, embe
 
 
 @router.post('/messages/{peer_id}', status_code=201)
-def send_message(peer_id: int, data: MessageInput, user=Depends(student), db=Depends(get_db)):
+def send_message(peer_id: int, data: MessageInput, user=Depends(current_user), db=Depends(get_db)):
+    # 在写事务内重新读取用户，避免并发封禁后的过期身份绕过校验；随后应用自定义权限：
+    # 被封禁用户仅可私信管理员申诉，其余写操作仍被禁止。
+    user = db.execute(
+        "SELECT * FROM users WHERE id=? AND deleted_at IS NULL", (user["id"],)
+    ).fetchone()
+    if user is None:
+        raise HTTPException(401, "登录已失效")
+    if not user["verified"]:
+        raise HTTPException(403, "请先完成校园认证")
     attachment = None
     if data.attachment:
         filename, _, content = decode_attachment(data.attachment)
         attachment = (filename, content)
+    if peer_id == user['id']:
+        raise HTTPException(422, '不能给自己发送私信')
+    peer = db.execute('SELECT * FROM users WHERE id=? AND deleted_at IS NULL', (peer_id,)).fetchone()
+    if not peer:
+        raise HTTPException(404, '收件人当前不可接收私信')
+    if user['banned']:
+        # 被封禁用户仅保留私信管理员申诉的能力。
+        if not (peer['is_admin'] and not peer['banned']):
+            raise HTTPException(403, '账号当前只读')
+    elif not (peer['verified'] and not peer['banned']):
+        raise HTTPException(404, '收件人当前不可接收私信')
+    if conversation_blocked(db, user['id'], peer_id):
+        raise HTTPException(403, '当前无法向该用户发送私信')
     if data.client_id:
         existing = db.execute('''SELECT m.id,m.recipient_id,m.body,a.filename,a.content FROM messages m
                               LEFT JOIN message_attachments a ON a.message_id=m.id
@@ -230,12 +268,6 @@ def send_message(peer_id: int, data: MessageInput, user=Depends(student), db=Dep
             if existing['recipient_id'] != peer_id or existing['body'] != data.body or saved_attachment != attachment:
                 raise HTTPException(409, '请求标识已用于其他消息')
             return {'id': existing['id']}
-    if peer_id == user['id']:
-        raise HTTPException(422, '不能给自己发送私信')
-    if not db.execute('SELECT 1 FROM users WHERE id=? AND verified=1 AND banned=0 AND deleted_at IS NULL', (peer_id,)).fetchone():
-        raise HTTPException(404, '收件人当前不可接收私信')
-    if conversation_blocked(db, user['id'], peer_id):
-        raise HTTPException(403, '当前无法向该用户发送私信')
     message_id = db.execute('INSERT INTO messages(sender_id,recipient_id,body,created_at,client_id) VALUES(?,?,?,?,?)',
                             (user['id'], peer_id, data.body, now(), data.client_id)).lastrowid
     if attachment:
