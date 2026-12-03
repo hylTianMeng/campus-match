@@ -60,6 +60,10 @@ export interface Post {
   owner_id: number;
   title: string;
   category: string;
+  topic_id?: number | null;
+  topic_name?: string;
+  topic_period?: string;
+  topic_status?: 'active' | 'archived' | 'merged' | null;
   description: string;
   tags: string[];
   place: string;
@@ -116,6 +120,9 @@ export interface RoleInput {
 export interface PostInput {
   title: string;
   category: string;
+  topic_id?: number | null;
+  topic_name?: string | null;
+  topic_period?: string | null;
   description: string;
   place: string;
   deadline: string;
@@ -125,6 +132,25 @@ export interface PostInput {
   attachment_id?: number | null;
   attachment_name?: string;
   roles: RoleInput[];
+}
+export interface TopicSummary {
+  id: number;
+  category: string;
+  name: string;
+  period: string;
+  status: 'active' | 'archived' | 'merged';
+  merged_into_id: number | null;
+  recruitment_count: number;
+  open_positions: number;
+  favorite_count: number;
+  latest_at: string | null;
+  heat_score?: number;
+}
+export interface TopicPageData {
+  topic: TopicSummary;
+  merged_into_id: number | null;
+  recruitment_count: number;
+  posts: Post[];
 }
 export interface Draft {
   id: number;

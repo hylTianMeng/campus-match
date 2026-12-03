@@ -147,6 +147,9 @@ class Extras(Input):
 
 class PostEdit(Input):
     category: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    topic_id: Optional[int] = None
+    topic_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    topic_period: Optional[str] = Field(default=None, min_length=1, max_length=60)
     deadline: Optional[datetime] = None
     event_time: Optional[str] = Field(default=None, max_length=80)
     roles: Optional[List[RoleEdit]] = Field(default=None, max_length=20)
@@ -181,6 +184,19 @@ class PostCreate(PostEdit):
         if value <= datetime.now(timezone.utc):
             raise ValueError("截止时间必须晚于当前时间")
         return value
+
+
+class TopicAliasCreate(Input):
+    name: str = Field(min_length=1, max_length=100)
+    period: str = Field(min_length=1, max_length=60)
+
+
+class TopicMerge(Input):
+    target_topic_id: int = Field(gt=0)
+
+
+class TopicArchive(Input):
+    archived: bool
 
 
 class ApplicationCreate(Input):

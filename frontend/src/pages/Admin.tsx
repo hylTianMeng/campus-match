@@ -54,6 +54,9 @@ export function Admin() {
   return (
     <>
       <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。">
+        <Link className="btn secondary" to="/admin/topics">
+          主题管理
+        </Link>
         <Link className="btn secondary" to="/discover">
           返回发现页
         </Link>

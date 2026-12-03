@@ -17,11 +17,35 @@ CREATE TABLE IF NOT EXISTS sessions(
 );
 CREATE TABLE IF NOT EXISTS login_attempts(email TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS topics(
+ id INTEGER PRIMARY KEY,
+ category TEXT NOT NULL REFERENCES categories(name),
+ name TEXT NOT NULL, period TEXT NOT NULL,
+ normalized_name TEXT NOT NULL, normalized_period TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','archived','merged')),
+ merged_into_id INTEGER REFERENCES topics(id),
+ created_by INTEGER REFERENCES users(id),
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS topic_canonical_key
+ ON topics(category,normalized_name,normalized_period) WHERE status<>'merged';
+CREATE INDEX IF NOT EXISTS topics_category_status ON topics(category,status,name,period);
+CREATE TABLE IF NOT EXISTS topic_aliases(
+ id INTEGER PRIMARY KEY,
+ topic_id INTEGER NOT NULL REFERENCES topics(id),
+ category TEXT NOT NULL REFERENCES categories(name),
+ name TEXT NOT NULL, period TEXT NOT NULL,
+ normalized_name TEXT NOT NULL, normalized_period TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ UNIQUE(category,normalized_name,normalized_period)
+);
+CREATE INDEX IF NOT EXISTS topic_alias_target ON topic_aliases(topic_id);
 CREATE TABLE IF NOT EXISTS posts(
  id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id),
  title TEXT NOT NULL, category TEXT NOT NULL REFERENCES categories(name), description TEXT NOT NULL,
  tags TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '', deadline TEXT NOT NULL,
  event_time TEXT NOT NULL DEFAULT '', extras TEXT NOT NULL DEFAULT '{}',
+ topic_id INTEGER REFERENCES topics(id) ON DELETE SET NULL,
  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','ended')),
  end_reason TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );

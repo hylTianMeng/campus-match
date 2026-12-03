@@ -10,6 +10,7 @@ from ..services import academic_mismatch, require_post, require_owner, require_o
 
 from ..attachments import decode_attachment
 from ..governance import require_visible, require_interaction, blocked
+from ..topic_service import resolve_post_topic
 
 router = APIRouter(prefix="/api", tags=["招募与申请"])
 
@@ -179,9 +180,13 @@ def create(data: PostCreate, user=Depends(student), db=Depends(get_db)):
     ):
         raise HTTPException(404, "草稿不存在")
     attachment_ids = validate_attachments(db, data.extras, user, legacy_id=data.attachment_id)
+    topic_id = resolve_post_topic(
+        db, data.category, topic_id=data.topic_id, name=data.topic_name,
+        period=data.topic_period, creator_id=user["id"],
+    )
     created_at = now()
     post_id = db.execute(
-        "INSERT INTO posts(owner_id,title,category,description,tags,place,deadline,event_time,extras,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO posts(owner_id,title,category,description,tags,place,deadline,event_time,extras,created_at,updated_at,topic_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             user["id"],
             data.title,
@@ -194,6 +199,7 @@ def create(data: PostCreate, user=Depends(student), db=Depends(get_db)):
             data.extras.model_dump_json(),
             created_at,
             created_at,
+            topic_id,
         ),
     ).lastrowid
     for role in data.roles:
@@ -225,6 +231,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)
     require_owner(post, user)
     require_interaction(db, post)
     fields = data.model_fields_set
+    topic_edit = bool({"topic_id", "topic_name", "topic_period"} & fields)
     place = data.place if "place" in fields else post["place"]
     tags = data.tags if "tags" in fields else json.loads(post["tags"])
     extras = data.extras if "extras" in fields else json.loads(post["extras"])
@@ -238,18 +245,35 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)
         if reopen and (
             data.title != post["title"] or place != post["place"]
             or tags != json.loads(post["tags"])
+            or topic_edit
             or any(getattr(data, key) is not None for key in ("category", "event_time", "roles"))
         ):
             raise HTTPException(409, "重新开放仅支持延长截止时间，其他信息在结束状态下不可修改")
         if not reopen and (
             data.title != post["title"] or place != post["place"]
             or tags != json.loads(post["tags"])
+            or topic_edit
             or any(getattr(data, key) is not None for key in ("category", "deadline", "event_time", "roles"))
         ):
             raise HTTPException(409, "已结束招募仅可修正说明、联系方式和补充资料")
         reopened = reopen
     if data.category is not None and not db.execute("SELECT 1 FROM categories WHERE name=?", (data.category,)).fetchone():
         raise HTTPException(422, "请选择系统类别")
+    next_category = data.category if data.category is not None else post["category"]
+    topic_fields = {"topic_id", "topic_name", "topic_period"} & fields
+    if topic_fields:
+        topic_id = resolve_post_topic(
+            db, next_category, topic_id=data.topic_id, name=data.topic_name,
+            period=data.topic_period, creator_id=user["id"],
+            allow_archived=data.topic_id is not None and data.topic_id == post["topic_id"],
+        )
+    elif next_category != post["category"]:
+        topic_id = resolve_post_topic(
+            db, next_category, topic_id=None, name=None, period=None,
+            creator_id=user["id"],
+        )
+    else:
+        topic_id = post["topic_id"]
     deadline = post["deadline"]
     if data.deadline is not None:
         if data.deadline.tzinfo is None:
@@ -317,7 +341,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)
         "SELECT status,end_reason FROM posts WHERE id=?", (post_id,)
     ).fetchone()
     db.execute(
-        "UPDATE posts SET title=?,description=?,place=?,tags=?,extras=?,updated_at=?,category=?,deadline=?,event_time=?,status=?,end_reason=? WHERE id=?",
+        "UPDATE posts SET title=?,description=?,place=?,tags=?,extras=?,updated_at=?,category=?,deadline=?,event_time=?,status=?,end_reason=?,topic_id=? WHERE id=?",
         (
             data.title,
             data.description,
@@ -330,6 +354,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)
             event_time,
             "open" if reopened else current["status"],
             None if reopened else current["end_reason"],
+            topic_id,
             post_id,
         ),
     )
@@ -369,6 +394,15 @@ def copy_draft(post_id: int, user=Depends(student), db=Depends(get_db)):
     require_owner(post, user)
     payload = {key: post[key] for key in ("title", "category", "description", "place")}
     payload.update(tags=json.loads(post["tags"]), extras=json.loads(post["extras"]), deadline="", event_time="")
+    topic = (
+        db.execute("SELECT id,name,period,status FROM topics WHERE id=?", (post["topic_id"],)).fetchone()
+        if post["topic_id"] is not None else None
+    )
+    payload.update(
+        topic_id=topic["id"] if topic and topic["status"] == "active" else None,
+        topic_name=topic["name"] if topic and topic["status"] == "active" else None,
+        topic_period=topic["period"] if topic and topic["status"] == "active" else None,
+    )
     ids = {}
     for row in db.execute("SELECT * FROM attachments WHERE post_id=?", (post_id,)).fetchall():
         ids[row["id"]] = db.execute(

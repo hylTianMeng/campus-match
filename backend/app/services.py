@@ -48,6 +48,14 @@ def academic_mismatch(user, grades, schools):
 
 def post_view(db, post, viewer=None):
     result = dict(post)
+    topic = (
+        db.execute("SELECT id,name,period,status FROM topics WHERE id=?", (post["topic_id"],)).fetchone()
+        if "topic_id" in post.keys() and post["topic_id"] is not None
+        else None
+    )
+    result["topic_name"] = topic["name"] if topic else ""
+    result["topic_period"] = topic["period"] if topic else ""
+    result["topic_status"] = topic["status"] if topic else None
     owner_status = db.execute("SELECT banned,deleted_at FROM users WHERE id=?", (post["owner_id"],)).fetchone()
     result["interaction_paused"] = bool(post["taken_down"] or owner_status["banned"] or owner_status["deleted_at"])
     result["unavailable"] = not public_post(db, post, viewer)

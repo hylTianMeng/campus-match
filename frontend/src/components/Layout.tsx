@@ -45,7 +45,7 @@ export function Layout() {
         </Link>
         <nav className="nav" aria-label="主导航">
           <NavLink
-            className={pathname === '/discover' || pathname.startsWith('/detail') ? 'active' : ''}
+            className={pathname === '/discover' || pathname.startsWith('/detail') || pathname.startsWith('/zone/') || pathname.startsWith('/topic/') ? 'active' : ''}
             to="/discover"
           >
             发现组队

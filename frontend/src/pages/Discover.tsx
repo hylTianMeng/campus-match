@@ -4,6 +4,7 @@ import { useData } from '../api';
 import type { Post } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState } from '../components/ui';
+import { ZoneEntrances } from './Zones';
 export function Discover() {
   const [input, setInput] = useState(''),
     [q, setQ] = useState(''),
@@ -32,6 +33,7 @@ export function Discover() {
           ＋ 发布招募
         </Link>
       </Header>
+      <ZoneEntrances />
       <section className="searchbar">
         <form
           className="search"

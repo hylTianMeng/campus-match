@@ -1,0 +1,190 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useData } from '../api';
+import type { TopicPageData, TopicSummary } from '../types';
+import { PostCard } from '../components/PostCard';
+import { Empty, Header, LoadState } from '../components/ui';
+
+const zones = {
+  'course-projects': {
+    category: '课程项目',
+    title: '课程项目专区',
+    sub: '围绕课程与学期聚合招募，一起完成课程项目和课堂展示。',
+  },
+  competitions: {
+    category: '学科竞赛',
+    title: '学科竞赛专区',
+    sub: '按赛事与届次查看组队需求，关注近期正在集中的招募。',
+  },
+} as const;
+
+export function ZoneEntrances() {
+  return (
+    <section className="zone-entry-grid" aria-label="主题专区">
+      <Link to="/zone/course-projects" className="zone-entry course-zone">
+        <span className="eyebrow">COURSE PROJECTS</span>
+        <strong>课程项目专区</strong>
+        <span>按课程和学期聚合同学的组队招募</span>
+        <b>浏览课程主题 <span aria-hidden="true">→</span></b>
+      </Link>
+      <Link to="/zone/competitions" className="zone-entry contest-zone">
+        <span className="eyebrow">COMPETITIONS</span>
+        <strong>学科竞赛专区</strong>
+        <span>查看赛事届次与近期组队需求热榜</span>
+        <b>浏览竞赛主题 <span aria-hidden="true">→</span></b>
+      </Link>
+    </section>
+  );
+}
+
+export function Zone() {
+  const { kind = '' } = useParams();
+  const zone = zones[kind as keyof typeof zones];
+  const [period, setPeriod] = useState<'day' | 'week'>('week');
+  const isCompetition = kind === 'competitions';
+  const topicsPath = zone
+    ? '/topics?' + new URLSearchParams({ category: zone.category, period })
+    : null;
+  const topics = useData<TopicSummary[]>(topicsPath);
+  const allTopicsPath = zone && isCompetition
+    ? '/topics?' + new URLSearchParams({ category: zone.category, for_posting: 'true' })
+    : null;
+  const allTopics = useData<TopicSummary[]>(allTopicsPath);
+  const rankedIds = new Set((topics.data ?? []).map((topic) => topic.id));
+  const otherTopics = (allTopics.data ?? []).filter((topic) => topic.recruitment_count > 0 && !rankedIds.has(topic.id));
+
+  if (!zone) return <Empty title="专区不存在"><Link className="btn secondary" to="/discover">返回发现页</Link></Empty>;
+
+  return (
+    <>
+      <Header title={zone.title} sub={zone.sub}>
+        <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
+      </Header>
+      <nav className="zone-tabs" aria-label="主题专区导航">
+        <Link className={!isCompetition ? 'active' : ''} to="/zone/course-projects">课程项目</Link>
+        <Link className={isCompetition ? 'active' : ''} to="/zone/competitions">学科竞赛</Link>
+        <Link to="/discover">全部分类</Link>
+      </nav>
+      {isCompetition && (
+        <section className="zone-board panel">
+          <div>
+            <h2>近期组队需求榜</h2>
+            <p className="small muted">近 24 小时 / 7 天发布的招募和岗位按发布时间衰减，达到本榜周期时贡献减半；收藏统计主题下仍在招募帖的去重收藏用户，不做时间衰减。三项权重为 50% / 30% / 20%，不统计浏览量。</p>
+          </div>
+          <div className="filters" role="group" aria-label="热榜时间范围">
+            <button className={'chip' + (period === 'day' ? ' active' : '')} aria-pressed={period === 'day'} onClick={() => setPeriod('day')}>日榜 · 24 小时</button>
+            <button className={'chip' + (period === 'week' ? ' active' : '')} aria-pressed={period === 'week'} onClick={() => setPeriod('week')}>周榜 · 7 天</button>
+          </div>
+        </section>
+      )}
+      <LoadState {...topics} retry={topics.refresh} />
+      {isCompetition && <LoadState {...allTopics} retry={allTopics.refresh} />}
+      {!isCompetition && !topics.loading && !topics.error && !topics.data?.length && (
+        <Empty title="这个专区还没有正在招募的主题">
+          <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
+        </Empty>
+      )}
+      {isCompetition ? (
+        <>
+          <section>
+            <div className="sectionline"><h2>{period === 'day' ? '日榜' : '周榜'} <small className="muted">/ 近期新招募主题</small></h2></div>
+            {!!topics.data?.length ? (
+              <div className="topic-grid" aria-label="近期需求榜">
+                {topics.data.map((topic, index) => (
+                  <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
+                    <span className="topic-rank">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="eyebrow">{topic.period}</span>
+                    <h2>{topic.name}</h2>
+                    <div className="topic-stats">
+                      <span>{topic.recruitment_count} 条近期招募</span>
+                      <span>{topic.open_positions} 个可招岗位</span>
+                      <span>{topic.favorite_count} 位收藏者</span>
+                    </div>
+                    <b>查看主题招募 <span aria-hidden="true">→</span></b>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="notice">本周期没有新发布的竞赛招募主题。</div>
+            )}
+          </section>
+          {!!otherTopics.length && (
+            <section>
+              <div className="sectionline"><h2>其他正在招募的主题 <small className="muted">/ {otherTopics.length} 个</small></h2></div>
+              <div className="topic-grid" aria-label="其他进行中的竞赛主题">
+                {otherTopics.map((topic) => (
+                  <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
+                    <span className="eyebrow">{topic.period}</span>
+                    <h2>{topic.name}</h2>
+                    <div className="topic-stats">
+                      <span>{topic.recruitment_count} 条正在招募</span>
+                      <span>{topic.open_positions} 个可招岗位</span>
+                    </div>
+                    <b>查看主题招募 <span aria-hidden="true">→</span></b>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+          {!topics.loading && !allTopics.loading && !topics.error && !allTopics.error && !topics.data?.length && !otherTopics.length && (
+            <Empty title="这个专区还没有正在招募的主题">
+              <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
+            </Empty>
+          )}
+        </>
+      ) : !!topics.data?.length ? (
+        <section className="topic-grid" aria-label="主题列表">
+          {topics.data.map((topic) => (
+            <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
+              <span className="eyebrow">{topic.period}</span>
+              <h2>{topic.name}</h2>
+              <div className="topic-stats">
+                <span>{topic.recruitment_count} 条正在招募</span>
+                <span>{topic.open_positions} 个可招岗位</span>
+              </div>
+              <b>查看主题招募 <span aria-hidden="true">→</span></b>
+            </Link>
+          ))}
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+export function TopicPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const topic = useData<TopicPageData>(id ? '/topics/' + id : null);
+  const detail = topic.data;
+  useEffect(() => {
+    if (detail?.merged_into_id) navigate('/topic/' + detail.merged_into_id, { replace: true });
+  }, [detail?.merged_into_id, navigate]);
+  const back = useMemo(() => detail?.topic.category === '课程项目' ? '/zone/course-projects' : '/zone/competitions', [detail?.topic.category]);
+
+  if (detail?.merged_into_id) return <LoadState loading />;
+  return (
+    <>
+      <LoadState {...topic} retry={topic.refresh} />
+      {detail && (
+        <>
+          <div className="breadcrumb"><Link to={back}>{detail.topic.category}专区</Link><span>/</span><span>{detail.topic.name}</span></div>
+          <Header title={detail.topic.name} sub={`${detail.topic.category} · ${detail.topic.period}`}>
+            {detail.topic.status === 'active' && (
+              <Link className="btn secondary" to={'/publish?category=' + encodeURIComponent(detail.topic.category) + '&topic_id=' + detail.topic.id}>＋ 发布相关招募</Link>
+            )}
+          </Header>
+          {detail.topic.status === 'archived' && <div className="notice">该主题已归档，原有招募记录仍保留。</div>}
+          <div className="sectionline">
+            <h2>正在招募 <small className="muted">/ {detail.posts.length} 条</small></h2>
+            <Link className="btn secondary" to={back}>返回{detail.topic.category}专区</Link>
+          </div>
+          {!detail.posts.length ? (
+            <Empty title="这个主题暂时没有正在招募的队伍" />
+          ) : (
+            <div className="grid">{detail.posts.map((post) => <PostCard key={post.id} post={post} />)}</div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
