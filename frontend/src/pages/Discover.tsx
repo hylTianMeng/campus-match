@@ -4,7 +4,6 @@ import { useData } from '../api';
 import type { Post } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState } from '../components/ui';
-import { ZoneEntrances } from './Zones';
 export function Discover() {
   const [input, setInput] = useState(''),
     [q, setQ] = useState(''),
@@ -19,6 +18,7 @@ export function Discover() {
   const availableTags = useData<string[]>('/post-tags');
   const visible = posts.data ?? [];
   const searching = Boolean(q || tag);
+  const filtering = searching || category !== '全部';
   function clear() {
     setInput('');
     setQ('');
@@ -28,12 +28,11 @@ export function Discover() {
   }
   return (
     <>
-      <Header title="发现值得同行的事" sub="从课程合作到校园实践，找到适合自己的岗位。">
+      <Header title="全部招募" sub="浏览和筛选校园里的招募，找到适合自己的组队机会。">
         <Link className="btn" to="/publish">
           ＋ 发布招募
         </Link>
       </Header>
-      <ZoneEntrances />
       <section className="searchbar">
         <form
           className="search"
@@ -101,7 +100,7 @@ export function Discover() {
       </div>
       <div className="sectionline">
         <h2>
-          搜索结果 <small className="muted">/ {visible.length} 条招募</small>
+          {filtering ? '筛选结果' : '全部招募'} <small className="muted">/ {visible.length} 条招募</small>
         </h2>
         <select aria-label="排序" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="latest">最新发布</option>
