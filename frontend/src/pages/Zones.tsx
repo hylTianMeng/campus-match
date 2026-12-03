@@ -53,7 +53,7 @@ export function Zone() {
   const rankedIds = new Set((topics.data ?? []).map((topic) => topic.id));
   const otherTopics = (allTopics.data ?? []).filter((topic) => topic.recruitment_count > 0 && !rankedIds.has(topic.id));
 
-  if (!zone) return <Empty title="专区不存在"><Link className="btn secondary" to="/discover">返回发现页</Link></Empty>;
+  if (!zone) return <Empty title="专区不存在"><Link className="btn secondary" to="/discover">返回全部招募</Link></Empty>;
 
   return (
     <>
@@ -63,7 +63,7 @@ export function Zone() {
       <nav className="zone-tabs" aria-label="主题专区导航">
         <Link className={!isCompetition ? 'active' : ''} to="/zone/course-projects">课程项目</Link>
         <Link className={isCompetition ? 'active' : ''} to="/zone/competitions">学科竞赛</Link>
-        <Link to="/discover">全部分类</Link>
+        <Link to="/discover">全部招募</Link>
       </nav>
       {isCompetition && (
         <section className="zone-board panel">

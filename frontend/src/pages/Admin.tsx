@@ -30,7 +30,7 @@ export function Admin() {
     return (
       <Empty title="需要管理员权限">
         <Link className="btn secondary" to="/discover">
-          返回发现页
+          返回全部招募
         </Link>
       </Empty>
     );
@@ -58,7 +58,7 @@ export function Admin() {
           主题管理
         </Link>
         <Link className="btn secondary" to="/discover">
-          返回发现页
+          返回全部招募
         </Link>
       </Header>
       <div className="panel">

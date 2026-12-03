@@ -102,7 +102,7 @@ export function Detail() {
     <>
       <div className="crumb">
         <Link className="link" to="/discover">
-          发现组队
+          全部招募
         </Link>{' '}
         / {post.category} / 招募详情
       </div>

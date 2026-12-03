@@ -34,7 +34,7 @@ export function Layout() {
   return (
     <>
       <header className="topbar">
-        <Link className="brand" to="/discover">
+        <Link className="brand" to="/" aria-label="TsingMate 首页">
           <img className="brand-mark" src="/tsingmate-mark.svg" alt="" />
           <span>
             <strong>
@@ -44,11 +44,14 @@ export function Layout() {
           </span>
         </Link>
         <nav className="nav" aria-label="主导航">
+          <NavLink to="/" end>
+            首页
+          </NavLink>
           <NavLink
             className={pathname === '/discover' || pathname.startsWith('/detail') || pathname.startsWith('/zone/') || pathname.startsWith('/topic/') ? 'active' : ''}
             to="/discover"
           >
-            发现组队
+            全部招募
           </NavLink>
           <NavLink to="/publish">发布招募</NavLink>
           <NavLink to="/people">找同学</NavLink>

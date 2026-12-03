@@ -4,6 +4,7 @@ import { Layout, PersonalLayout } from './components/Layout';
 import { ProfileGate } from './components/ProfileGate';
 import { Guard, Empty } from './components/ui';
 import { Discover } from './pages/Discover';
+import { Home } from './pages/Home';
 import { Auth } from './pages/Auth';
 import { Register } from './pages/Register';
 import { Forgot } from './pages/Forgot';
@@ -32,7 +33,7 @@ export default function App() {
       <HashRouter>
         <Routes>
           <Route element={<ProfileGate><Layout /></ProfileGate>}>
-            <Route index element={<Navigate to="/discover" replace />} />
+            <Route index element={<Home />} />
             <Route path="discover" element={<Discover />} />
             <Route path="zone/:kind" element={<Zone />} />
             <Route path="topic/:id" element={<TopicPage />} />
