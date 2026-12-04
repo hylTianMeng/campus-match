@@ -132,7 +132,7 @@ def init_db():
                 "applications": {"resources": "TEXT NOT NULL DEFAULT '[]'"},
                 "messages": {"client_id": "TEXT"},
                 "notices": {"event_key": "TEXT", "kind": "TEXT NOT NULL DEFAULT 'business'",
-                            "target_path": "TEXT NOT NULL DEFAULT ''"},
+                            "target_path": "TEXT NOT NULL DEFAULT ''", "actor_id": "INTEGER"},
                 "group_chats": {"full_at": "TEXT"},
                 "chat_members": {"role_name": "TEXT NOT NULL DEFAULT ''"},
             }
@@ -246,13 +246,17 @@ def get_db_readonly():
         db.close()
 
 
-def notify(db, user_id, text, post_id=None, *, event_key=None, kind="business", target_path=None):
-    """Persist the inbox event in the caller's business transaction."""
+def notify(db, user_id, text, post_id=None, *, event_key=None, kind="business", target_path=None, actor_id=None):
+    """Persist the inbox event in the caller's business transaction.
+
+    ``actor_id`` records the administrator who performed a moderation action so
+    the affected user can be routed to the right person (e.g. to appeal a ban).
+    """
     if target_path is None:
         target_path = f"/detail/{post_id}" if post_id else "/settings"
     db.execute(
-        "INSERT OR IGNORE INTO notices(user_id,body,post_id,created_at,event_key,kind,target_path) VALUES(?,?,?,?,?,?,?)",
-        (user_id, text, post_id, now(), event_key, kind, target_path),
+        "INSERT OR IGNORE INTO notices(user_id,body,post_id,created_at,event_key,kind,target_path,actor_id) VALUES(?,?,?,?,?,?,?,?)",
+        (user_id, text, post_id, now(), event_key, kind, target_path, actor_id),
     )
 
 

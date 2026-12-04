@@ -13,6 +13,17 @@ import { AttachmentFile } from '../components/AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from '../components/ChatFilePicker';
 
 function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) {
+  if (notice.kind === 'moderation' && notice.actor_id && notice.body.includes('封禁')) {
+    return (
+      <Link className="link" to={'/chats?peer=' + notice.actor_id} onClick={onRead}>
+        向管理员申诉
+      </Link>
+    );
+  }
+  // 治理类通知（封禁/解封等）不提供"查看相关记录"跳转，避免无意义的跳转。
+  if (notice.kind === 'moderation') {
+    return null;
+  }
   const path = notice.target_path || (notice.post_id ? '/detail/' + notice.post_id : '/settings');
   return path.startsWith('/') && !path.startsWith('//') ? (
     <Link className="link" to={path} onClick={onRead}>
@@ -586,7 +597,7 @@ export function Chats() {
                   刷新会话
                 </button>
               )}
-              {selectedPeer && user!.verified && !user!.banned && (
+              {selectedPeer && user!.verified && (!user!.banned || canMessage) && (
                 <form
                   className="composer"
                   aria-busy={busy}

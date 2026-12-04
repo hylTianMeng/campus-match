@@ -69,8 +69,18 @@ def set_user_ban(db, actor, target_id, banned, reason, *, from_report=False):
         (actor["id"], target_id, action, reason, now()),
     ).lastrowid
     explanation = "经核实，账号违反平台规范。" if from_report else reason
-    text = ("你的账号已被封禁。" if banned else "你的账号已解封。") + explanation
-    notify(db, target_id, text, event_key=f"user-action:{action_id}", kind="moderation")
+    if banned:
+        text = "你的账号已被封禁。原因：" + explanation
+    else:
+        text = "你的账号已解封。"
+    notify(
+        db,
+        target_id,
+        text,
+        event_key=f"user-action:{action_id}",
+        kind="moderation",
+        actor_id=actor["id"] if banned else None,
+    )
     # Notify affected applicants without exposing any report evidence or administrator notes.
     for row in db.execute(
         "SELECT DISTINCT a.user_id,a.post_id FROM applications a JOIN posts p ON p.id=a.post_id WHERE p.owner_id=? AND p.status='open'",

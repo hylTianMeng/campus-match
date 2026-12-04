@@ -160,6 +160,7 @@ export interface Draft {
 export interface Notice {
   kind?: string;
   target_path?: string;
+  actor_id?: number | null;
   id: number;
   body: string;
   post_id: number | null;
