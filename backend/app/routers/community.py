@@ -173,6 +173,14 @@ def conversation_info(peer_id: int, user=Depends(current_user), db=Depends(get_d
         and peer['verified']
         and not peer['deleted_at']
         and peer_id != user['id']
+    ) or (
+        # 管理员可回复被封禁用户的申诉；普通用户仍不可私信被封禁用户。
+        user['is_admin']
+        and not user['banned']
+        and peer['banned']
+        and not peer['deleted_at']
+        and not conversation_blocked(db, user['id'], peer_id)
+        and peer_id != user['id']
     )
     return {'id': peer_id, 'name': peer['name'], 'blocked_by_me': blocked(db, peer_id, user['id']),
             'can_block': bool(user['verified'] and not user['banned'] and not user['is_admin']
@@ -254,7 +262,11 @@ def send_message(peer_id: int, data: MessageInput, user=Depends(current_user), d
         # 被封禁用户仅保留私信管理员申诉的能力。
         if not (peer['is_admin'] and not peer['banned']):
             raise HTTPException(403, '账号当前只读')
-    elif not (peer['verified'] and not peer['banned']):
+    elif peer['banned']:
+        # 管理员可回复被封禁用户的申诉；普通用户仍不可私信被封禁用户。
+        if not user['is_admin']:
+            raise HTTPException(404, '收件人当前不可接收私信')
+    elif not peer['verified']:
         raise HTTPException(404, '收件人当前不可接收私信')
     if conversation_blocked(db, user['id'], peer_id):
         raise HTTPException(403, '当前无法向该用户发送私信')

@@ -20,6 +20,10 @@ function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) 
       </Link>
     );
   }
+  // 治理类通知（封禁/解封等）不提供"查看相关记录"跳转，避免无意义的跳转。
+  if (notice.kind === 'moderation') {
+    return null;
+  }
   const path = notice.target_path || (notice.post_id ? '/detail/' + notice.post_id : '/settings');
   return path.startsWith('/') && !path.startsWith('//') ? (
     <Link className="link" to={path} onClick={onRead}>
