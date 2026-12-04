@@ -119,6 +119,69 @@ def post_tags(db=Depends(get_db)):
     return [row["value"] for row in rows]
 
 
+@router.get("/search/suggestions")
+def search_suggestions(
+    q: str = Query(..., min_length=1, max_length=80),
+    db=Depends(get_db_readonly),
+):
+    query = q.strip()
+    if not query:
+        return []
+
+    suggestions = []
+    posts = db.execute(
+        "SELECT p.id,p.title,p.category FROM posts p "
+        "JOIN users u ON u.id=p.owner_id LEFT JOIN topics t ON t.id=p.topic_id "
+        "WHERE p.status='open' AND p.taken_down=0 AND u.public_posts=1 "
+        "AND u.banned=0 AND u.deleted_at IS NULL "
+        "AND instr(lower(p.title || p.category || p.description || p.tags || coalesce(t.name,'')),lower(?))>0 "
+        "ORDER BY CASE WHEN lower(p.title)=lower(?) THEN 0 "
+        "WHEN instr(lower(p.title),lower(?))=1 THEN 1 ELSE 2 END,"
+        "p.created_at DESC,p.id DESC LIMIT 5",
+        (query, query, query),
+    ).fetchall()
+    suggestions.extend({
+        "type": "post", "id": row["id"], "label": row["title"],
+        "description": row["category"],
+    } for row in posts)
+
+    topics = db.execute(
+        "SELECT DISTINCT t.id,t.name,t.period,t.category FROM topics t "
+        "JOIN posts p ON p.topic_id=t.id JOIN users u ON u.id=p.owner_id "
+        "WHERE t.status='active' AND p.status='open' AND p.taken_down=0 "
+        "AND u.public_posts=1 AND u.banned=0 AND u.deleted_at IS NULL "
+        "AND instr(lower(t.name || t.period),lower(?))>0 "
+        "ORDER BY t.category,t.name,t.period,t.id LIMIT 3",
+        (query,),
+    ).fetchall()
+    suggestions.extend({
+        "type": "topic", "id": row["id"], "label": row["name"],
+        "description": f"{row['category']} · {row['period']}",
+    } for row in topics)
+
+    categories = db.execute(
+        "SELECT name FROM categories WHERE instr(lower(name),lower(?))>0 "
+        "ORDER BY id LIMIT 5",
+        (query,),
+    ).fetchall()
+    suggestions.extend({
+        "type": "category", "label": row["name"], "description": "进入分区",
+    } for row in categories)
+
+    tags = db.execute(
+        "SELECT j.value FROM posts p JOIN users u ON u.id=p.owner_id "
+        "JOIN json_each(p.tags) j WHERE p.status='open' AND p.taken_down=0 "
+        "AND u.public_posts=1 AND u.banned=0 AND u.deleted_at IS NULL "
+        "AND j.value<>'' AND instr(lower(j.value),lower(?))>0 "
+        "GROUP BY j.value ORDER BY count(*) DESC,j.value LIMIT 5",
+        (query,),
+    ).fetchall()
+    suggestions.extend({
+        "type": "tag", "label": row["value"], "description": "小标签",
+    } for row in tags)
+    return suggestions
+
+
 @router.get("/posts")
 def posts(
     q: str = "",
@@ -155,7 +218,7 @@ def posts(
         parameters.extend([q, q])
     parameters.extend([limit, offset])
     rows = db.execute(
-        "SELECT p.* FROM posts p JOIN users u ON u.id=p.owner_id WHERE p.status='open' AND u.banned=0 AND u.deleted_at IS NULL AND (u.public_posts=1 OR ?=1) AND (p.taken_down=0 OR ?=1) AND (?='' OR p.category=?) AND (?='' OR EXISTS (SELECT 1 FROM json_each(p.tags) WHERE lower(value)=lower(?))) AND (?='' OR instr(lower(p.title || p.category || p.description || p.tags),lower(?))>0) ORDER BY "
+        "SELECT p.* FROM posts p JOIN users u ON u.id=p.owner_id LEFT JOIN topics t ON t.id=p.topic_id WHERE p.status='open' AND u.banned=0 AND u.deleted_at IS NULL AND (u.public_posts=1 OR ?=1) AND (p.taken_down=0 OR ?=1) AND (?='' OR p.category=?) AND (?='' OR EXISTS (SELECT 1 FROM json_each(p.tags) WHERE lower(value)=lower(?))) AND (?='' OR instr(lower(p.title || p.category || p.description || p.tags || coalesce(t.name,'')),lower(?))>0) ORDER BY "
         + relevance + order
         + " LIMIT ? OFFSET ?",
         parameters,
