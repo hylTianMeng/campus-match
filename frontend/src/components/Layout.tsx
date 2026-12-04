@@ -9,6 +9,7 @@ export function Layout() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const isHome = pathname === '/';
   const { data, refresh } = useData<{ total: number }>(user?.profile_complete ? '/unread' : null, MESSAGE_POLL_MS);
   useEffect(() => {
     window.addEventListener('inbox-changed', refresh);
@@ -33,7 +34,7 @@ export function Layout() {
 
   return (
     <>
-      <header className="topbar">
+      <header className={isHome ? 'topbar topbar-home' : 'topbar'}>
         <Link className="brand" to="/" aria-label="TsingMate 首页">
           <img className="brand-mark" src="/tsingmate-mark.svg" alt="" />
           <span>
@@ -112,7 +113,7 @@ export function Layout() {
           </div>
         </Modal>
       )}
-      <main className="wrap">
+      <main className={isHome ? 'wrap home-shell' : 'wrap'}>
         <Outlet />
       </main>
     </>
