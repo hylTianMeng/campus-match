@@ -1,0 +1,130 @@
+import { expect, test } from '@playwright/test';
+
+const suggestions = [
+  { type: 'post', id: 71, label: '算法协作招募', description: '课程项目' },
+  { type: 'topic', id: 9, label: '思想道德与法治', description: '课程项目 · 2026 秋' },
+  { type: 'category', label: '学科竞赛', description: '进入分区' },
+  { type: 'tag', label: '零基础友好', description: '小标签' },
+];
+
+function makePost() {
+  return {
+    id: 71,
+    owner_id: 1,
+    title: '算法协作招募',
+    category: '课程项目',
+    description: '一起完成课程项目。',
+    tags: ['零基础友好'],
+    place: '清华园',
+    deadline: '2026-12-20T10:00:00Z',
+    event_time: '',
+    extras: {},
+    attachment: null,
+    attachments: [],
+    created_at: '2026-12-04T10:00:00Z',
+    updated_at: '2026-12-04T10:00:00Z',
+    status: 'open',
+    owner: { id: 1, name: '测试同学' },
+    roles: [],
+    pending_count: 0,
+    is_favorite: false,
+  };
+}
+
+test('homepage suggestions support mouse and keyboard destinations', async ({ page }) => {
+  await page.route('**/api/search/suggestions?*', (route) => route.fulfill({ json: suggestions }));
+  await page.route('**/api/posts?*', (route) => route.fulfill({ json: [makePost()] }));
+
+  await page.goto('/#/');
+  const search = page.getByRole('combobox', { name: '站内搜索' });
+  await search.fill('算法');
+  const postOption = page.getByRole('option', { name: /算法协作招募/ });
+  await expect(postOption).toBeVisible();
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/#\/detail\/71$/);
+
+  await page.goto('/#/');
+  await search.fill('思想道德');
+  await page.getByRole('option', { name: /思想道德与法治/ }).click();
+  await expect(page).toHaveURL(/#\/topic\/9$/);
+
+  await page.goto('/#/');
+  await search.fill('学科竞赛');
+  await page.getByRole('option', { name: /学科竞赛/ }).click();
+  await expect(page).toHaveURL(/#\/zone\/competitions$/);
+
+  await page.goto('/#/');
+  await search.fill('零基础');
+  await page.getByRole('option', { name: /零基础友好/ }).click();
+  await expect(page).toHaveURL(/#\/discover\?tag=/);
+  await expect.poll(() => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('tag'))
+    .toBe('零基础友好');
+  await page.goto('/#/');
+  await search.fill('没有建议的关键词');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/#\/discover\?q=/);
+  await expect.poll(() => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('q'))
+    .toBe('没有建议的关键词');
+});
+
+test('homepage suggestions show loading, empty and error states', async ({ page }) => {
+  await page.route('**/api/search/suggestions?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams.get('q');
+    if (query === 'slow') await new Promise((resolve) => setTimeout(resolve, 450));
+    if (query === 'error') {
+      await route.fulfill({ status: 500, json: { detail: '测试错误' } });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await page.goto('/#/');
+  const search = page.getByRole('combobox', { name: '站内搜索' });
+  await search.fill('slow');
+  await expect(page.getByText('正在查找建议…')).toBeVisible();
+  await expect(page.getByText('没有匹配建议，按回车搜索全部结果。')).toBeVisible();
+  await search.fill('error');
+  await expect(page.getByText('建议暂不可用，仍可按回车搜索。')).toBeVisible();
+});
+
+test('discover restores query filters from URL and preserves them through navigation', async ({ page }) => {
+  const requests: URL[] = [];
+  await page.route('**/api/categories', (route) => route.fulfill({
+    json: ['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践'],
+  }));
+  await page.route('**/api/post-tags', (route) => route.fulfill({ json: ['零基础友好'] }));
+  await page.route('**/api/posts?*', async (route) => {
+    requests.push(new URL(route.request().url()));
+    await route.fulfill({ json: [makePost()] });
+  });
+
+  await page.goto('/#/discover?q=算法&category=课程项目&tag=零基础友好&sort=deadline');
+  await expect(page.getByLabel('招募关键词')).toHaveValue('算法');
+  await expect(page.getByLabel('招募标签')).toHaveValue('零基础友好');
+  await expect(page.getByRole('button', { name: '课程项目', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('排序')).toHaveValue('deadline');
+
+  const firstRequest = requests.at(-1);
+  expect(firstRequest?.searchParams.get('q')).toBe('算法');
+  expect(firstRequest?.searchParams.get('tag')).toBe('零基础友好');
+  expect(firstRequest?.searchParams.get('category')).toBe('课程项目');
+  expect(firstRequest?.searchParams.get('sort')).toBe('deadline');
+  expect(firstRequest?.searchParams.get('public_only')).toBe('true');
+
+  await page.getByRole('button', { name: '学科竞赛', exact: true }).click();
+  await expect(page).toHaveURL(/category=%E5%AD%A6%E7%A7%91%E7%AB%9E%E8%B5%9B/);
+  await expect(page).toHaveURL(/q=%E7%AE%97%E6%B3%95/);
+  await expect(page).toHaveURL(/tag=%E9%9B%B6%E5%9F%BA%E7%A1%80%E5%8F%8B%E5%A5%BD/);
+  await page.getByLabel('排序').selectOption('latest');
+  await expect(page).not.toHaveURL(/sort=deadline/);
+
+  await page.goBack();
+  await expect(page.getByLabel('排序')).toHaveValue('deadline');
+  await expect(page.getByRole('button', { name: '学科竞赛', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(page.getByRole('button', { name: '课程项目', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+});
