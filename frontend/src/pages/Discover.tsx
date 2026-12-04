@@ -1,20 +1,31 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useData } from '../api';
 import type { Post } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState } from '../components/ui';
+
+const zonePathByCategory: Record<string, string> = {
+  课程项目: '/zone/course-projects',
+  学科竞赛: '/zone/competitions',
+  学术科研: '/zone/academic-research',
+  兴趣活动: '/zone/interest-activities',
+  公益实践: '/zone/public-service',
+};
+
 export function Discover() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [input, setInput] = useState(''),
     [q, setQ] = useState(''),
     [tagInput, setTagInput] = useState(''),
     [tag, setTag] = useState(''),
-    [category, setCategory] = useState('全部'),
     [sort, setSort] = useState('latest');
+  const requestedCategory = searchParams.get('category') ?? '';
+  const category = requestedCategory || '全部';
+  const categories = useData<string[]>('/categories');
   const posts = useData<Post[]>('/posts?' + new URLSearchParams({
     q, tag, sort, category: category === '全部' ? '' : category,
   }));
-  const categories = useData<string[]>('/categories');
   const availableTags = useData<string[]>('/post-tags');
   const visible = posts.data ?? [];
   const searching = Boolean(q || tag);
@@ -24,7 +35,15 @@ export function Discover() {
     setQ('');
     setTagInput('');
     setTag('');
-    setCategory('全部');
+    const next = new URLSearchParams(searchParams);
+    next.delete('category');
+    setSearchParams(next, { replace: true });
+  }
+  function chooseCategory(value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value === '全部') next.delete('category');
+    else next.set('category', value);
+    setSearchParams(next, { replace: true });
   }
   return (
     <>
@@ -91,7 +110,7 @@ export function Discover() {
           <button
             className={'chip' + (c === category ? ' active' : '')}
             key={c}
-            onClick={() => setCategory(c)}
+            onClick={() => chooseCategory(c)}
             aria-pressed={c === category}
           >
             {c}
@@ -127,6 +146,11 @@ export function Discover() {
             <div className="cathead">
               <h3>{c}</h3>
               <small className="muted">{items.length} 条</small>
+              {zonePathByCategory[c] && (
+                <Link className="cat-zone-link" to={zonePathByCategory[c]}>
+                  进入{c}专区 <span aria-hidden="true">→</span>
+                </Link>
+              )}
             </div>
             <div className="grid">
               {items.map((p) => (

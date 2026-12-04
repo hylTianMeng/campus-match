@@ -1,29 +1,119 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useData } from '../api';
 import { PostCard } from '../components/PostCard';
 import { Empty, LoadState } from '../components/ui';
 import type { Post } from '../types';
 import { ZoneEntrances } from './Zones';
 
+function PublishTeamScene() {
+  return (
+    <svg className="home-publish-scene" viewBox="0 0 540 330" aria-hidden="true">
+      <defs>
+        <linearGradient id="home-publish-left" x1="0" y1="0" x2="1" y2="1">
+          <stop stopColor="#8732d6" />
+          <stop offset="1" stopColor="#7227c4" />
+        </linearGradient>
+        <linearGradient id="home-publish-right" x1="0" y1="0" x2="1" y2="1">
+          <stop stopColor="#ad65ee" />
+          <stop offset="1" stopColor="#9950e2" />
+        </linearGradient>
+      </defs>
+      <g className="home-scene-person home-scene-person-left">
+        <circle className="home-scene-head" cx="130" cy="42" r="42" fill="url(#home-publish-left)" />
+        <path className="home-scene-body" d="M48 278 128 148" stroke="url(#home-publish-left)" />
+        <g transform="translate(128 148)">
+          <g className="home-scene-inner-arm">
+            <path d="M0 0 102 92" stroke="url(#home-publish-left)" />
+          </g>
+        </g>
+      </g>
+      <g className="home-scene-person home-scene-person-right">
+        <circle className="home-scene-head" cx="410" cy="42" r="42" fill="url(#home-publish-right)" />
+        <path className="home-scene-body" d="M492 278 412 148" stroke="url(#home-publish-right)" />
+        <g transform="translate(412 148) scale(-1 1)">
+          <g className="home-scene-inner-arm">
+            <path d="M0 0 102 92" stroke="url(#home-publish-right)" />
+          </g>
+        </g>
+      </g>
+      <g transform="translate(270 64)">
+        <g className="home-scene-highfive-impact">
+          <circle r="10" fill="#fff" stroke="#8f3dcc" strokeWidth="10" />
+          <path
+            className="home-scene-impact-rays"
+            d="M0 -24v-38 M-16 -19l-26 -28 M16 -19l26 -28"
+            fill="none"
+            stroke="#963fd0"
+            strokeWidth="22"
+            strokeLinecap="round"
+          />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
 export function Home() {
+  const navigate = useNavigate();
+  const [highFiving, setHighFiving] = useState(false);
+  const publishNavigationTimer = useRef<number | null>(null);
   const listings = useData<Post[]>('/posts?sort=latest&limit=9');
   const posts = listings.data ?? [];
   const newPosts = posts.slice(0, 6);
   const hotPreviewPosts = posts.length > 6 ? posts.slice(6, 9) : posts.slice(0, 3);
+
+  useEffect(() => () => {
+    if (publishNavigationTimer.current !== null) {
+      window.clearTimeout(publishNavigationTimer.current);
+    }
+  }, []);
+
+  function handlePublishClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    event.preventDefault();
+    if (highFiving) return;
+    setHighFiving(true);
+    publishNavigationTimer.current = window.setTimeout(() => navigate('/publish'), 1690);
+  }
 
   return (
     <div className="home-page">
       <section className="home-search-section" aria-label="站内搜索">
         <div className="home-search-row">
           <div className="home-search" role="search" aria-label="站内搜索（搜索功能后续开放）">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <circle cx="10.8" cy="10.8" r="6.8" />
-              <path d="m16 16 4.5 4.5" />
-            </svg>
             <input aria-label="站内搜索" readOnly placeholder="搜索课程、赛事或招募关键词" />
-            <button type="button" disabled>搜索</button>
+            <button type="button" aria-label="搜索" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <circle cx="10.8" cy="10.8" r="6.8" />
+                <path d="m16 16 4.5 4.5" />
+              </svg>
+              搜索
+            </button>
           </div>
-          <Link className="btn home-publish-link" to="/publish">＋ 发布招募</Link>
+          <div className={'home-publish-stage' + (highFiving ? ' is-highfiving' : '')}>
+            <div className="home-publish-backdrop" aria-hidden="true">
+              <div className="home-publish-mist">
+                <span className="home-publish-mist-shape home-publish-mist-a" />
+                <span className="home-publish-mist-shape home-publish-mist-b" />
+                <span className="home-publish-mist-shape home-publish-mist-c" />
+                <span className="home-publish-mist-shape home-publish-mist-d" />
+                <span className="home-publish-mist-shape home-publish-mist-e" />
+                <span className="home-publish-mist-shape home-publish-mist-f" />
+              </div>
+              <PublishTeamScene />
+            </div>
+            <Link
+              className="btn home-publish-link"
+              to="/publish"
+              aria-busy={highFiving}
+              onClick={handlePublishClick}
+            >
+              发布招募 <span aria-hidden="true">→</span>
+            </Link>
+          </div>
         </div>
       </section>
 
