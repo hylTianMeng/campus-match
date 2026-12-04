@@ -1,22 +1,72 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useData } from '../api';
-import type { TopicPageData, TopicSummary } from '../types';
+import type { Post, TopicPageData, TopicSummary } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Empty, Header, LoadState } from '../components/ui';
 
 const zones = {
   'course-projects': {
+    mode: 'topics',
     category: '课程项目',
     title: '课程项目专区',
     sub: '围绕课程与学期聚合招募，一起完成课程项目和课堂展示。',
   },
   competitions: {
+    mode: 'topics',
     category: '学科竞赛',
     title: '学科竞赛专区',
     sub: '按赛事与届次查看组队需求，关注近期正在集中的招募。',
   },
+  'academic-research': {
+    mode: 'posts',
+    category: '学术科研',
+    title: '学术科研专区',
+    sub: '寻找研究兴趣相近、愿意共同探索的伙伴。',
+  },
+  'interest-activities': {
+    mode: 'posts',
+    category: '兴趣活动',
+    title: '兴趣活动专区',
+    sub: '从共同兴趣出发，约上伙伴一起行动。',
+  },
+  'public-service': {
+    mode: 'posts',
+    category: '公益实践',
+    title: '公益实践专区',
+    sub: '发现公益项目与志愿实践，让善意落到行动。',
+  },
 } as const;
+
+const zoneNavigation = [
+  { kind: 'course-projects', label: '课程项目', to: '/zone/course-projects' },
+  { kind: 'competitions', label: '学科竞赛', to: '/zone/competitions' },
+  { kind: 'academic-research', label: '学术科研', to: '/zone/academic-research' },
+  { kind: 'interest-activities', label: '兴趣活动', to: '/zone/interest-activities' },
+  { kind: 'public-service', label: '公益实践', to: '/zone/public-service' },
+] as const;
+
+function ZoneNavigation({ activeKind }: { activeKind: string }) {
+  const activeZone = zones[activeKind as keyof typeof zones];
+  const allRecruitmentsPath = activeZone
+    ? '/discover?category=' + encodeURIComponent(activeZone.category)
+    : '/discover';
+  return (
+    <nav className="zone-tabs" aria-label="五大分区导航">
+      {zoneNavigation.map((item) => (
+        <Link
+          key={item.kind}
+          className={activeKind === item.kind ? 'active' : ''}
+          aria-current={activeKind === item.kind ? 'page' : undefined}
+          to={item.to}
+        >
+          {item.label}
+        </Link>
+      ))}
+      <Link to={allRecruitmentsPath}>全部招募</Link>
+    </nav>
+  );
+}
 
 export function ZoneEntrances() {
   const entries = [
@@ -39,7 +89,7 @@ export function ZoneEntrances() {
     {
       category: '学术科研',
       description: '寻找研究兴趣相近、愿意共同探索的伙伴。',
-      to: '/discover',
+      to: '/zone/academic-research',
       action: '浏览相关招募',
       className: 'research-zone',
       icon: 'research',
@@ -47,7 +97,7 @@ export function ZoneEntrances() {
     {
       category: '兴趣活动',
       description: '从共同兴趣出发，约上伙伴一起行动。',
-      to: '/discover',
+      to: '/zone/interest-activities',
       action: '浏览相关招募',
       className: 'interest-zone',
       icon: 'plane',
@@ -55,7 +105,7 @@ export function ZoneEntrances() {
     {
       category: '公益实践',
       description: '发现公益项目与志愿实践，让善意落到行动。',
-      to: '/discover',
+      to: '/zone/public-service',
       action: '浏览相关招募',
       className: 'service-zone',
       icon: 'charity',
@@ -80,30 +130,95 @@ export function Zone() {
   const { kind = '' } = useParams();
   const zone = zones[kind as keyof typeof zones];
   const [period, setPeriod] = useState<'day' | 'week'>('week');
+  const [sort, setSort] = useState<'latest' | 'deadline'>('latest');
   const isCompetition = kind === 'competitions';
-  const topicsPath = zone
+  const topicsPath = zone?.mode === 'topics'
     ? '/topics?' + new URLSearchParams({ category: zone.category, period })
     : null;
   const topics = useData<TopicSummary[]>(topicsPath);
-  const allTopicsPath = zone && isCompetition
+  const allTopicsPath = zone?.mode === 'topics' && isCompetition
     ? '/topics?' + new URLSearchParams({ category: zone.category, for_posting: 'true' })
     : null;
   const allTopics = useData<TopicSummary[]>(allTopicsPath);
+  const postsPath = zone?.mode === 'posts'
+    ? '/posts?' + new URLSearchParams({
+      category: zone.category,
+      sort,
+      limit: '100',
+      public_only: 'true',
+    })
+    : null;
+  const postData = useData<Post[]>(postsPath);
+  const visiblePosts = (postData.data ?? []).filter((post) =>
+    post.status === 'open' && !post.taken_down && post.end_reason !== 'taken_down' && !post.unavailable,
+  );
+  const remainingPositions = visiblePosts.reduce(
+    (total, post) => total + post.roles.reduce(
+      (roleTotal, role) => roleTotal + Math.max(role.capacity - role.accepted, 0),
+      0,
+    ),
+    0,
+  );
+  const demandReady = !postData.loading && !postData.error;
   const rankedIds = new Set((topics.data ?? []).map((topic) => topic.id));
   const otherTopics = (allTopics.data ?? []).filter((topic) => topic.recruitment_count > 0 && !rankedIds.has(topic.id));
 
   if (!zone) return <Empty title="专区不存在"><Link className="btn secondary" to="/discover">返回全部招募</Link></Empty>;
+
+  if (zone.mode === 'posts') {
+    return (
+      <>
+        <Header title={zone.title} sub={zone.sub}>
+          <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
+        </Header>
+        <ZoneNavigation activeKind={kind} />
+        <section className="zone-demand-summary panel" aria-label="当前招募需求概览">
+          <div className="zone-demand-item">
+            <strong>{demandReady ? visiblePosts.length : '—'}</strong>
+            <span>正在招募</span>
+          </div>
+          <div className="zone-demand-item">
+            <strong>{demandReady ? remainingPositions : '—'}</strong>
+            <span>剩余岗位</span>
+          </div>
+        </section>
+        <div className="sectionline zone-list-heading">
+          <h2>
+            {zone.category}招募 <small className="muted">/ {demandReady ? visiblePosts.length : '—'} 条</small>
+          </h2>
+          <label className="zone-sort-control">
+            <span className="small muted">排序</span>
+            <select
+              aria-label="招募排序"
+              value={sort}
+              onChange={(event) => setSort(event.target.value as 'latest' | 'deadline')}
+            >
+              <option value="latest">最新发布</option>
+              <option value="deadline">即将截止</option>
+            </select>
+          </label>
+        </div>
+        <LoadState {...postData} retry={postData.refresh} />
+        {!postData.loading && !postData.error && visiblePosts.length === 0 && (
+          <Empty title={`暂时没有${zone.category}招募`}>
+            <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
+          </Empty>
+        )}
+        {!!visiblePosts.length && (
+          <div className="grid">
+            {visiblePosts.map((post) => <PostCard key={post.id} post={post} />)}
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
       <Header title={zone.title} sub={zone.sub}>
         <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
       </Header>
-      <nav className="zone-tabs" aria-label="主题专区导航">
-        <Link className={!isCompetition ? 'active' : ''} to="/zone/course-projects">课程项目</Link>
-        <Link className={isCompetition ? 'active' : ''} to="/zone/competitions">学科竞赛</Link>
-        <Link to="/discover">全部招募</Link>
-      </nav>
+      <ZoneNavigation activeKind={kind} />
       {isCompetition && (
         <section className="zone-board panel">
           <div>
