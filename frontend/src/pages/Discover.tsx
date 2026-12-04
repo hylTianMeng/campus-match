@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useData } from '../api';
 import type { Post } from '../types';
@@ -15,39 +15,51 @@ const zonePathByCategory: Record<string, string> = {
 
 export function Discover() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [input, setInput] = useState(''),
-    [q, setQ] = useState(''),
-    [tagInput, setTagInput] = useState(''),
-    [tag, setTag] = useState(''),
-    [sort, setSort] = useState('latest');
+  const q = searchParams.get('q') ?? '';
+  const tag = searchParams.get('tag') ?? '';
+  const sort = searchParams.get('sort') === 'deadline' ? 'deadline' : 'latest';
+  const [input, setInput] = useState(q);
+  const [tagInput, setTagInput] = useState(tag);
   const requestedCategory = searchParams.get('category') ?? '';
   const category = requestedCategory || '全部';
   const categories = useData<string[]>('/categories');
   const posts = useData<Post[]>('/posts?' + new URLSearchParams({
-    q, tag, sort, category: category === '全部' ? '' : category,
+    q, tag, sort, category: category === '全部' ? '' : category, public_only: 'true',
   }));
   const availableTags = useData<string[]>('/post-tags');
   const visible = posts.data ?? [];
   const searching = Boolean(q || tag);
   const filtering = searching || category !== '全部';
+  useEffect(() => {
+    setInput(q);
+    setTagInput(tag);
+  }, [q, tag]);
+
+  function updateParams(updates: Record<string, string>) {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(updates)) {
+      if (!value || (key === 'sort' && value === 'latest')) next.delete(key);
+      else next.set(key, value);
+    }
+    setSearchParams(next);
+  }
+
   function clear() {
     setInput('');
-    setQ('');
     setTagInput('');
-    setTag('');
     const next = new URLSearchParams(searchParams);
-    next.delete('category');
-    setSearchParams(next, { replace: true });
+    for (const key of ['q', 'tag', 'category', 'sort']) next.delete(key);
+    setSearchParams(next);
   }
   function chooseCategory(value: string) {
-    const next = new URLSearchParams(searchParams);
-    if (value === '全部') next.delete('category');
-    else next.set('category', value);
-    setSearchParams(next, { replace: true });
+    updateParams({ category: value === '全部' ? '' : value });
   }
   return (
     <>
-      <Header title="全部招募" sub="浏览和筛选校园里的招募，找到适合自己的组队机会。">
+      <Header
+        title={q ? `搜索结果：${q}` : '全部招募'}
+        sub={q ? '按关键词查看公开招募，并继续使用分类、标签和排序筛选。' : '浏览和筛选校园里的招募，找到适合自己的组队机会。'}
+      >
         <Link className="btn" to="/publish">
           ＋ 发布招募
         </Link>
@@ -57,8 +69,7 @@ export function Discover() {
           className="search"
           onSubmit={(e) => {
             e.preventDefault();
-            setQ(input.trim());
-            setTag(tagInput.trim());
+            updateParams({ q: input.trim(), tag: tagInput.trim() });
           }}
         >
           <input
@@ -95,8 +106,8 @@ export function Discover() {
                 key={value}
                 onClick={() => {
                   const next = tag === value ? '' : value;
-                  setTag(next);
                   setTagInput(next);
+                  updateParams({ tag: next });
                 }}
               >
                 {value}
@@ -121,7 +132,7 @@ export function Discover() {
         <h2>
           {filtering ? '筛选结果' : '全部招募'} <small className="muted">/ {visible.length} 条招募</small>
         </h2>
-        <select aria-label="排序" value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
           <option value="latest">最新发布</option>
           <option value="deadline">即将截止</option>
         </select>

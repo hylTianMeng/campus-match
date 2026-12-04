@@ -81,6 +81,76 @@ def test_post_search_prioritizes_tags_before_pagination_and_filters_category(cli
     assert [p["id"] for p in filtered] == [created[1]]
 
 
+def test_search_suggestions_and_results_match_topics_and_only_return_public_posts(client):
+    login(client, "chen")
+    visible = client.post("/api/posts", json={
+        "title": "算法协作招募",
+        "category": "课程项目",
+        "description": "一起完成课程项目",
+        "topic_name": "思想道德与法治",
+        "topic_period": "2026 秋",
+        "tags": ["零基础友好"],
+        "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "roles": [{"name": "成员", "capacity": 2}],
+    })
+    assert visible.status_code == 201, visible.text
+    visible_id = visible.json()["id"]
+
+    login(client, "zhou")
+    hidden = new_post(client)
+    hidden_id = hidden["id"]
+    privacy = client.patch(
+        "/api/auth/me", json={"name": "周子涵", "public_posts": False}
+    )
+    assert privacy.status_code == 200, privacy.text
+
+    login(client, "chen")
+    taken_down = new_post(client)
+    taken_down_id = taken_down["id"]
+    login(client, "lin")
+    removal = client.post(
+        f"/api/admin/posts/{taken_down_id}/takedown",
+        json={"reason": "搜索建议可见性测试"},
+    )
+    assert removal.status_code == 200, removal.text
+
+    post_suggestions = client.get(
+        "/api/search/suggestions", params={"q": "算法协作"}
+    ).json()
+    assert any(item["type"] == "post" and item["id"] == visible_id for item in post_suggestions)
+
+    topic_suggestions = client.get(
+        "/api/search/suggestions", params={"q": "思想道德与法治"}
+    ).json()
+    assert any(item["type"] == "topic" and item["label"] == "思想道德与法治" for item in topic_suggestions)
+    assert visible_id in {
+        item["id"]
+        for item in client.get(
+            "/api/posts",
+            params={"q": "思想道德与法治", "public_only": "true"},
+        ).json()
+    }
+
+    category_suggestions = client.get(
+        "/api/search/suggestions", params={"q": "公益"}
+    ).json()
+    assert any(item["type"] == "category" and item["label"] == "公益实践" for item in category_suggestions)
+    tag_suggestions = client.get(
+        "/api/search/suggestions", params={"q": "零基础"}
+    ).json()
+    assert any(item["type"] == "tag" and item["label"] == "零基础友好" for item in tag_suggestions)
+
+    for query, excluded_id in [("集成测试招募", hidden_id), ("集成测试招募", taken_down_id)]:
+        suggestions = client.get(
+            "/api/search/suggestions", params={"q": query}
+        ).json()
+        assert all(item.get("id") != excluded_id for item in suggestions)
+        results = client.get(
+            "/api/posts", params={"q": query, "public_only": "true"}
+        ).json()
+        assert excluded_id not in {item["id"] for item in results}
+
+
 def test_custom_information_and_multiple_attachments(client):
     login(client, "chen")
     uploaded = []

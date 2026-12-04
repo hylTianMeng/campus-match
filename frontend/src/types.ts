@@ -81,6 +81,12 @@ export interface Post {
   pending_count: number;
   is_favorite: boolean;
 }
+export interface SearchSuggestion {
+  type: 'post' | 'topic' | 'category' | 'tag';
+  id?: number;
+  label: string;
+  description?: string;
+}
 export interface Application {
   resources: ResourceItem[];
   id: number;
