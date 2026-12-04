@@ -535,6 +535,43 @@ def test_profile_privacy_and_messages(client):
     assert client.get("/api/unread").json()["messages"] == 0
 
 
+def test_public_only_post_listing_excludes_private_and_taken_down_posts(client):
+    login(client, "chen")
+    private_post = new_post(client)
+    taken_down_post = new_post(client)
+    login(client, "lin")
+    takedown = client.post(
+        f"/api/admin/posts/{taken_down_post['id']}/takedown",
+        json={"reason": "测试公开列表过滤"},
+    )
+    assert takedown.status_code == 200
+
+    login(client, "chen")
+    privacy = client.patch(
+        "/api/auth/me",
+        json={"name": "陈书宁", "public_posts": False},
+    )
+    assert privacy.status_code == 200
+
+    login(client, "shen")
+    ordinary_list = client.get("/api/posts", params={"category": "课程项目"}).json()
+    assert {private_post["id"], taken_down_post["id"]}.isdisjoint(
+        {item["id"] for item in ordinary_list}
+    )
+
+    login(client, "lin")
+    admin_list = client.get("/api/posts", params={"category": "课程项目"}).json()
+    public_list = client.get(
+        "/api/posts", params={"category": "课程项目", "public_only": "true"}
+    ).json()
+    assert {private_post["id"], taken_down_post["id"]} <= {
+        item["id"] for item in admin_list
+    }
+    assert {private_post["id"], taken_down_post["id"]}.isdisjoint(
+        {item["id"] for item in public_list}
+    )
+
+
 def test_concurrent_last_slot_is_never_overbooked(client):
     login(client, "chen")
     post = new_post(client, (1,))

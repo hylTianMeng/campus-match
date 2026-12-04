@@ -125,6 +125,7 @@ def posts(
     category: str = "",
     tag: str = "",
     sort: str = "latest",
+    public_only: bool = False,
     limit: int = Query(100, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(optional_user),
@@ -135,9 +136,8 @@ def posts(
         if sort == "deadline"
         else "p.created_at DESC,p.id DESC"
     )
-    # 需求变更（待与组长确认）：关闭「公开我的发布」后，该用户的招募从大厅公开列表隐藏；
-    # 管理员（is_admin=1）仍能看到全部招募，隐私设置不影响管理员权限。
-    # 已下架（end_reason='taken_down'）的招募从普通用户列表隐藏，管理员仍可见以便撤回下架。
+    # 普通公开列表隐藏关闭了「公开我的发布」的招募和已下架招募；管理员默认可查看这些记录。
+    # 分区等面向公开浏览的页面可设置 public_only，强制按普通公开列表口径过滤。
     is_admin = user["is_admin"] if user else 0
     # Rank tag matches before applying pagination; category only filters results.
     relevance = (
@@ -146,7 +146,11 @@ def posts(
         "ELSE 2 END,"
         if q else ""
     )
-    parameters = [is_admin, is_admin, category, category, tag, tag, q, q]
+    admin_private_access = int(bool(is_admin) and not public_only)
+    parameters = [
+        admin_private_access, admin_private_access, category, category,
+        tag, tag, q, q,
+    ]
     if q:
         parameters.extend([q, q])
     parameters.extend([limit, offset])
