@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { FormEvent, KeyboardEvent, MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useData } from '../api';
 import { PostCard } from '../components/PostCard';
 import { Empty, LoadState } from '../components/ui';
-import type { Post } from '../types';
+import type { Post, SearchSuggestion } from '../types';
 import { ZoneEntrances } from './Zones';
+
+const searchZoneByCategory: Record<string, string> = {
+  课程项目: 'course-projects',
+  学科竞赛: 'competitions',
+  学术科研: 'academic-research',
+  兴趣活动: 'interest-activities',
+  公益实践: 'public-service',
+};
+
+const suggestionTypeLabel: Record<SearchSuggestion['type'], string> = {
+  post: '招募',
+  topic: '主题',
+  category: '分区',
+  tag: '标签',
+};
 
 function PublishTeamScene() {
   return (
@@ -57,12 +72,33 @@ function PublishTeamScene() {
 
 export function Home() {
   const navigate = useNavigate();
+  const [searchText, setSearchText] = useState('');
+  const [suggestionQuery, setSuggestionQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const suggestionData = useData<SearchSuggestion[]>(suggestionQuery
+    ? '/search/suggestions?' + new URLSearchParams({ q: suggestionQuery })
+    : null);
+  const suggestions = suggestionData.data ?? [];
+  const searchValue = searchText.trim();
+  const suggestionsReady = suggestionQuery === searchValue;
+  const showSuggestions = searchFocused && Boolean(searchValue);
   const [highFiving, setHighFiving] = useState(false);
   const publishNavigationTimer = useRef<number | null>(null);
   const listings = useData<Post[]>('/posts?sort=latest&limit=9');
   const posts = listings.data ?? [];
   const newPosts = posts.slice(0, 6);
   const hotPreviewPosts = posts.length > 6 ? posts.slice(6, 9) : posts.slice(0, 3);
+
+  useEffect(() => {
+    if (!searchValue) {
+      setSuggestionQuery('');
+      setActiveSuggestion(-1);
+      return;
+    }
+    const timer = window.setTimeout(() => setSuggestionQuery(searchValue), 180);
+    return () => window.clearTimeout(timer);
+  }, [searchValue]);
 
   useEffect(() => () => {
     if (publishNavigationTimer.current !== null) {
@@ -79,19 +115,119 @@ export function Home() {
     publishNavigationTimer.current = window.setTimeout(() => navigate('/publish'), 1690);
   }
 
+  function chooseSuggestion(suggestion: SearchSuggestion) {
+    setSearchFocused(false);
+    setActiveSuggestion(-1);
+    if (suggestion.type === 'post' && suggestion.id) {
+      navigate(`/detail/${suggestion.id}`);
+    } else if (suggestion.type === 'topic' && suggestion.id) {
+      navigate(`/topic/${suggestion.id}`);
+    } else if (suggestion.type === 'category') {
+      const zone = searchZoneByCategory[suggestion.label];
+      if (zone) navigate(`/zone/${zone}`);
+      else navigate('/discover?' + new URLSearchParams({ category: suggestion.label }));
+    } else if (suggestion.type === 'tag') {
+      navigate('/discover?' + new URLSearchParams({ tag: suggestion.label }));
+    }
+  }
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!searchValue) return;
+    if (suggestionsReady && !suggestionData.loading && activeSuggestion >= 0 && suggestions[activeSuggestion]) {
+      chooseSuggestion(suggestions[activeSuggestion]);
+      return;
+    }
+    setSearchFocused(false);
+    navigate('/discover?' + new URLSearchParams({ q: searchValue }));
+  }
+
+  function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' && showSuggestions && suggestionsReady && !suggestionData.loading) {
+      event.preventDefault();
+      setActiveSuggestion((index) => suggestions.length
+        ? (index + 1) % suggestions.length
+        : -1);
+    } else if (event.key === 'ArrowUp' && showSuggestions && suggestionsReady && !suggestionData.loading) {
+      event.preventDefault();
+      setActiveSuggestion((index) => suggestions.length
+        ? (index <= 0 ? suggestions.length - 1 : index - 1)
+        : -1);
+    } else if (event.key === 'Escape') {
+      setSearchFocused(false);
+      setActiveSuggestion(-1);
+    }
+  }
+
   return (
     <div className="home-page">
       <section className="home-search-section" aria-label="站内搜索">
         <div className="home-search-row">
-          <div className="home-search" role="search" aria-label="站内搜索（搜索功能后续开放）">
-            <input aria-label="站内搜索" readOnly placeholder="搜索课程、赛事或招募关键词" />
-            <button type="button" aria-label="搜索" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <circle cx="10.8" cy="10.8" r="6.8" />
-                <path d="m16 16 4.5 4.5" />
-              </svg>
-              搜索
-            </button>
+          <div
+            className="home-search-container"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setSearchFocused(false);
+                setActiveSuggestion(-1);
+              }
+            }}
+          >
+            <form className="home-search" role="search" aria-label="站内搜索" onSubmit={submitSearch}>
+              <input
+                aria-label="站内搜索"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={showSuggestions}
+                aria-controls={showSuggestions ? 'home-search-suggestions' : undefined}
+                aria-activedescendant={activeSuggestion >= 0
+                  ? `home-search-option-${activeSuggestion}`
+                  : undefined}
+                value={searchText}
+                onChange={(event) => {
+                  setSearchText(event.target.value);
+                  setActiveSuggestion(-1);
+                }}
+                onFocus={() => setSearchFocused(true)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="搜索课程、赛事或招募关键词"
+              />
+              <button type="submit" aria-label="搜索" disabled={!searchValue}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <circle cx="10.8" cy="10.8" r="6.8" />
+                  <path d="m16 16 4.5 4.5" />
+                </svg>
+                搜索
+              </button>
+            </form>
+            {showSuggestions && (
+              <div className="home-search-suggestions" id="home-search-suggestions" role="listbox" aria-label="搜索建议">
+                {!suggestionsReady || suggestionData.loading ? (
+                  <div className="home-search-message">正在查找建议…</div>
+                ) : suggestionData.error ? (
+                  <div className="home-search-message">建议暂不可用，仍可按回车搜索。</div>
+                ) : suggestions.length ? suggestions.map((suggestion, index) => (
+                  <button
+                    className={'home-search-suggestion' + (activeSuggestion === index ? ' active' : '')}
+                    id={`home-search-option-${index}`}
+                    key={`${suggestion.type}-${suggestion.id ?? suggestion.label}`}
+                    type="button"
+                    role="option"
+                    aria-selected={activeSuggestion === index}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => chooseSuggestion(suggestion)}
+                  >
+                    <span className="home-search-suggestion-type">{suggestionTypeLabel[suggestion.type]}</span>
+                    <span className="home-search-suggestion-copy">
+                      <strong>{suggestion.label}</strong>
+                      {suggestion.description && <small>{suggestion.description}</small>}
+                    </span>
+                    <span className="home-search-suggestion-arrow" aria-hidden="true">↗</span>
+                  </button>
+                )) : (
+                  <div className="home-search-message">没有匹配建议，按回车搜索全部结果。</div>
+                )}
+              </div>
+            )}
           </div>
           <div className={'home-publish-stage' + (highFiving ? ' is-highfiving' : '')}>
             <div className="home-publish-backdrop" aria-hidden="true">
