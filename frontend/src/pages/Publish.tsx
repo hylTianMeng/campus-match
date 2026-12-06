@@ -467,7 +467,7 @@ export function Publish() {
         <div className="columns">
           <section>
             <div className="panel" id="pf-sec-basic">
-              <h2>01 / 基本信息</h2>
+              <h2>基本信息</h2>
               <Field label="招募标题 *" id="pf-title">
                 <input
                   required
@@ -587,7 +587,7 @@ export function Publish() {
               </Field>
             </div>
             <div className="panel" id="role-section">
-              <h2>02 / 招募岗位</h2>
+              <h2>招募岗位</h2>
               {form.roles.map((r, i) => (
                 <div className="roleform" key={roleKeys[i]}>
                   <div className="between">
@@ -679,7 +679,7 @@ export function Publish() {
               )}
             </div>
             <div className="panel" id="pf-sec-time">
-              <h2>03 / 时间、地点与标签</h2>
+              <h2>时间、地点与标签</h2>
               <div className="formgrid">
                 <Field label="招募截止时间 *" id="pf-deadline">
                   <input
@@ -745,7 +745,7 @@ export function Publish() {
               )}
             </div>
             <div className="panel" id="pf-sec-extras">
-              <h2>04 / 补充信息（选填）</h2>
+              <h2>补充信息（选填）</h2>
               <p className="small muted">自行填写信息标题，并选择文字信息、网址链接或附件内容。填写后将在招募详情中公开展示。</p>
               {(form.extras.items ?? []).map((item, index) => (
                 <div className="roleform" key={index}>
@@ -866,18 +866,13 @@ export function Publish() {
             </div>
           </section>
           <aside>
-            <div className="panel">
-              <div className="eyebrow">A GOOD START</div>
-              <h3>明确期待，让合作更轻松</h3>
-              <p style={{ marginTop: 15, lineHeight: 2 }}>
-                描述一个具体目标。
-                <br />
-                让每个岗位都有清楚职责。
-                <br />
-                区分招募截止和活动时间。
-                <br />
-                减少名额不能低于已录取人数，截止时间只可延长。
-              </p>
+            <div className="panel publish-tips">
+              <h3>填写提示</h3>
+              <ul>
+                <li>描述具体的项目目标和各岗位职责。</li>
+                <li>分别填写招募截止时间和活动时间。</li>
+                <li>编辑时，名额至少为已录取人数，截止时间只可延长。</li>
+              </ul>
             </div>
           </aside>
         </div>

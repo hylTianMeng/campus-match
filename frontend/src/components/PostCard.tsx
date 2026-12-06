@@ -13,11 +13,9 @@ export function PostCard({ post, showDeadline = true }: { post: Post; showDeadli
     total = post.roles.reduce((n, r) => n + r.capacity, 0);
   const days = Math.ceil((Date.parse(post.deadline) - Date.now()) / 86400000);
   return (
-    <article className="card">
+    <article className="card post-card" data-category={post.category}>
       <div className="between">
-        <span className="eyebrow">
-          {post.category} / {String(post.id).padStart(2, '0')}
-        </span>
+        <span className="post-category">{post.category}</span>
         <Badge color={post.status === 'open' ? 'green' : 'gray'}>
           {post.taken_down || post.end_reason === 'taken_down'
             ? '已下架'
@@ -32,28 +30,22 @@ export function PostCard({ post, showDeadline = true }: { post: Post; showDeadli
           {post.topic_name} · {post.topic_period}
         </Link>
       )}
-      <p>{post.description.split('\n')[0]}</p>
-      <Tags values={post.tags} />
-      <div className="roleline">
-        <span>
-          {post.roles
-            .slice(0, 2)
-            .map((r) => r.name)
-            .join(' · ')}
-        </span>
-        <span>
-          {total ? `${accepted} / ${total} 已录取` : '未设置岗位'}
-        </span>
+      <p className="post-summary">{post.description.split('\n')[0]}</p>
+      {!!post.tags?.length && <Tags values={post.tags} />}
+      <div className="post-roles">
+        <div className="roleline">
+          <span>{post.roles.slice(0, 2).map((r) => r.name).join(' · ') || '招募岗位'}</span>
+          <span>{total ? `${accepted} / ${total} 已录取` : '未设置岗位'}</span>
+        </div>
+        {total > 0 && (
+          <div className="progress" aria-hidden="true">
+            <span style={{ width: `${(accepted / total) * 100}%` }} />
+          </div>
+        )}
       </div>
-      <div className="progress">
-        <span style={{ width: `${total ? (accepted / total) * 100 : 0}%` }} />
-      </div>
-      <div className="small muted">
+      <div className="post-meta small muted">
         {showDeadline && post.status === 'open' && days <= 7 && (
-          <>
-            <Badge color={days <= 1 ? 'red' : 'amber'}>不足 {Math.max(1, days)} 天截止</Badge>{' '}
-            ·{' '}
-          </>
+          <Badge color={days <= 1 ? 'red' : 'amber'}>不足 {Math.max(1, days)} 天截止</Badge>
         )}
         {post.place || '地点待定'}
       </div>

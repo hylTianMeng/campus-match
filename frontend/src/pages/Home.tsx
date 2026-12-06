@@ -40,29 +40,23 @@ function PublishTeamScene() {
         <circle className="home-scene-head" cx="130" cy="42" r="42" fill="url(#home-publish-left)" />
         <path className="home-scene-body" d="M48 278 128 148" stroke="url(#home-publish-left)" />
         <g transform="translate(128 148)">
-          <g className="home-scene-inner-arm">
-            <path d="M0 0 102 92" stroke="url(#home-publish-left)" />
-          </g>
+          <path className="home-scene-inner-arm" d="M0 0 C30 34 68 69 102 92" stroke="url(#home-publish-left)" />
         </g>
       </g>
       <g className="home-scene-person home-scene-person-right">
         <circle className="home-scene-head" cx="410" cy="42" r="42" fill="url(#home-publish-right)" />
         <path className="home-scene-body" d="M492 278 412 148" stroke="url(#home-publish-right)" />
         <g transform="translate(412 148) scale(-1 1)">
-          <g className="home-scene-inner-arm">
-            <path d="M0 0 102 92" stroke="url(#home-publish-right)" />
-          </g>
+          <path className="home-scene-inner-arm" d="M0 0 C30 34 68 69 102 92" stroke="url(#home-publish-right)" />
         </g>
       </g>
-      <g transform="translate(270 64)">
+      <g transform="translate(270 53)">
         <g className="home-scene-highfive-impact">
-          <circle r="10" fill="#fff" stroke="#8f3dcc" strokeWidth="10" />
           <path
-            className="home-scene-impact-rays"
-            d="M0 -24v-38 M-16 -19l-26 -28 M16 -19l26 -28"
+            d="M0 -18v-31 M-19 -14l-20 -21 M19 -14l20 -21"
             fill="none"
             stroke="#963fd0"
-            strokeWidth="22"
+            strokeWidth="15"
             strokeLinecap="round"
           />
         </g>
@@ -113,7 +107,7 @@ export function Home() {
     event.preventDefault();
     if (highFiving) return;
     setHighFiving(true);
-    publishNavigationTimer.current = window.setTimeout(() => navigate('/publish'), 1690);
+    publishNavigationTimer.current = window.setTimeout(() => navigate('/publish'), 920);
   }
 
   function chooseSuggestion(suggestion: SearchSuggestion) {
@@ -164,8 +158,9 @@ export function Home() {
 
   return (
     <div className="home-page">
-      <section className="home-search-section" aria-label="站内搜索">
-        <div className="home-search-row">
+      <section className="home-search-section" aria-labelledby="home-title">
+        <h1 id="home-title">在清华，找到你的<span>组队伙伴</span></h1>
+        <div className="home-search-controls">
           <div
             className="home-search-container"
             onBlur={(event) => {
@@ -176,6 +171,10 @@ export function Home() {
             }}
           >
             <form className="home-search" role="search" aria-label="站内搜索" onSubmit={submitSearch}>
+              <svg className="home-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <circle cx="10.8" cy="10.8" r="6.8" />
+                <path d="m16 16 4.5 4.5" strokeLinecap="round" />
+              </svg>
               <input
                 aria-label="站内搜索"
                 role="combobox"
@@ -194,13 +193,9 @@ export function Home() {
                 }}
                 onFocus={() => setSearchFocused(true)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="搜索课程、赛事或招募关键词"
+                placeholder="搜索课程、赛事或招募"
               />
               <button type="submit" aria-label="搜索" disabled={!searchValue}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                  <circle cx="10.8" cy="10.8" r="6.8" />
-                  <path d="m16 16 4.5 4.5" />
-                </svg>
                 搜索
               </button>
             </form>
@@ -244,10 +239,10 @@ export function Home() {
                 <span className="home-publish-mist-shape home-publish-mist-e" />
                 <span className="home-publish-mist-shape home-publish-mist-f" />
               </div>
-              <PublishTeamScene />
             </div>
+            <PublishTeamScene />
             <Link
-              className="btn home-publish-link"
+              className="btn secondary home-publish-link"
               to="/publish"
               aria-busy={highFiving}
               onClick={handlePublishClick}
@@ -260,22 +255,16 @@ export function Home() {
 
       <section className="home-section" aria-labelledby="home-zones-title">
         <div className="sectionline home-sectionline">
-          <div>
-            <div className="eyebrow">五个方向</div>
-            <h2 id="home-zones-title">你正在寻找哪一类队友？</h2>
-          </div>
-          <Link className="link" to="/discover">浏览全部招募 →</Link>
+          <h2 id="home-zones-title">你正在寻找哪一类队友？</h2>
+          <Link className="link home-section-link" to="/discover">浏览全部招募 <span aria-hidden="true">→</span></Link>
         </div>
         <ZoneEntrances />
       </section>
 
       <section className="home-section home-recruitments" aria-labelledby="home-new-title">
         <div className="sectionline home-sectionline">
-          <div>
-            <div className="eyebrow">FRESH OPPORTUNITIES</div>
-            <h2 id="home-new-title">全新招募</h2>
-          </div>
-          <Link className="link" to="/discover">查看全部 →</Link>
+          <h2 id="home-new-title">全新招募</h2>
+          <Link className="link home-section-link" to="/discover">查看全部 <span aria-hidden="true">→</span></Link>
         </div>
         <LoadState {...listings} retry={listings.refresh} />
         {!listings.loading && !listings.error && newPosts.length === 0 && (
@@ -292,13 +281,9 @@ export function Home() {
 
       <section className="home-section home-hot-preview" aria-labelledby="home-hot-title">
         <div className="sectionline home-sectionline">
-          <div>
-            <div className="eyebrow">TRENDING ON CAMPUS</div>
-            <h2 id="home-hot-title">近期最热</h2>
-          </div>
-          <span className="small muted">热度榜样式预览</span>
+          <h2 id="home-hot-title">近期最热</h2>
         </div>
-        <p className="home-hot-note">当前仅展示样式，暂不代表实际热度排序；后续再接入热度功能。</p>
+        <p className="home-hot-note">榜单预览 · 暂未接入热度排序</p>
         {!listings.loading && !listings.error && hotPreviewPosts.length === 0 && <Empty title="暂无可展示的招募" />}
         {!!hotPreviewPosts.length && (
           <div className="grid">
@@ -319,7 +304,6 @@ export function Home() {
           <Link to="/zone/course-projects">课程项目</Link>
           <Link to="/zone/competitions">学科竞赛</Link>
         </nav>
-        <small>校园组队，从这里开始</small>
       </footer>
     </div>
   );

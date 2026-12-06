@@ -17,7 +17,7 @@ export function People() {
   return (
     <>
       <Header title="找到同频的同学" sub="用技能和兴趣建立连接。仅展示允许被搜索的同学。" />
-      <div className="panel">
+      <div className="panel searchbar">
         <form
           className="search"
           onSubmit={(e) => {
@@ -55,7 +55,7 @@ export function People() {
       {classmates?.length === 0 && <Empty title="没有符合条件的同学" />}
       <div className="grid">
         {classmates?.map((p) => (
-          <article className="card" key={p.id}>
+          <article className="card person-card" key={p.id}>
             <div className="actions">
               <Avatar name={p.name} url={p.avatar_url} className="lg" />
               <div>

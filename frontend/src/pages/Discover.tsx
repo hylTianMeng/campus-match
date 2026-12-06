@@ -74,15 +74,18 @@ export function Discover() {
           ＋ 发布招募
         </Link>
       </Header>
-      <section className="searchbar">
+      <section className="panel searchbar" aria-label="筛选招募">
         <form
           className="search"
+          role="search"
+          aria-label="搜索招募"
           onSubmit={(e) => {
             e.preventDefault();
             updateParams({ q: input.trim(), tag: tagInput.trim() });
           }}
         >
           <input
+            className="discover-keyword"
             aria-label="招募关键词"
             maxLength={80}
             value={input}
@@ -126,19 +129,20 @@ export function Discover() {
             ))}
           </div>
         )}
+        <div className="cattabs" role="group" aria-label="招募分区">
+          {['全部', ...(categories.data ?? [])].map((c) => (
+            <button
+              type="button"
+              className={'chip' + (c === category ? ' active' : '')}
+              key={c}
+              onClick={() => chooseCategory(c)}
+              aria-pressed={c === category}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
       </section>
-      <div className="cattabs">
-        {['全部', ...(categories.data ?? [])].map((c) => (
-          <button
-            className={'chip' + (c === category ? ' active' : '')}
-            key={c}
-            onClick={() => chooseCategory(c)}
-            aria-pressed={c === category}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
       <LoadState loading={categories.loading} error={categories.error} retry={categories.refresh} />
       <DiscoverResults
         key={resultsPath}
@@ -203,11 +207,11 @@ function DiscoverResults({
 
   return (
     <>
-      <div className="sectionline">
-        <h2>
-          {filtering ? '筛选结果' : '全部招募'}{' '}
+      <div className="sectionline discover-results-heading">
+        <div>
+          <h2>{filtering ? '筛选结果' : '招募列表'}</h2>
           {total !== undefined && <small className="muted">已展示 {visible.length} 条，共 {total} 条</small>}
-        </h2>
+        </div>
         {sortControl}
       </div>
       <LoadState {...firstPage} retry={firstPage.refresh} />
@@ -232,7 +236,7 @@ function DiscoverResults({
       ) : categories?.map((c) => {
         const items = visible.filter((p) => p.category === c);
         return items.length ? (
-          <div className="catsection" key={c}>
+          <div className="catsection" data-category={c} key={c}>
             <div className="cathead">
               <h3>{c}</h3>
               <small className="muted">{items.length} 条</small>
@@ -252,9 +256,11 @@ function DiscoverResults({
       })}
       <LoadState loading={false} error={moreError} retry={loadMore} />
       {!moreError && total !== undefined && loaded.length < total && (
-        <button className="btn secondary" type="button" onClick={loadMore} disabled={loadingMore}>
-          {loadingMore ? '正在加载…' : '加载更多'}
-        </button>
+        <div className="discover-pagination">
+          <button className="btn secondary" type="button" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore ? '正在加载…' : '加载更多'}
+          </button>
+        </div>
       )}
     </>
   );
