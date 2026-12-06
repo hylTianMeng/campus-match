@@ -55,7 +55,7 @@ def test_post_tags_can_be_published_edited_and_searched(client):
     assert post_id in [p["id"] for p in client.get("/api/posts", params={"tag": "设计协作"}).json()]
 
 
-def test_post_search_prioritizes_tags_before_pagination_and_filters_category(client):
+def test_post_search_sorts_before_pagination_and_filters_category(client):
     login(client, "chen")
     categories = client.get("/api/categories").json()
     created = []
@@ -65,20 +65,67 @@ def test_post_search_prioritizes_tags_before_pagination_and_filters_category(cli
             "category": categories[index % 2],
             "description": "一起完成项目",
             "tags": tags,
-            "deadline": (datetime.now(timezone.utc) + timedelta(days=4-index)).isoformat(),
+            "deadline": (datetime.now(timezone.utc) + timedelta(days=[1, 3, 2][index])).isoformat(),
             "roles": [{"name": "成员", "capacity": 1}],
         })
         assert response.status_code == 201, response.text
         created.append(response.json()["id"])
-    for sort in ["latest", "deadline"]:
+    for sort, indices in {
+        "relevance": [2, 0, 1],
+        "latest": [2, 1, 0],
+        "deadline": [0, 2, 1],
+    }.items():
         results = client.get("/api/posts", params={"q": "检索标记", "sort": sort}).json()
-        assert [p["id"] for p in results] == created
+        assert [p["id"] for p in results] == [created[index] for index in indices]
         first = client.get("/api/posts", params={"q": "检索标记", "sort": sort, "limit": 1}).json()
-        assert first[0]["id"] == created[0]
-    second = client.get("/api/posts", params={"q": "检索标记", "limit": 1, "offset": 1}).json()
-    assert second[0]["id"] == created[1]
+        assert first[0]["id"] == created[indices[0]]
+    second = client.get("/api/posts", params={
+        "q": "检索标记", "limit": 1, "offset": 1, "include_total": True,
+    }).json()
+    assert second["total"] == 3
+    assert [p["id"] for p in second["items"]] == [created[0]]
+    beyond_end = client.get("/api/posts", params={
+        "q": "检索标记", "offset": 3, "include_total": True,
+    }).json()
+    assert beyond_end == {"items": [], "total": 3}
     filtered = client.get("/api/posts", params={"q": "检索标记", "category": categories[1]}).json()
     assert [p["id"] for p in filtered] == [created[1]]
+
+
+def test_post_search_and_suggestions_match_terms_across_fields(client):
+    login(client, "chen")
+    response = client.post("/api/posts", json={
+        "title": "用户体验招募",
+        "category": "课程项目",
+        "description": "做一个日历",
+        "topic_name": "软件工程实践课",
+        "topic_period": "2039 春季",
+        "tags": ["React", "前端"],
+        "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "roles": [{"name": "交互设计", "capacity": 1}],
+    })
+    assert response.status_code == 201, response.text
+    post = response.json()
+
+    login(client, "lin")
+    response = client.post(f"/api/admin/topics/{post['topic_id']}/aliases", json={
+        "name": "软工实训", "period": "春季班",
+    })
+    assert response.status_code == 201, response.text
+
+    for query in ("软件工程实践课 ＲＥＡＣＴ", "软工实训 春季班", "2039 春季", "交互设计 日历"):
+        results = client.get("/api/posts", params={"q": query, "public_only": True}).json()
+        assert [p["id"] for p in results] == [post["id"]]
+        suggestions = client.get("/api/search/suggestions", params={"q": query}).json()
+        assert any(s["type"] == "post" and s["id"] == post["id"] for s in suggestions)
+    alias_suggestions = client.get("/api/search/suggestions", params={"q": "软工实训"}).json()
+    assert any(s["type"] == "topic" and s["id"] == post["topic_id"] for s in alias_suggestions)
+    for query in ("招募课程项目", "软件工程 不存在"):
+        assert client.get("/api/posts", params={"q": query}).json() == []
+        assert client.get("/api/search/suggestions", params={"q": query}).json() == []
+    query = "x" * 81
+    assert client.get("/api/posts", params={"q": query}).status_code == 422
+    assert client.get("/api/search/suggestions", params={"q": query}).status_code == 422
 
 
 def test_search_suggestions_and_results_match_topics_and_only_return_public_posts(client):
@@ -149,6 +196,10 @@ def test_search_suggestions_and_results_match_topics_and_only_return_public_post
             "/api/posts", params={"q": query, "public_only": "true"}
         ).json()
         assert excluded_id not in {item["id"] for item in results}
+        page = client.get(
+            "/api/posts", params={"q": query, "public_only": True, "include_total": True},
+        ).json()
+        assert page == {"items": [], "total": 0}
 
 
 def test_custom_information_and_multiple_attachments(client):

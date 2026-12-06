@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useData } from '../api';
+import { api, useData } from '../api';
 import type { Post } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState } from '../components/ui';
@@ -13,21 +14,29 @@ const zonePathByCategory: Record<string, string> = {
   公益实践: '/zone/public-service',
 };
 
+interface PostPage {
+  items: Post[];
+  total: number;
+}
+
 export function Discover() {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') ?? '';
   const tag = searchParams.get('tag') ?? '';
-  const sort = searchParams.get('sort') === 'deadline' ? 'deadline' : 'latest';
+  const requestedSort = searchParams.get('sort');
+  const sort = requestedSort === 'deadline' || requestedSort === 'latest'
+    ? requestedSort
+    : q.trim() ? 'relevance' : 'latest';
   const [input, setInput] = useState(q);
   const [tagInput, setTagInput] = useState(tag);
   const requestedCategory = searchParams.get('category') ?? '';
   const category = requestedCategory || '全部';
   const categories = useData<string[]>('/categories');
-  const posts = useData<Post[]>('/posts?' + new URLSearchParams({
+  const resultsPath = '/posts?' + new URLSearchParams({
     q, tag, sort, category: category === '全部' ? '' : category, public_only: 'true',
-  }));
+    include_total: 'true', limit: '20',
+  });
   const availableTags = useData<string[]>('/post-tags');
-  const visible = posts.data ?? [];
   const searching = Boolean(q || tag);
   const filtering = searching || category !== '全部';
   useEffect(() => {
@@ -38,7 +47,7 @@ export function Discover() {
   function updateParams(updates: Record<string, string>) {
     const next = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(updates)) {
-      if (!value || (key === 'sort' && value === 'latest')) next.delete(key);
+      if (!value || (key === 'sort' && value === 'relevance')) next.delete(key);
       else next.set(key, value);
     }
     setSearchParams(next);
@@ -74,9 +83,10 @@ export function Discover() {
         >
           <input
             aria-label="招募关键词"
+            maxLength={80}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="搜索标签、标题、分类或说明"
+            placeholder="搜索招募、主题、岗位或标签"
           />
           <input
             aria-label="招募标签"
@@ -128,29 +138,85 @@ export function Discover() {
           </button>
         ))}
       </div>
+      <LoadState loading={categories.loading} error={categories.error} retry={categories.refresh} />
+      <DiscoverResults
+        key={resultsPath}
+        path={resultsPath}
+        categories={categories.data}
+        groupByCategory={!searching && !requestedSort}
+        filtering={filtering}
+        clear={clear}
+        sortControl={
+          <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
+            {q.trim() && <option value="relevance">相关度</option>}
+            <option value="latest">最新发布</option>
+            <option value="deadline">即将截止</option>
+          </select>
+        }
+      />
+    </>
+  );
+}
+
+function DiscoverResults({ path, categories, groupByCategory, filtering, clear, sortControl }: {
+  path: string;
+  categories?: string[];
+  groupByCategory: boolean;
+  filtering: boolean;
+  clear: () => void;
+  sortControl: ReactNode;
+}) {
+  const firstPage = useData<PostPage>(path);
+  const [more, setMore] = useState<PostPage>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<Error>();
+  const requestRef = useRef<AbortController | null>(null);
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  const loaded = [...(firstPage.data?.items ?? []), ...(more?.items ?? [])];
+  const visible = [...new Map(loaded.map((post) => [post.id, post])).values()];
+  const total = more?.total ?? firstPage.data?.total;
+
+  async function loadMore() {
+    if (requestRef.current) return;
+    const request = new AbortController();
+    requestRef.current = request;
+    setLoadingMore(true);
+    setMoreError(undefined);
+    try {
+      const page = await api<PostPage>(path + '&offset=' + loaded.length, { signal: request.signal });
+      if (request.signal.aborted) return;
+      setMore((previous) => ({ total: page.total, items: [...(previous?.items ?? []), ...page.items] }));
+    } catch (error) {
+      if (!request.signal.aborted) setMoreError(error as Error);
+    } finally {
+      requestRef.current = null;
+      if (!request.signal.aborted) setLoadingMore(false);
+    }
+  }
+
+  return (
+    <>
       <div className="sectionline">
         <h2>
-          {filtering ? '筛选结果' : '全部招募'} <small className="muted">/ {visible.length} 条招募</small>
+          {filtering ? '筛选结果' : '全部招募'}{' '}
+          {total !== undefined && <small className="muted">已展示 {visible.length} 条，共 {total} 条</small>}
         </h2>
-        <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
-          <option value="latest">最新发布</option>
-          <option value="deadline">即将截止</option>
-        </select>
+        {sortControl}
       </div>
-      <LoadState {...posts} retry={posts.refresh} />
-      <LoadState loading={categories.loading} error={categories.error} retry={categories.refresh} />
-      {!posts.loading && !posts.error && visible.length === 0 && (
+      <LoadState {...firstPage} retry={firstPage.refresh} />
+      {!firstPage.loading && !firstPage.error && visible.length === 0 && (
         <Empty title="没有符合条件的招募">
           <button className="btn secondary" onClick={clear}>
             清空搜索
           </button>
         </Empty>
       )}
-      {searching ? (
+      {!groupByCategory ? (
         <div className="grid">
           {visible.map((p) => <PostCard key={p.id} post={p} />)}
         </div>
-      ) : categories.data?.map((c) => {
+      ) : categories?.map((c) => {
         const items = visible.filter((p) => p.category === c);
         return items.length ? (
           <div className="catsection" key={c}>
@@ -171,6 +237,12 @@ export function Discover() {
           </div>
         ) : null;
       })}
+      <LoadState loading={false} error={moreError} retry={loadMore} />
+      {!moreError && total !== undefined && loaded.length < total && (
+        <button className="btn secondary" type="button" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? '正在加载…' : '加载更多'}
+        </button>
+      )}
     </>
   );
 }

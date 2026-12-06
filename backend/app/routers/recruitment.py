@@ -6,10 +6,14 @@ from fastapi.responses import Response
 from ..db import get_db, get_db_readonly, now, notify
 from ..auth import optional_user, current_user, student, avatar_url
 from ..schemas import ROLE_OPTIONS, PostCreate, PostEdit, ApplicationCreate, Decision, ApplicationBan, Draft, AttachmentUpload
-from ..services import academic_mismatch, require_post, require_owner, require_open, post_view, decide, legacy_attachment, transition
+from ..services import academic_mismatch, require_post, require_owner, require_open, post_view, post_views, decide, legacy_attachment, transition
 
 from ..attachments import decode_attachment
 from ..governance import require_visible, require_interaction, blocked
+from ..recruitment_search import (
+    MAX_QUERY_LENGTH, PUBLIC_RECRUITMENT, every_term, field_contains,
+    matching_posts, search_terms, topic_match,
+)
 from ..topic_service import resolve_post_topic
 
 router = APIRouter(prefix="/api", tags=["招募与申请"])
@@ -113,7 +117,7 @@ def categories(db=Depends(get_db_readonly)):
 def post_tags(db=Depends(get_db)):
     rows = db.execute(
         "SELECT value FROM posts p JOIN users u ON u.id=p.owner_id "
-        "JOIN json_each(p.tags) WHERE p.status='open' AND p.taken_down=0 AND u.banned=0 AND u.deleted_at IS NULL AND u.public_posts=1 "
+        f"JOIN json_each(p.tags) WHERE {PUBLIC_RECRUITMENT} "
         "AND value<>'' GROUP BY value ORDER BY count(*) DESC,value"
     ).fetchall()
     return [row["value"] for row in rows]
@@ -121,38 +125,37 @@ def post_tags(db=Depends(get_db)):
 
 @router.get("/search/suggestions")
 def search_suggestions(
-    q: str = Query(..., min_length=1, max_length=80),
+    q: str = Query(..., min_length=1, max_length=MAX_QUERY_LENGTH),
     db=Depends(get_db_readonly),
 ):
-    query = q.strip()
-    if not query:
+    terms = search_terms(db, q)
+    if not terms:
         return []
 
     suggestions = []
+    matches, params = matching_posts(PUBLIC_RECRUITMENT, terms)
     posts = db.execute(
-        "SELECT p.id,p.title,p.category FROM posts p "
-        "JOIN users u ON u.id=p.owner_id LEFT JOIN topics t ON t.id=p.topic_id "
-        "WHERE p.status='open' AND p.taken_down=0 AND u.public_posts=1 "
-        "AND u.banned=0 AND u.deleted_at IS NULL "
-        "AND instr(lower(p.title || p.category || p.description || p.tags || coalesce(t.name,'')),lower(?))>0 "
-        "ORDER BY CASE WHEN lower(p.title)=lower(?) THEN 0 "
-        "WHEN instr(lower(p.title),lower(?))=1 THEN 1 ELSE 2 END,"
-        "p.created_at DESC,p.id DESC LIMIT 5",
-        (query, query, query),
+        matches + "SELECT id,title,category FROM matches ORDER BY relevance DESC,created_at DESC,id DESC LIMIT 5",
+        params,
     ).fetchall()
     suggestions.extend({
         "type": "post", "id": row["id"], "label": row["title"],
         "description": row["category"],
     } for row in posts)
 
+    term_cte = "WITH terms(term) AS (SELECT value FROM json_each(?)) "
+    term_params = (params[0],)
     topics = db.execute(
-        "SELECT DISTINCT t.id,t.name,t.period,t.category FROM topics t "
-        "JOIN posts p ON p.topic_id=t.id JOIN users u ON u.id=p.owner_id "
-        "WHERE t.status='active' AND p.status='open' AND p.taken_down=0 "
-        "AND u.public_posts=1 AND u.banned=0 AND u.deleted_at IS NULL "
-        "AND instr(lower(t.name || t.period),lower(?))>0 "
-        "ORDER BY t.category,t.name,t.period,t.id LIMIT 3",
-        (query,),
+        term_cte + f"""
+        SELECT t.id,t.name,t.period,t.category FROM topics t
+        WHERE t.status='active' AND {every_term(topic_match())}
+        AND EXISTS (
+            SELECT 1 FROM posts p JOIN users u ON u.id=p.owner_id
+            WHERE p.topic_id=t.id AND {PUBLIC_RECRUITMENT}
+        )
+        ORDER BY t.category,t.name,t.period,t.id LIMIT 3
+        """,
+        term_params,
     ).fetchall()
     suggestions.extend({
         "type": "topic", "id": row["id"], "label": row["name"],
@@ -160,21 +163,20 @@ def search_suggestions(
     } for row in topics)
 
     categories = db.execute(
-        "SELECT name FROM categories WHERE instr(lower(name),lower(?))>0 "
-        "ORDER BY id LIMIT 5",
-        (query,),
+        term_cte + f"SELECT name FROM categories WHERE {every_term(field_contains('name'))} ORDER BY id LIMIT 5",
+        term_params,
     ).fetchall()
     suggestions.extend({
         "type": "category", "label": row["name"], "description": "进入分区",
     } for row in categories)
 
     tags = db.execute(
-        "SELECT j.value FROM posts p JOIN users u ON u.id=p.owner_id "
-        "JOIN json_each(p.tags) j WHERE p.status='open' AND p.taken_down=0 "
-        "AND u.public_posts=1 AND u.banned=0 AND u.deleted_at IS NULL "
-        "AND j.value<>'' AND instr(lower(j.value),lower(?))>0 "
-        "GROUP BY j.value ORDER BY count(*) DESC,j.value LIMIT 5",
-        (query,),
+        term_cte + f"""
+        SELECT j.value FROM posts p JOIN users u ON u.id=p.owner_id JOIN json_each(p.tags) j
+        WHERE {PUBLIC_RECRUITMENT} AND j.value<>'' AND {every_term(field_contains('j.value'))}
+        GROUP BY j.value ORDER BY count(*) DESC,j.value LIMIT 5
+        """,
+        term_params,
     ).fetchall()
     suggestions.extend({
         "type": "tag", "label": row["value"], "description": "小标签",
@@ -184,46 +186,40 @@ def search_suggestions(
 
 @router.get("/posts")
 def posts(
-    q: str = "",
+    q: str = Query("", max_length=MAX_QUERY_LENGTH),
     category: str = "",
     tag: str = "",
-    sort: str = "latest",
+    sort: str = "",
     public_only: bool = False,
     limit: int = Query(100, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    include_total: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
 ):
-    order = (
-        "p.deadline ASC,p.id DESC"
-        if sort == "deadline"
-        else "p.created_at DESC,p.id DESC"
-    )
-    # 普通公开列表隐藏关闭了「公开我的发布」的招募和已下架招募；管理员默认可查看这些记录。
-    # 分区等面向公开浏览的页面可设置 public_only，强制按普通公开列表口径过滤。
-    is_admin = user["is_admin"] if user else 0
-    # Rank tag matches before applying pagination; category only filters results.
-    relevance = (
-        "CASE WHEN EXISTS (SELECT 1 FROM json_each(p.tags) WHERE lower(value)=lower(?)) THEN 0 "
-        "WHEN EXISTS (SELECT 1 FROM json_each(p.tags) WHERE instr(lower(value),lower(?))>0) THEN 1 "
-        "ELSE 2 END,"
-        if q else ""
-    )
-    admin_private_access = int(bool(is_admin) and not public_only)
-    parameters = [
-        admin_private_access, admin_private_access, category, category,
-        tag, tag, q, q,
-    ]
-    if q:
-        parameters.extend([q, q])
-    parameters.extend([limit, offset])
+    terms = search_terms(db, q)
+    order = "m.created_at DESC,m.id DESC"
+    if sort == "deadline":
+        order = "m.deadline ASC,m.id DESC"
+    elif terms and sort in ("", "relevance"):
+        order = "m.relevance DESC," + order
+
+    visibility = PUBLIC_RECRUITMENT
+    if user and user["is_admin"] and not public_only:
+        visibility = "p.status='open' AND u.banned=0 AND u.deleted_at IS NULL"
+    matches, params = matching_posts(visibility, terms, category, tag)
     rows = db.execute(
-        "SELECT p.* FROM posts p JOIN users u ON u.id=p.owner_id LEFT JOIN topics t ON t.id=p.topic_id WHERE p.status='open' AND u.banned=0 AND u.deleted_at IS NULL AND (u.public_posts=1 OR ?=1) AND (p.taken_down=0 OR ?=1) AND (?='' OR p.category=?) AND (?='' OR EXISTS (SELECT 1 FROM json_each(p.tags) WHERE lower(value)=lower(?))) AND (?='' OR instr(lower(p.title || p.category || p.description || p.tags || coalesce(t.name,'')),lower(?))>0) ORDER BY "
-        + relevance + order
-        + " LIMIT ? OFFSET ?",
-        parameters,
+        matches + f"""
+        SELECT p.* FROM matches m JOIN posts p ON p.id=m.id
+        ORDER BY {order} LIMIT ? OFFSET ?
+        """,
+        (*params, limit, offset),
     ).fetchall()
-    return [post_view(db, p, user) for p in rows]
+    items = post_views(db, rows, user)
+    if include_total:
+        total = db.execute(matches + "SELECT count(*) FROM matches", params).fetchone()[0]
+        return {"items": items, "total": total}
+    return items
 
 
 @router.get("/posts/{post_id}")

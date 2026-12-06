@@ -1,11 +1,12 @@
 """Recruitment state transitions; all callers run inside one SQLite transaction."""
 
 import json
+from collections import defaultdict
 from fastapi import HTTPException
 from .academic import display_grade
 from .db import now, notify
 from .auth import public_user, avatar_url
-from .governance import require_interaction, public_post, blocked
+from .governance import require_interaction, post_visible, blocked
 
 
 def require_post(db, post_id):
@@ -47,70 +48,109 @@ def academic_mismatch(user, grades, schools):
 
 
 def post_view(db, post, viewer=None):
-    result = dict(post)
-    topic = (
-        db.execute("SELECT id,name,period,status FROM topics WHERE id=?", (post["topic_id"],)).fetchone()
-        if "topic_id" in post.keys() and post["topic_id"] is not None
-        else None
-    )
-    result["topic_name"] = topic["name"] if topic else ""
-    result["topic_period"] = topic["period"] if topic else ""
-    result["topic_status"] = topic["status"] if topic else None
-    owner_status = db.execute("SELECT banned,deleted_at FROM users WHERE id=?", (post["owner_id"],)).fetchone()
-    result["interaction_paused"] = bool(post["taken_down"] or owner_status["banned"] or owner_status["deleted_at"])
-    result["unavailable"] = not public_post(db, post, viewer)
-    if result["unavailable"]:
-        return {"id": post["id"], "title": "内容暂不可查看", "unavailable": True}
-    result["tags"] = json.loads(post["tags"])
-    result["extras"] = json.loads(post["extras"])
-    attachments = [dict(row) for row in db.execute(
-        "SELECT id,filename,length(content) AS size FROM attachments WHERE post_id=? ORDER BY id",
-        (post["id"],),
-    )]
-    attachment = legacy_attachment(db, post, attachments)
-    result["attachments"] = attachments
-    result["attachment"] = dict(attachment) if attachment else None
-    owner = db.execute("SELECT * FROM users WHERE id=?", (post["owner_id"],)).fetchone()
-    result["owner"] = (
-        public_user(owner)
-        if viewer and viewer["verified"]
-        else {"id": owner["id"], "name": owner["name"], "avatar_url": avatar_url(owner)}
-    )
-    roles = []
+    return post_views(db, [post], viewer)[0]
+
+
+def post_views(db, posts, viewer=None):
+    if not posts:
+        return []
+
+    owner_ids = list({post["owner_id"] for post in posts})
+    owner_placeholders = ",".join("?" for _ in owner_ids)
+    owners = {row["id"]: row for row in db.execute(
+        f"SELECT * FROM users WHERE id IN ({owner_placeholders})", owner_ids,
+    )}
+    views = {}
+    visible = []
+    for post in posts:
+        if post_visible(post, owners[post["owner_id"]], viewer):
+            visible.append(post)
+        else:
+            views[post["id"]] = {"id": post["id"], "title": "内容暂不可查看", "unavailable": True}
+    if visible:
+        views.update(_visible_post_views(db, visible, owners, viewer))
+    return [views[post["id"]] for post in posts]
+
+
+def _visible_post_views(db, posts, owners, viewer):
+    post_ids = [post["id"] for post in posts]
+    placeholders = ",".join("?" for _ in post_ids)
+    topics = {row["post_id"]: row for row in db.execute(
+        f"""SELECT p.id AS post_id,t.name,t.period,t.status FROM posts p
+            JOIN topics t ON t.id=p.topic_id WHERE p.id IN ({placeholders})""",
+        post_ids,
+    )}
+    attachments = defaultdict(list)
+    for row in db.execute(
+        f"""SELECT post_id,id,filename,length(content) AS size FROM attachments
+            WHERE post_id IN ({placeholders}) ORDER BY id""",
+        post_ids,
+    ):
+        item = dict(row)
+        attachments[item.pop("post_id")].append(item)
+
+    application_counts = defaultdict(int)
+    accepted_counts = defaultdict(int)
+    pending_counts = defaultdict(int)
+    for row in db.execute(
+        f"""SELECT post_id,role_id,status,count(*) AS total FROM applications
+            WHERE post_id IN ({placeholders}) GROUP BY post_id,role_id,status""",
+        post_ids,
+    ):
+        application_counts[row["role_id"]] += row["total"]
+        if row["status"] == "accepted":
+            accepted_counts[row["role_id"]] += row["total"]
+        if row["status"] == "pending":
+            pending_counts[row["post_id"]] += row["total"]
+
+    roles = defaultdict(list)
     for role in db.execute(
-        "SELECT * FROM roles WHERE post_id=? ORDER BY id", (post["id"],)
+        f"SELECT * FROM roles WHERE post_id IN ({placeholders}) ORDER BY id", post_ids,
     ):
         grades = json.loads(role["grades"])
         schools = json.loads(role["schools"])
-        roles.append(
-            {
-                **dict(role),
-                "tags": json.loads(role["tags"]),
-                "schools": schools,
-                "grades": grades,
-                "academic_mismatch": academic_mismatch(viewer, grades, schools),
-                "accepting": bool(role["accepting"]),
-                "application_count": db.execute("SELECT count(*) FROM applications WHERE role_id=?", (role["id"],)).fetchone()[0],
-                "accepted": db.execute(
-                    "SELECT count(*) FROM applications WHERE role_id=? AND status='accepted'",
-                    (role["id"],),
-                ).fetchone()[0],
-            }
-        )
-    result["roles"] = roles
-    result["pending_count"] = db.execute(
-        "SELECT count(*) FROM applications WHERE post_id=? AND status='pending'",
-        (post["id"],),
-    ).fetchone()[0]
-    result["is_favorite"] = bool(
-        viewer
-        and db.execute(
-            "SELECT 1 FROM favorites WHERE user_id=? AND post_id=?",
-            (viewer["id"], post["id"]),
-        ).fetchone()
-    )
-    # Never include application messages, names or portfolio URLs in public data.
-    return result
+        roles[role["post_id"]].append({
+            **dict(role),
+            "tags": json.loads(role["tags"]),
+            "schools": schools,
+            "grades": grades,
+            "academic_mismatch": academic_mismatch(viewer, grades, schools),
+            "accepting": bool(role["accepting"]),
+            "application_count": application_counts[role["id"]],
+            "accepted": accepted_counts[role["id"]],
+        })
+
+    favorites = set()
+    if viewer:
+        favorites = {row["post_id"] for row in db.execute(
+            f"SELECT post_id FROM favorites WHERE user_id=? AND post_id IN ({placeholders})",
+            (viewer["id"], *post_ids),
+        )}
+
+    views = {}
+    for post in posts:
+        post_id = post["id"]
+        topic = topics.get(post_id)
+        owner = owners[post["owner_id"]]
+        views[post_id] = {
+            **dict(post),
+            "topic_name": topic["name"] if topic else "",
+            "topic_period": topic["period"] if topic else "",
+            "topic_status": topic["status"] if topic else None,
+            "interaction_paused": bool(post["taken_down"] or owner["banned"] or owner["deleted_at"]),
+            "unavailable": False,
+            "tags": json.loads(post["tags"]),
+            "extras": json.loads(post["extras"]),
+            "attachments": attachments[post_id],
+            "attachment": legacy_attachment(db, post, attachments[post_id]),
+            "owner": public_user(owner) if viewer and viewer["verified"] else {
+                "id": owner["id"], "name": owner["name"], "avatar_url": avatar_url(owner),
+            },
+            "roles": roles[post_id],
+            "pending_count": pending_counts[post_id],
+            "is_favorite": post_id in favorites,
+        }
+    return views
 
 
 def transition(db, app, status, reason, actor_id):

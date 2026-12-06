@@ -183,8 +183,10 @@ export function Home() {
                   ? `home-search-option-${activeSuggestion}`
                   : undefined}
                 value={searchText}
+                maxLength={80}
                 onChange={(event) => {
                   setSearchText(event.target.value);
+                  setSearchFocused(true);
                   setActiveSuggestion(-1);
                 }}
                 onFocus={() => setSearchFocused(true)}
