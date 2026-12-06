@@ -140,6 +140,19 @@ npm run dev
 
 招募列表 API（`GET /api/posts`）支持 `limit/offset`，默认最多 100 条。传入 `include_total=true` 时返回 `{ items, total }`，其中 `total` 是分页前的匹配数。发现页每次加载 20 条。同学搜索最多 100 条，通知最近 200 条，私信按每批 200 条连续拉取。
 
+### 本地模糊搜索
+
+首页联想和发现页均支持语义招募推荐及英文拼写建议。发现页通过 `fuzzy=true` 请求混合搜索，纠错建议随 `spelling_suggestion` 返回。首页通过 `GET /api/search/suggestions` 返回招募联想，纠错项的类型为 `query`。点击纠错建议可使用修正后的关键词查询。
+
+在 `backend/` 安装语义搜索依赖并下载模型后，重启后端即可启用语义检索。下面以 Windows Conda 环境为例，其他环境使用自己的 Python 解释器。
+
+```powershell
+..\.conda\python.exe -m pip install -r requirements-search.txt
+..\.conda\python.exe -m app.recruitment_embeddings
+```
+
+模型及分词器约 487 MB，默认保存在 `backend/data/semantic-model/`，也可通过 `SEARCH_MODEL_DIR` 指定目录。后端在本机 CPU 推理，启动后构建 SQLite 索引，每 10 秒检查公开招募的变化。更新中的索引会按当前公开权限和内容校验。模型缺失或加载失败时，发现页仍可使用关键词搜索和拼写建议。
+
 消息与治理的逐项实现状态见 [临时清单](TEMP-message-governance-checklist.md)。
 
 ## 验证

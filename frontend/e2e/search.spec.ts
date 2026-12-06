@@ -92,6 +92,32 @@ test('homepage suggestions show loading, empty and error states', async ({ page 
   await expect(page.getByText('建议暂不可用，仍可按回车搜索。')).toBeVisible();
 });
 
+test('homepage shows translated post suggestions and navigates with a spelling suggestion', async ({ page }) => {
+  await page.route('**/api/search/suggestions?*', (route) => {
+    const query = new URL(route.request().url()).searchParams.get('q');
+    const items = query === 'pythno'
+      ? [{ type: 'query', label: 'Python' }]
+      : [{ type: 'post', id: 71, label: '校园前端项目', description: '课程项目' }];
+    return route.fulfill({ json: items });
+  });
+  await page.route('**/api/posts?*', (route) => {
+    const totalRequested = new URL(route.request().url()).searchParams.has('include_total');
+    return route.fulfill({ json: totalRequested ? { items: [], total: 0 } : [] });
+  });
+
+  await page.goto('/#/');
+  const search = page.getByRole('combobox', { name: '站内搜索' });
+  await search.fill('frontend');
+  await expect(page.getByRole('option', { name: /校园前端项目/ })).toBeVisible();
+
+  await search.fill('pythno');
+  await expect(page.getByRole('option', { name: /拼写建议.*Python/ })).toBeVisible();
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/#\/discover\?q=Python$/);
+  await expect(page.getByLabel('招募关键词')).toHaveValue('Python');
+});
+
 test('discover restores query filters from URL and preserves them through navigation', async ({ page }) => {
   const requests: URL[] = [];
   await page.route('**/api/categories', (route) => route.fulfill({
@@ -155,4 +181,27 @@ test('discover appends pages and resets them when the sort changes', async ({ pa
   await page.getByLabel('排序').selectOption('latest');
   await expect(page.getByText('已展示 1 条，共 2 条')).toBeVisible();
   await expect(page.getByRole('link', { name: '第二页的招募' })).toHaveCount(0);
+});
+
+test('discover applies spelling correction only after the user chooses it', async ({ page }) => {
+  await page.route('**/api/categories', (route) => route.fulfill({ json: ['课程项目'] }));
+  await page.route('**/api/post-tags', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/posts?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('q') === 'pythno') {
+      return route.fulfill({ json: { items: [], total: 0, spelling_suggestion: 'Python' } });
+    }
+    const items = [makePost()];
+    return route.fulfill({ json: { items, total: items.length } });
+  });
+
+  await page.goto('/#/discover?q=pythno&category=课程项目&sort=deadline');
+  const correction = page.getByRole('button', { name: '是否想搜 Python？' });
+  await expect(correction).toBeVisible();
+  await expect(page.getByLabel('招募关键词')).toHaveValue('pythno');
+  await correction.click();
+  await expect(page.getByLabel('招募关键词')).toHaveValue('Python');
+  await expect(page.getByRole('button', { name: '课程项目', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('排序')).toHaveValue('deadline');
+  await expect(page.getByRole('link', { name: '算法协作招募' })).toBeVisible();
 });

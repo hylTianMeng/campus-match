@@ -17,6 +17,7 @@ const zonePathByCategory: Record<string, string> = {
 interface PostPage {
   items: Post[];
   total: number;
+  spelling_suggestion?: string;
 }
 
 export function Discover() {
@@ -34,7 +35,7 @@ export function Discover() {
   const categories = useData<string[]>('/categories');
   const resultsPath = '/posts?' + new URLSearchParams({
     q, tag, sort, category: category === '全部' ? '' : category, public_only: 'true',
-    include_total: 'true', limit: '20',
+    include_total: 'true', limit: '20', fuzzy: 'true',
   });
   const availableTags = useData<string[]>('/post-tags');
   const searching = Boolean(q || tag);
@@ -146,6 +147,7 @@ export function Discover() {
         groupByCategory={!searching && !requestedSort}
         filtering={filtering}
         clear={clear}
+        applySpellingSuggestion={(query) => updateParams({ q: query })}
         sortControl={
           <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
             {q.trim() && <option value="relevance">相关度</option>}
@@ -158,12 +160,15 @@ export function Discover() {
   );
 }
 
-function DiscoverResults({ path, categories, groupByCategory, filtering, clear, sortControl }: {
+function DiscoverResults({
+  path, categories, groupByCategory, filtering, clear, applySpellingSuggestion, sortControl,
+}: {
   path: string;
   categories?: string[];
   groupByCategory: boolean;
   filtering: boolean;
   clear: () => void;
+  applySpellingSuggestion: (query: string) => void;
   sortControl: ReactNode;
 }) {
   const firstPage = useData<PostPage>(path);
@@ -176,6 +181,7 @@ function DiscoverResults({ path, categories, groupByCategory, filtering, clear, 
   const loaded = [...(firstPage.data?.items ?? []), ...(more?.items ?? [])];
   const visible = [...new Map(loaded.map((post) => [post.id, post])).values()];
   const total = more?.total ?? firstPage.data?.total;
+  const spellingSuggestion = firstPage.data?.spelling_suggestion;
 
   async function loadMore() {
     if (requestRef.current) return;
@@ -207,9 +213,16 @@ function DiscoverResults({ path, categories, groupByCategory, filtering, clear, 
       <LoadState {...firstPage} retry={firstPage.refresh} />
       {!firstPage.loading && !firstPage.error && visible.length === 0 && (
         <Empty title="没有符合条件的招募">
-          <button className="btn secondary" onClick={clear}>
-            清空搜索
-          </button>
+          <div className="actions">
+            {spellingSuggestion && (
+              <button className="btn" onClick={() => applySpellingSuggestion(spellingSuggestion)}>
+                是否想搜 {spellingSuggestion}？
+              </button>
+            )}
+            <button className="btn secondary" onClick={clear}>
+              清空搜索
+            </button>
+          </div>
         </Empty>
       )}
       {!groupByCategory ? (

@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from ..db import get_db, get_db_readonly, now, notify
 from ..auth import optional_user, current_user, student, avatar_url
@@ -10,9 +10,10 @@ from ..services import academic_mismatch, require_post, require_owner, require_o
 
 from ..attachments import decode_attachment
 from ..governance import require_visible, require_interaction, blocked
+from ..recruitment_embeddings import semantic_scores
 from ..recruitment_search import (
-    MAX_QUERY_LENGTH, PUBLIC_RECRUITMENT, every_term, field_contains,
-    matching_posts, search_terms, topic_match,
+    MAX_QUERY_LENGTH, PUBLIC_RECRUITMENT, RELEVANCE_ORDER, every_term, field_contains,
+    matching_posts, search_terms, spelling_suggestion, topic_match,
 )
 from ..topic_service import resolve_post_topic
 
@@ -123,8 +124,28 @@ def post_tags(db=Depends(get_db)):
     return [row["value"] for row in rows]
 
 
+def _post_matches(db, request, q, terms, visibility, *, category="", tag="", fuzzy=False):
+    matches, params = matching_posts(visibility, terms, category, tag)
+    if not fuzzy or not terms:
+        return matches, params, None
+
+    query = " ".join(q.split())
+    if not db.execute(matches + "SELECT 1 FROM matches LIMIT 1", params).fetchone():
+        suggestion = spelling_suggestion(db, query, category, tag)
+        if suggestion:
+            return matches, params, suggestion
+
+    embedder = getattr(request.app.state, "recruitment_embedder", None)
+    if len(query) >= (3 if query.isascii() else 2):
+        semantic = semantic_scores(db, embedder, query)
+        if semantic:
+            matches, params = matching_posts(visibility, terms, category, tag, semantic)
+    return matches, params, None
+
+
 @router.get("/search/suggestions")
 def search_suggestions(
+    request: Request,
     q: str = Query(..., min_length=1, max_length=MAX_QUERY_LENGTH),
     db=Depends(get_db_readonly),
 ):
@@ -132,10 +153,15 @@ def search_suggestions(
     if not terms:
         return []
 
+    matches, params, correction = _post_matches(db, request, q, terms, PUBLIC_RECRUITMENT, fuzzy=True)
     suggestions = []
-    matches, params = matching_posts(PUBLIC_RECRUITMENT, terms)
+    if correction:
+        suggestions.append({"type": "query", "label": correction})
     posts = db.execute(
-        matches + "SELECT id,title,category FROM matches ORDER BY relevance DESC,created_at DESC,id DESC LIMIT 5",
+        matches + f"""
+        SELECT m.id,m.title,m.category FROM matches m
+        ORDER BY {RELEVANCE_ORDER},m.created_at DESC,m.id DESC LIMIT 5
+        """,
         params,
     ).fetchall()
     suggestions.extend({
@@ -186,6 +212,7 @@ def search_suggestions(
 
 @router.get("/posts")
 def posts(
+    request: Request,
     q: str = Query("", max_length=MAX_QUERY_LENGTH),
     category: str = "",
     tag: str = "",
@@ -194,20 +221,24 @@ def posts(
     limit: int = Query(100, ge=1, le=100),
     offset: int = Query(0, ge=0),
     include_total: bool = False,
+    fuzzy: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
 ):
     terms = search_terms(db, q)
+    visibility = PUBLIC_RECRUITMENT
+    if user and user["is_admin"] and not public_only:
+        visibility = "p.status='open' AND u.banned=0 AND u.deleted_at IS NULL"
+    matches, params, suggestion = _post_matches(
+        db, request, q, terms, visibility, category=category, tag=tag, fuzzy=fuzzy,
+    )
+
     order = "m.created_at DESC,m.id DESC"
     if sort == "deadline":
         order = "m.deadline ASC,m.id DESC"
     elif terms and sort in ("", "relevance"):
-        order = "m.relevance DESC," + order
+        order = RELEVANCE_ORDER + "," + order
 
-    visibility = PUBLIC_RECRUITMENT
-    if user and user["is_admin"] and not public_only:
-        visibility = "p.status='open' AND u.banned=0 AND u.deleted_at IS NULL"
-    matches, params = matching_posts(visibility, terms, category, tag)
     rows = db.execute(
         matches + f"""
         SELECT p.* FROM matches m JOIN posts p ON p.id=m.id
@@ -218,7 +249,10 @@ def posts(
     items = post_views(db, rows, user)
     if include_total:
         total = db.execute(matches + "SELECT count(*) FROM matches", params).fetchone()[0]
-        return {"items": items, "total": total}
+        result = {"items": items, "total": total}
+        if suggestion and total == 0 and offset == 0:
+            result["spelling_suggestion"] = suggestion
+        return result
     return items
 
 

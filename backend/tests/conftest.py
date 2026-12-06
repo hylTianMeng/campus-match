@@ -7,6 +7,7 @@ from app.seed import seed
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.sqlite3"))
+    monkeypatch.setenv("SEARCH_MODEL_DIR", str(tmp_path / "semantic-model"))
     monkeypatch.setenv("SEED_PASSWORD", "test-password")
     seed()
     with TestClient(app) as client:

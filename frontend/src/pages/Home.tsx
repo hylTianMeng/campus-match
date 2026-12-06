@@ -20,6 +20,7 @@ const suggestionTypeLabel: Record<SearchSuggestion['type'], string> = {
   topic: '主题',
   category: '分区',
   tag: '标签',
+  query: '拼写建议',
 };
 
 function PublishTeamScene() {
@@ -76,7 +77,7 @@ export function Home() {
   const [suggestionQuery, setSuggestionQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
-  const suggestionData = useData<SearchSuggestion[]>(suggestionQuery
+  const suggestionData = useData<SearchSuggestion[]>(searchFocused && suggestionQuery
     ? '/search/suggestions?' + new URLSearchParams({ q: suggestionQuery })
     : null);
   const suggestions = suggestionData.data ?? [];
@@ -128,6 +129,8 @@ export function Home() {
       else navigate('/discover?' + new URLSearchParams({ category: suggestion.label }));
     } else if (suggestion.type === 'tag') {
       navigate('/discover?' + new URLSearchParams({ tag: suggestion.label }));
+    } else if (suggestion.type === 'query') {
+      navigate('/discover?' + new URLSearchParams({ q: suggestion.label }));
     }
   }
 
