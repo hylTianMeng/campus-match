@@ -30,11 +30,10 @@ export function Header({
   return (
     <div className="pagehead">
       <div>
-        <div className="eyebrow">TSINGMATE / TSINGHUA CAMPUS</div>
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
       </div>
-      <div className="actions">{children}</div>
+      {children && <div className="actions">{children}</div>}
     </div>
   );
 }
@@ -77,6 +76,12 @@ export function Empty({
 }) {
   return (
     <div className="empty plain">
+      <span className="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 13 6.5 6h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
+          <path d="M4 13h5l1 2h4l1-2h5" />
+        </svg>
+      </span>
       <h2>{title}</h2>
       {children && <div className="actions">{children}</div>}
     </div>
@@ -109,6 +114,7 @@ export function LoadState({
     </>
   ) : loading ? (
     <div className="empty plain" role="status">
+      <span className="loading-spinner" aria-hidden="true" />
       正在加载…
     </div>
   ) : null;

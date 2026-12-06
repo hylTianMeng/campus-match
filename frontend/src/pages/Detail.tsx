@@ -108,7 +108,7 @@ export function Detail() {
       </div>
       <div className="columns">
         <section>
-          <div className="panel">
+          <div className="panel detail-intro" data-category={post.category}>
             <div className="between">
               <Tags values={[post.category, ...post.tags]} />
               <Badge color={takenDown ? 'red' : ended ? 'gray' : 'green'}>
@@ -120,7 +120,8 @@ export function Detail() {
                   : '招募中'}
               </Badge>
             </div>
-            <h1 className="title">{post.title}</h1>{post.interaction_paused && <div className="notice warn">该招募当前暂停申请与审核，历史记录保留。</div>}
+            <h1 className="title">{post.title}</h1>
+            {post.interaction_paused && <div className="notice warn">该招募当前暂停申请与审核，历史记录保留。</div>}
             {post.topic_id && post.topic_name && (
               <p className="small"><Link className="link" to={'/topic/' + post.topic_id}>{post.topic_name} · {post.topic_period}</Link></p>
             )}
@@ -139,8 +140,10 @@ export function Detail() {
                 {takenDown ? '该招募已被管理员下架。' : '招募已结束，录取结果已锁定。'}
               </div>
             )}
-            <h2 style={{ margin: '28px 0 13px' }}>关于这次合作</h2>
-            <div className="bodycopy">{post.description}</div>
+            <section className="detail-description">
+              <h2>关于这次合作</h2>
+              <div className="bodycopy">{post.description}</div>
+            </section>
           </div>
           {post.roles.length > 0 && (
             <div className="panel">
@@ -328,7 +331,15 @@ export function Detail() {
               目前有 {post.pending_count} 人申请中。申请资料仅发布者可查看。
             </p>
           </div>
-          {!own && <div className="panel"><h3>安全操作</h3><div className="actions"><ReportButton type="post" targetId={post.id}/><BlockButton personId={post.owner_id}/></div></div>}
+          {!own && user?.verified && !user.banned && (
+            <div className="panel">
+              <h3>安全操作</h3>
+              <div className="actions">
+                <ReportButton type="post" targetId={post.id} />
+                <BlockButton personId={post.owner_id} />
+              </div>
+            </div>
+          )}
           {own && (
             <div className="panel">
               <h3>发布者工具</h3>
