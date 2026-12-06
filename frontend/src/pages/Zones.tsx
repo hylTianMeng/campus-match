@@ -140,17 +140,19 @@ export function Zone() {
     ? '/topics?' + new URLSearchParams({ category: zone.category, for_posting: 'true' })
     : null;
   const allTopics = useData<TopicSummary[]>(allTopicsPath);
-  const postsPath = zone?.mode === 'posts'
+  const postsPath = zone
     ? '/posts?' + new URLSearchParams({
       category: zone.category,
-      sort,
+      sort: zone.mode === 'posts' ? sort : 'latest',
       limit: '100',
       public_only: 'true',
+      ...(zone.mode === 'topics' && { unthemed_only: 'true' }),
     })
     : null;
   const postData = useData<Post[]>(postsPath);
   const visiblePosts = (postData.data ?? []).filter((post) =>
-    post.status === 'open' && !post.taken_down && post.end_reason !== 'taken_down' && !post.unavailable,
+    post.category === zone?.category && post.status === 'open' && !post.taken_down
+    && post.end_reason !== 'taken_down' && !post.unavailable,
   );
   const remainingPositions = visiblePosts.reduce(
     (total, post) => total + post.roles.reduce(
@@ -162,6 +164,8 @@ export function Zone() {
   const demandReady = !postData.loading && !postData.error;
   const rankedIds = new Set((topics.data ?? []).map((topic) => topic.id));
   const otherTopics = (allTopics.data ?? []).filter((topic) => topic.recruitment_count > 0 && !rankedIds.has(topic.id));
+  const zoneIsEmpty = demandReady && !visiblePosts.length && !topics.loading && !topics.error && !topics.data?.length
+    && (!isCompetition || (!allTopics.loading && !allTopics.error && !otherTopics.length));
 
   if (!zone) return <Empty title="专区不存在"><Link className="btn secondary" to="/discover">返回全部招募</Link></Empty>;
 
@@ -233,11 +237,6 @@ export function Zone() {
       )}
       <LoadState {...topics} retry={topics.refresh} />
       {isCompetition && <LoadState {...allTopics} retry={allTopics.refresh} />}
-      {!isCompetition && !topics.loading && !topics.error && !topics.data?.length && (
-        <Empty title="这个专区还没有正在招募的主题">
-          <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
-        </Empty>
-      )}
       {isCompetition ? (
         <>
           <section>
@@ -280,11 +279,6 @@ export function Zone() {
               </div>
             </section>
           )}
-          {!topics.loading && !allTopics.loading && !topics.error && !allTopics.error && !topics.data?.length && !otherTopics.length && (
-            <Empty title="这个专区还没有正在招募的主题">
-              <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
-            </Empty>
-          )}
         </>
       ) : !!topics.data?.length ? (
         <section className="topic-grid" aria-label="主题列表">
@@ -301,6 +295,20 @@ export function Zone() {
           ))}
         </section>
       ) : null}
+      <LoadState {...postData} retry={postData.refresh} />
+      {!!visiblePosts.length && (
+        <section aria-label="未关联主题的招募">
+          <div className="sectionline"><h2>未关联主题的招募</h2></div>
+          <div className="grid">
+            {visiblePosts.map((post) => <PostCard key={post.id} post={post} />)}
+          </div>
+        </section>
+      )}
+      {zoneIsEmpty && (
+        <Empty title="这个专区还没有正在招募的帖子">
+          <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
+        </Empty>
+      )}
     </>
   );
 }

@@ -560,7 +560,7 @@ export function Publish() {
                       </Field>
                     </div>
                   )}
-                  <p className="small muted">关联主题后，招募会出现在对应专区；暂不关联也可正常发布，之后可编辑补充主题。</p>
+                  <p className="small muted">招募发布后会显示在对应专区。关联主题后，也可在主题页面找到这条招募。</p>
                 </>
               )}
               {ended && form.topic_name && (

@@ -682,15 +682,40 @@ def test_public_only_post_listing_excludes_private_and_taken_down_posts(client):
 
     login(client, "lin")
     admin_list = client.get("/api/posts", params={"category": "课程项目"}).json()
-    public_list = client.get(
-        "/api/posts", params={"category": "课程项目", "public_only": "true"}
-    ).json()
     assert {private_post["id"], taken_down_post["id"]} <= {
         item["id"] for item in admin_list
     }
-    assert {private_post["id"], taken_down_post["id"]}.isdisjoint(
-        {item["id"] for item in public_list}
-    )
+    for unthemed_only in (False, True):
+        public_list = client.get("/api/posts", params={
+            "category": "课程项目", "public_only": True, "unthemed_only": unthemed_only,
+        }).json()
+        assert {private_post["id"], taken_down_post["id"]}.isdisjoint(
+            {item["id"] for item in public_list}
+        )
+
+
+def test_unthemed_post_listing_filters_before_pagination(client):
+    login(client, "chen")
+    unthemed = new_post(client)
+    body = {
+        "title": "专区招募",
+        "category": "课程项目",
+        "description": "一起完成课程项目",
+        "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "roles": [{"name": "成员", "capacity": 2}],
+    }
+    for extra in (
+        {"topic_name": "专区测试课程", "topic_period": "2026 秋"},
+        {"category": "学科竞赛"},
+    ):
+        response = client.post("/api/posts", json={**body, **extra})
+        assert response.status_code == 201, response.text
+
+    response = client.get("/api/posts", params={
+        "category": "课程项目", "public_only": True, "unthemed_only": True, "limit": 1,
+    })
+    assert response.status_code == 200, response.text
+    assert [(post["id"], post["topic_id"]) for post in response.json()] == [(unthemed["id"], None)]
 
 
 def test_concurrent_last_slot_is_never_overbooked(client):
