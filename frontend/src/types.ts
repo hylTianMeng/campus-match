@@ -82,7 +82,7 @@ export interface Post {
   is_favorite: boolean;
 }
 export interface SearchSuggestion {
-  type: 'post' | 'topic' | 'category' | 'tag';
+  type: 'post' | 'topic' | 'category' | 'tag' | 'query';
   id?: number;
   label: string;
   description?: string;

@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, Request
 from .auth import require_profile
 from fastapi.responses import JSONResponse
 from .db import init_db, connect, expire_posts, sweep_group_chats, WRITE_LOCK
+from .recruitment_embeddings import run_embedding_index
 from .routers import auth, recruitment, community, account, admin, governance
 from .routers import groupchat as groupchat_router
 from .routers import topics as topics_router
@@ -46,12 +47,17 @@ async def lifespan(app):
         name="deadline-worker",
         daemon=True,
     )
+    app.state.recruitment_embedder = None
+    search_worker = threading.Thread(
+        target=run_embedding_index, args=(app, stop_event), name="search-index-worker", daemon=True,
+    )
     worker.start()
-    yield
-    stop_event.set()
-    # Join the worker off the event loop and wait for any in-flight sweep() to
-    # finish, instead of leaking the thread after cancellation.
-    await asyncio.to_thread(worker.join)
+    search_worker.start()
+    try:
+        yield
+    finally:
+        stop_event.set()
+        await asyncio.gather(asyncio.to_thread(worker.join), asyncio.to_thread(search_worker.join))
 
 
 app = FastAPI(title="CampusCrew API", version="0.1.0", lifespan=lifespan)

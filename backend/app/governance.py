@@ -27,6 +27,10 @@ def conversation_blocked(db, first_user_id, second_user_id):
 
 def public_post(db, post, viewer=None):
     owner = db.execute("SELECT * FROM users WHERE id=?", (post["owner_id"],)).fetchone()
+    return post_visible(post, owner, viewer)
+
+
+def post_visible(post, owner, viewer=None):
     restricted = bool(
         post["taken_down"]
         or owner["deleted_at"]
