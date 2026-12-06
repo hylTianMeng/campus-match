@@ -124,14 +124,14 @@ def post_tags(db=Depends(get_db)):
     return [row["value"] for row in rows]
 
 
-def _post_matches(db, request, q, terms, visibility, *, category="", tag="", fuzzy=False):
-    matches, params = matching_posts(visibility, terms, category, tag)
+def _post_matches(db, request, q, terms, visibility, *, category="", tag="", fuzzy=False, unthemed_only=False):
+    matches, params = matching_posts(visibility, terms, category, tag, unthemed_only=unthemed_only)
     if not fuzzy or not terms:
         return matches, params, None
 
     query = " ".join(q.split())
     if not db.execute(matches + "SELECT 1 FROM matches LIMIT 1", params).fetchone():
-        suggestion = spelling_suggestion(db, query, category, tag)
+        suggestion = spelling_suggestion(db, query, category, tag, unthemed_only=unthemed_only)
         if suggestion:
             return matches, params, suggestion
 
@@ -139,7 +139,7 @@ def _post_matches(db, request, q, terms, visibility, *, category="", tag="", fuz
     if len(query) >= (3 if query.isascii() else 2):
         semantic = semantic_scores(db, embedder, query)
         if semantic:
-            matches, params = matching_posts(visibility, terms, category, tag, semantic)
+            matches, params = matching_posts(visibility, terms, category, tag, semantic, unthemed_only=unthemed_only)
     return matches, params, None
 
 
@@ -222,6 +222,7 @@ def posts(
     offset: int = Query(0, ge=0),
     include_total: bool = False,
     fuzzy: bool = False,
+    unthemed_only: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
 ):
@@ -231,6 +232,7 @@ def posts(
         visibility = "p.status='open' AND u.banned=0 AND u.deleted_at IS NULL"
     matches, params, suggestion = _post_matches(
         db, request, q, terms, visibility, category=category, tag=tag, fuzzy=fuzzy,
+        unthemed_only=unthemed_only,
     )
 
     order = "m.created_at DESC,m.id DESC"
