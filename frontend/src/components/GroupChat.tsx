@@ -1,3 +1,4 @@
+import { mergeMessages, pollWhileOffline, subscribe } from "../realtime";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
@@ -66,17 +67,19 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
     let active = true;
     let cursor = 0;
     let inFlight: Promise<void> | undefined;
+    let dirty = false;
+    let needsReset = false;
     followLatest.current = true;
     setMessages([]);
     setLoading(true);
     async function load(reset = false): Promise<void> {
       if (!active) return;
       if (inFlight) {
-        await inFlight;
-        if (active) await load(reset);
-        return;
+        dirty = true;
+        needsReset ||= reset;
+        return inFlight;
       }
-      inFlight = (async () => {
+      async function fetchPage(reset: boolean) {
         try {
           let nextCursor = reset ? 0 : cursor;
           const received: ChatMessage[] = [];
@@ -89,9 +92,9 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
           } while (rows.length === 200);
           cursor = nextCursor;
           if (reset || received.length) {
-            setMessages((previous) => (reset ? received : [...previous, ...received]));
+            setMessages((previous) => mergeMessages(reset ? [] : previous, received));
           }
-          await write('/chats/' + chatId + '/read');
+          await write('/chats/' + chatId + '/read?through_id=' + cursor);
           if (!active) return;
           setError('');
           if (reset || received.length) refreshInbox();
@@ -103,18 +106,32 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
         } finally {
           if (active) setLoading(false);
         }
+      }
+      inFlight = (async () => {
+        do {
+          dirty = false;
+          const reload = reset || needsReset;
+          needsReset = false;
+          reset = false;
+          await fetchPage(reload);
+        } while (active && dirty);
       })();
       await inFlight;
       inFlight = undefined;
     }
+    const unsubscribe = subscribe(events => {
+      const reset = events.some(e => e.type === 'sync' || (e.type === 'group.info_changed' && e.chat_id === chatId));
+      if (reset || events.some(e => e.type === 'group.changed' && e.chat_id === chatId)) void load(reset);
+    });
     loadMessages.current = load;
     void load(true);
-    const timer = setInterval(() => {
+    const stopTimer = pollWhileOffline(() => {
       if (!inFlight) void load();
     }, MESSAGE_POLL_MS);
     return () => {
       active = false;
-      clearInterval(timer);
+      stopTimer();
+      unsubscribe();
       loadMessages.current = async () => {};
     };
   }, [chatId, info.data?.history_after_id]);

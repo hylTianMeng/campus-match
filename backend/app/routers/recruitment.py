@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from ..db import get_db, get_db_readonly, now, notify
+from ..db import write_db, get_db_readonly, now, notify
 from ..auth import optional_user, current_user, student, avatar_url
 from ..schemas import ROLE_OPTIONS, PostCreate, PostEdit, ApplicationCreate, Decision, ApplicationBan, Draft, AttachmentUpload
 from ..services import academic_mismatch, require_post, require_owner, require_open, post_view, post_views, decide, legacy_attachment, transition
@@ -61,7 +61,7 @@ def validate_attachments(db, extras, user, post_id=None, legacy_id=None):
 
 
 @router.post("/attachments", status_code=201)
-def upload_attachment(data: AttachmentUpload, user=Depends(student), db=Depends(get_db)):
+def upload_attachment(data: AttachmentUpload, user=Depends(student), db=write_db):
     filename, content_type, content = decode_attachment(data)
     referenced = set()
     for row in db.execute("SELECT payload FROM drafts WHERE user_id=?", (user["id"],)):
@@ -115,7 +115,7 @@ def categories(db=Depends(get_db_readonly)):
 
 
 @router.get("/post-tags")
-def post_tags(db=Depends(get_db)):
+def post_tags(db=write_db):
     rows = db.execute(
         "SELECT value FROM posts p JOIN users u ON u.id=p.owner_id "
         f"JOIN json_each(p.tags) WHERE {PUBLIC_RECRUITMENT} "
@@ -266,7 +266,7 @@ def detail(post_id: int, user=Depends(optional_user), db=Depends(get_db_readonly
 
 
 @router.post("/posts", status_code=201)
-def create(data: PostCreate, user=Depends(student), db=Depends(get_db)):
+def create(data: PostCreate, user=Depends(student), db=write_db):
     if not db.execute(
         "SELECT 1 FROM categories WHERE name=?", (data.category,)
     ).fetchone():
@@ -325,7 +325,7 @@ def create(data: PostCreate, user=Depends(student), db=Depends(get_db)):
 
 
 @router.patch("/posts/{post_id}")
-def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)):
+def edit(post_id: int, data: PostEdit, user=Depends(student), db=write_db):
     post = require_post(db, post_id)
     require_owner(post, user)
     require_interaction(db, post)
@@ -467,7 +467,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=Depends(get_db)
 
 
 @router.delete("/posts/{post_id}")
-def delete(post_id: int, force: bool = False, user=Depends(student), db=Depends(get_db)):
+def delete(post_id: int, force: bool = False, user=Depends(student), db=write_db):
     post = require_post(db, post_id)
     require_owner(post, user)
     if db.execute("SELECT 1 FROM applications WHERE post_id=?", (post_id,)).fetchone():
@@ -488,7 +488,7 @@ def delete(post_id: int, force: bool = False, user=Depends(student), db=Depends(
 
 
 @router.post("/posts/{post_id}/copy-draft", status_code=201)
-def copy_draft(post_id: int, user=Depends(student), db=Depends(get_db)):
+def copy_draft(post_id: int, user=Depends(student), db=write_db):
     post = require_post(db, post_id)
     require_owner(post, user)
     payload = {key: post[key] for key in ("title", "category", "description", "place")}
@@ -523,7 +523,7 @@ def copy_draft(post_id: int, user=Depends(student), db=Depends(get_db)):
 
 
 @router.post("/drafts/{draft_id}/copy", status_code=201)
-def duplicate_draft(draft_id: int, user=Depends(student), db=Depends(get_db)):
+def duplicate_draft(draft_id: int, user=Depends(student), db=write_db):
     row = db.execute(
         "SELECT * FROM drafts WHERE id=? AND user_id=?", (draft_id, user["id"])
     ).fetchone()
@@ -540,7 +540,7 @@ def duplicate_draft(draft_id: int, user=Depends(student), db=Depends(get_db)):
 
 
 @router.post("/posts/{post_id}/end")
-def end(post_id: int, user=Depends(student), db=Depends(get_db)):
+def end(post_id: int, user=Depends(student), db=write_db):
     post = require_post(db, post_id)
     require_owner(post, user)
     require_open(post)
@@ -572,7 +572,7 @@ def mine(user=Depends(current_user), db=Depends(get_db_readonly)):
 
 @router.post("/posts/{post_id}/applications", status_code=201)
 def apply(
-    post_id: int, data: ApplicationCreate, user=Depends(student), db=Depends(get_db)
+    post_id: int, data: ApplicationCreate, user=Depends(student), db=write_db
 ):
     post = require_post(db, post_id)
     require_open(post)
@@ -700,7 +700,7 @@ def my_applications(user=Depends(current_user), db=Depends(get_db_readonly)):
 
 
 @router.post("/application-attachments", status_code=201)
-def upload_application_attachment(data: AttachmentUpload, user=Depends(student), db=Depends(get_db)):
+def upload_application_attachment(data: AttachmentUpload, user=Depends(student), db=write_db):
     filename, content_type, content = decode_attachment(data)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
     db.execute(
@@ -734,13 +734,13 @@ def download_application_attachment(app_id: int, attachment_id: int, user=Depend
 
 
 @router.post("/applications/{app_id}/decision")
-def decision(app_id: int, data: Decision, user=Depends(student), db=Depends(get_db)):
+def decision(app_id: int, data: Decision, user=Depends(student), db=write_db):
     decide(db, app_id, user, data.action, data.reason, data.allow_reapply)
     return {"ok": True}
 
 
 @router.put("/posts/{post_id}/application-ban")
-def application_ban(post_id: int, data: ApplicationBan, user=Depends(student), db=Depends(get_db)):
+def application_ban(post_id: int, data: ApplicationBan, user=Depends(student), db=write_db):
     post = require_post(db, post_id)
     require_owner(post, user)
     require_interaction(db, post)
@@ -780,14 +780,14 @@ def favorites(user=Depends(current_user), db=Depends(get_db_readonly)):
 
 
 @router.put("/posts/{post_id}/favorite")
-def favorite(post_id: int, user=Depends(student), db=Depends(get_db)):
+def favorite(post_id: int, user=Depends(student), db=write_db):
     require_post(db, post_id)
     db.execute("INSERT OR IGNORE INTO favorites VALUES(?,?)", (user["id"], post_id))
     return {"ok": True}
 
 
 @router.delete("/posts/{post_id}/favorite")
-def unfavorite(post_id: int, user=Depends(student), db=Depends(get_db)):
+def unfavorite(post_id: int, user=Depends(student), db=write_db):
     db.execute(
         "DELETE FROM favorites WHERE user_id=? AND post_id=?", (user["id"], post_id)
     )
@@ -813,7 +813,7 @@ def draft_payload(data):
 
 
 @router.post("/drafts", status_code=201)
-def save_draft(data: Draft, user=Depends(student), db=Depends(get_db)):
+def save_draft(data: Draft, user=Depends(student), db=write_db):
     draft_id = db.execute(
         "INSERT INTO drafts(user_id,payload,updated_at) VALUES(?,?,?)",
         (user["id"], draft_payload(data), now()),
@@ -822,7 +822,7 @@ def save_draft(data: Draft, user=Depends(student), db=Depends(get_db)):
 
 
 @router.put("/drafts/{draft_id}")
-def update_draft(draft_id: int, data: Draft, user=Depends(student), db=Depends(get_db)):
+def update_draft(draft_id: int, data: Draft, user=Depends(student), db=write_db):
     if not db.execute(
         "UPDATE drafts SET payload=?,updated_at=? WHERE id=? AND user_id=?",
         (draft_payload(data), now(), draft_id, user["id"]),
@@ -832,7 +832,7 @@ def update_draft(draft_id: int, data: Draft, user=Depends(student), db=Depends(g
 
 
 @router.delete("/drafts/{draft_id}")
-def delete_draft(draft_id: int, user=Depends(student), db=Depends(get_db)):
+def delete_draft(draft_id: int, user=Depends(student), db=write_db):
     if not db.execute(
         "DELETE FROM drafts WHERE id=? AND user_id=?", (draft_id, user["id"])
     ).rowcount:

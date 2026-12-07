@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from ..attachments import attachment_response, decode_attachment
 from ..auth import admin, current_user, student, avatar_url
 from ..db import (
-    get_db,
+    write_db,
     get_db_readonly,
     now,
     notify,
@@ -213,7 +213,7 @@ def download_chat_attachment(
 
 @router.delete("/chats/{chat_id}/messages/{message_id}")
 def delete_chat_message(
-    chat_id: int, message_id: int, user=Depends(student), db=Depends(get_db)
+    chat_id: int, message_id: int, user=Depends(student), db=write_db
 ):
     """成员单方面删除一条群聊消息（仅自己不再可见，其他成员与管理员不受影响）。"""
     _, member = require_membership(db, chat_id, user["id"])
@@ -230,7 +230,7 @@ def delete_chat_message(
 
 
 @router.post("/chats/{chat_id}", status_code=201)
-def send_chat_message(chat_id: int, data: MessageInput, user=Depends(student), db=Depends(get_db)):
+def send_chat_message(chat_id: int, data: MessageInput, user=Depends(student), db=write_db):
     chat, member = require_membership(db, chat_id, user["id"])
     attachment = None
     if data.attachment:
@@ -269,11 +269,13 @@ def send_chat_message(chat_id: int, data: MessageInput, user=Depends(student), d
 
 
 @router.post("/chats/{chat_id}/read")
-def read_chat(chat_id: int, user=Depends(current_user), db=Depends(get_db)):
+def read_chat(chat_id: int, through_id: int | None = Query(None, ge=0), user=Depends(current_user), db=write_db):
     chat, member = require_membership(db, chat_id, user["id"])
     last_id = db.execute(
         "SELECT max(id) FROM chat_messages WHERE chat_id=?", (chat_id,)
     ).fetchone()[0]
+    if through_id is not None and last_id:
+        last_id = min(last_id, through_id)
     if last_id and last_id > member["last_read_id"]:
         db.execute(
             "UPDATE chat_members SET last_read_id=? WHERE chat_id=? AND user_id=?",
@@ -283,7 +285,7 @@ def read_chat(chat_id: int, user=Depends(current_user), db=Depends(get_db)):
 
 
 @router.delete("/chats/{chat_id}")
-def delete_chat(chat_id: int, user=Depends(student), db=Depends(get_db)):
+def delete_chat(chat_id: int, user=Depends(student), db=write_db):
     """成员删除群聊（仅影响自己）。招募未结束时未生效；全员删除后进入保留期。
 
     发布者（群主）不能删除群聊，只能解散——解散等效于发布者这边的删除。
@@ -313,7 +315,7 @@ def delete_chat(chat_id: int, user=Depends(student), db=Depends(get_db)):
 
 
 @router.post("/chats/{chat_id}/dissolve")
-def dissolve_chat(chat_id: int, user=Depends(student), db=Depends(get_db)):
+def dissolve_chat(chat_id: int, user=Depends(student), db=write_db):
     """发布者手动解散群聊：转为只读并通知成员，成员随后可各自删除。"""
     chat, _member = require_membership(db, chat_id, user["id"])
     post = chat_post(db, chat)
@@ -433,7 +435,7 @@ def admin_chats(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     rows = db.execute(
         """SELECT c.* FROM group_chats c JOIN posts p ON p.id=c.post_id
@@ -459,7 +461,7 @@ def _audited_chat_messages(db, audit, after):
 
 
 @router.post("/admin/chats/{chat_id}/access")
-def open_chat(chat_id: int, data: Reason, user=Depends(admin), db=Depends(get_db)):
+def open_chat(chat_id: int, data: Reason, user=Depends(admin), db=write_db):
     """管理员查看群聊前必须留痕：写入不可篡改的访问审计，授权 15 分钟有效。"""
     chat = require_chat(db, chat_id)
     expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
@@ -494,14 +496,14 @@ def page_chat(
     audit_id: int,
     after: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     return _audited_chat_messages(db, require_chat_audit(db, audit_id, user["id"]), after)
 
 
 @router.get("/admin/chats/access/{audit_id}/messages/{message_id}/attachment")
 def download_audited_chat_attachment(
-    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=Depends(get_db),
+    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=write_db,
 ):
     audit = require_chat_audit(db, audit_id, user["id"])
     row = db.execute(
@@ -513,7 +515,7 @@ def download_audited_chat_attachment(
 
 
 @router.post("/admin/chats/{chat_id}/dissolve")
-def admin_dissolve_chat(chat_id: int, user=Depends(admin), db=Depends(get_db)):
+def admin_dissolve_chat(chat_id: int, user=Depends(admin), db=write_db):
     """管理员强制解散群聊。
 
     前置条件：该管理员必须先对该群聊完成“聊天内容审核”（存在未过期的访问审计），
@@ -557,7 +559,7 @@ def chat_access_history(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     return [
         dict(row)

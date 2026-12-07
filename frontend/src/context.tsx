@@ -1,4 +1,5 @@
 import {
+  Fragment,
   createContext,
   useContext,
   useEffect,
@@ -8,6 +9,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
+import { connectInbox } from "./realtime";
 import { api, ApiError, write } from './api';
 import type { Person, User } from './types';
 
@@ -98,6 +100,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+  useEffect(() => {
+    if (!user?.id || !user.profile_complete) return;
+    let active = true;
+    const disconnect = connectInbox(async () => {
+      try {
+        const current = await api<User>('/auth/me');
+        if (active && (current.id !== user.id || !current.profile_complete)) setUser(current);
+        return current.id === user.id && !!current.profile_complete;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          if (active) setUser(null);
+          return false;
+        }
+        return true;
+      }
+    });
+    return () => { active = false; disconnect(); };
+  }, [user?.id, user?.profile_complete]);
+
   async function logout() {
     await write('/auth/logout');
     setUser(null);
@@ -106,7 +127,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{ user, loading, sessionError, setUser, toast, logout, openedPeers, setOpenedPeers }}
     >
-      {children}
+      <Fragment key={user?.id ?? "guest"}>{children}</Fragment>
       {message && (
         <div id="toast" style={{ display: 'block', opacity: leaving ? 0 : 1 }} role="status">
           {message}

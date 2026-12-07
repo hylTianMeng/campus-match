@@ -3,3 +3,4 @@ uvicorn==0.34.3
 pydantic==2.11.7
 python-dotenv==1.2.1
 python-multipart==0.0.20
+websockets==15.0.1

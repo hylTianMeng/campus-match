@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import admin, optional_user
-from ..db import get_db, get_db_readonly, now
+from ..db import write_db, get_db_readonly, now
 from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge
 from ..services import post_view
 from ..topic_service import TOPIC_CATEGORIES, canonical_topic, normalize_topic_part, topic_payload
@@ -182,7 +182,7 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
 
 
 @router.get("/admin/topics")
-def admin_topics(user=Depends(admin), db=Depends(get_db)):
+def admin_topics(user=Depends(admin), db=write_db):
     rows = db.execute(
         "SELECT t.*,count(DISTINCT p.id) AS post_count FROM topics t "
         "LEFT JOIN posts p ON p.topic_id=t.id GROUP BY t.id "
@@ -199,7 +199,7 @@ def admin_topics(user=Depends(admin), db=Depends(get_db)):
 
 
 @router.post("/admin/topics/{topic_id}/aliases", status_code=201)
-def add_topic_alias(topic_id: int, data: TopicAliasCreate, user=Depends(admin), db=Depends(get_db)):
+def add_topic_alias(topic_id: int, data: TopicAliasCreate, user=Depends(admin), db=write_db):
     topic = db.execute("SELECT * FROM topics WHERE id=?", (topic_id,)).fetchone()
     if not topic or topic["status"] == "merged":
         raise HTTPException(404, "主题不存在或已合并")
@@ -227,7 +227,7 @@ def add_topic_alias(topic_id: int, data: TopicAliasCreate, user=Depends(admin), 
 
 
 @router.patch("/admin/topics/{topic_id}")
-def set_topic_archived(topic_id: int, data: TopicArchive, user=Depends(admin), db=Depends(get_db)):
+def set_topic_archived(topic_id: int, data: TopicArchive, user=Depends(admin), db=write_db):
     topic = db.execute("SELECT * FROM topics WHERE id=?", (topic_id,)).fetchone()
     if not topic or topic["status"] == "merged":
         raise HTTPException(404, "主题不存在或已合并")
@@ -237,7 +237,7 @@ def set_topic_archived(topic_id: int, data: TopicArchive, user=Depends(admin), d
 
 
 @router.post("/admin/topics/{topic_id}/merge")
-def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=Depends(get_db)):
+def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_db):
     source = db.execute("SELECT * FROM topics WHERE id=?", (topic_id,)).fetchone()
     target = db.execute("SELECT * FROM topics WHERE id=?", (data.target_topic_id,)).fetchone()
     if not source or not target or source["status"] == "merged":

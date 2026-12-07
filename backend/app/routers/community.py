@@ -1,7 +1,7 @@
 import json
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from ..attachments import attachment_response, decode_attachment
-from ..db import get_db, get_db_readonly, now
+from ..db import write_db, get_db_readonly, now
 from ..auth import current_user, student, public_user
 from ..schemas import MessageInput
 from ..services import post_view
@@ -89,20 +89,20 @@ def notices(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
 
 
 @router.post('/notices/read')
-def read_notices(user=Depends(current_user), db=Depends(get_db)):
+def read_notices(user=Depends(current_user), db=write_db):
     db.execute('UPDATE notices SET is_read=1 WHERE user_id=?', (user['id'],))
     return {'ok': True}
 
 
 @router.post('/notices/read-displayed')
-def read_displayed_notices(ids: list[int], user=Depends(current_user), db=Depends(get_db)):
+def read_displayed_notices(ids: list[int], user=Depends(current_user), db=write_db):
     db.executemany('UPDATE notices SET is_read=1 WHERE id=? AND user_id=? AND is_read=0',
                    ((notice_id, user['id']) for notice_id in ids))
     return {'ok': True}
 
 
 @router.post('/notices/{notice_id}/read')
-def read_notice(notice_id: int, user=Depends(current_user), db=Depends(get_db)):
+def read_notice(notice_id: int, user=Depends(current_user), db=write_db):
     if not db.execute('UPDATE notices SET is_read=1 WHERE id=? AND user_id=?', (notice_id, user['id'])).rowcount:
         raise HTTPException(404, '通知不存在')
     return {'ok': True}
@@ -189,7 +189,7 @@ def conversation_info(peer_id: int, user=Depends(current_user), db=Depends(get_d
 
 
 @router.post('/conversations/{peer_id}/hide')
-def hide_conversation(peer_id: int, user=Depends(student), db=Depends(get_db)):
+def hide_conversation(peer_id: int, user=Depends(student), db=write_db):
     last_id = db.execute('SELECT max(id) FROM messages WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?)',
                          (user['id'], peer_id, peer_id, user['id'])).fetchone()[0]
     if last_id is None:
@@ -223,7 +223,7 @@ def direct_message_attachment(
 
 
 @router.delete('/messages/{message_id}')
-def delete_message(message_id: int, user=Depends(student), db=Depends(get_db)):
+def delete_message(message_id: int, user=Depends(student), db=write_db):
     if not db.execute('SELECT 1 FROM messages WHERE id=? AND (sender_id=? OR recipient_id=?)', (message_id, user['id'], user['id'])).fetchone():
         raise HTTPException(404, '消息不存在')
     db.execute('INSERT OR IGNORE INTO message_deletions VALUES(?,?,?)', (user['id'], message_id, now()))
@@ -232,14 +232,14 @@ def delete_message(message_id: int, user=Depends(student), db=Depends(get_db)):
 
 @router.post('/messages/{peer_id}/read')
 def read_messages(peer_id: int, through_id: int | None = Body(default=None, embed=True, ge=0),
-                  user=Depends(current_user), db=Depends(get_db)):
+                  user=Depends(current_user), db=write_db):
     db.execute('UPDATE messages SET is_read=1 WHERE sender_id=? AND recipient_id=? AND (? IS NULL OR id<=?)',
                (peer_id, user['id'], through_id, through_id))
     return {'ok': True}
 
 
 @router.post('/messages/{peer_id}', status_code=201)
-def send_message(peer_id: int, data: MessageInput, user=Depends(current_user), db=Depends(get_db)):
+def send_message(peer_id: int, data: MessageInput, user=Depends(current_user), db=write_db):
     # 在写事务内重新读取用户，避免并发封禁后的过期身份绕过校验；随后应用自定义权限：
     # 被封禁用户仅可私信管理员申诉，其余写操作仍被禁止。
     user = db.execute(
