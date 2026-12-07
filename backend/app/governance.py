@@ -122,19 +122,23 @@ def set_post_restriction(db, actor, post_id, taken_down, reason, *, from_report=
         "INSERT INTO post_actions(admin_id,post_id,action,reason,created_at) VALUES(?,?,?,?,?)",
         (actor["id"], post_id, action, reason, now()),
     ).lastrowid
-    text = (
-        f"您的「{post['title']}」招募已被下架，申请和审核暂停。"
-        if taken_down
-        else "招募的独立下架限制已解除，其他账号限制仍适用。"
-    )
     explanation = "经核实，招募内容违反平台规范。" if from_report else reason
+    if taken_down:
+        owner_text = (
+            f"您的「{post['title']}」招募已被下架，申请和审核暂停。原因：" + explanation
+        )
+        applicant_text = f"您的「{post['title']}」招募已被下架，申请和审核暂停。"
+    else:
+        owner_text = f"您的「{post['title']}」招募已恢复上架。"
+        applicant_text = "招募的独立下架限制已解除，其他账号限制仍适用。"
     notify(
         db,
         post["owner_id"],
-        text + explanation,
+        owner_text,
         post_id,
         event_key=f"post-action:{action_id}",
         kind="moderation",
+        actor_id=actor["id"] if taken_down else None,
     )
     for row in db.execute(
         "SELECT DISTINCT user_id FROM applications WHERE post_id=?", (post_id,)
@@ -143,7 +147,7 @@ def set_post_restriction(db, actor, post_id, taken_down, reason, *, from_report=
             notify(
                 db,
                 row["user_id"],
-                text,
+                applicant_text,
                 post_id,
                 event_key=f"post-action:{action_id}",
                 kind="moderation",
