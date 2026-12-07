@@ -1,4 +1,5 @@
 import { useChatMessages } from '../useChatMessages';
+import { chatTimeLabel, needsTimeSeparator } from '../chatTime';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -521,12 +522,22 @@ export function Chats() {
                 }}
               >
                 <ChatSkeleton visible={showLoading} />
-                {messages.map((m) => {
+                {messages.map((m, index) => {
                   const isOwn = m.sender_id === user!.id;
                   const sender = isOwn ? user! : (selectedPeer ?? savedConversation?.peer);
+                  const showTime = needsTimeSeparator(
+                    m.created_at,
+                    messages[index - 1]?.created_at,
+                  );
                   return (
                     <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
-                      <time dateTime={m.created_at}>{date(m.created_at)}</time>
+                      <time
+                        className={showTime ? undefined : 'sr-only'}
+                        dateTime={m.created_at}
+                        title={date(m.created_at)}
+                      >
+                        {chatTimeLabel(m.created_at)}
+                      </time>
                       <div className="chat-message-content">
                         <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
                         <div className="message">

@@ -1,4 +1,5 @@
 import { useChatMessages } from '../useChatMessages';
+import { chatTimeLabel, needsTimeSeparator } from '../chatTime';
 import { ChatSkeleton } from './ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
@@ -135,6 +136,7 @@ export function GroupChatView({
   }
 
   const data = denied ? undefined : info.data;
+  const visibleMessages = messages.filter((m) => m.id > (data?.history_after_id ?? 0));
   const composerDisabled = busy || !data?.can_send;
   const activeMembers = data?.members.filter((m) => !m.left) ?? [];
   const showCountdown = Boolean(
@@ -195,42 +197,47 @@ export function GroupChatView({
         }}
       >
         <ChatSkeleton visible={showLoading} />
-        {messages
-          .filter((m) => m.id > (data?.history_after_id ?? 0))
-          .map((m) => {
-            const isOwn = m.sender_id === user!.id;
-            return (
-              <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
-                <time dateTime={m.created_at}>{date(m.created_at)}</time>
-                <div className="chat-message-content">
-                  <Avatar
-                    name={m.sender_name}
-                    url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
-                  />
-                  <div className="message">
-                    <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
-                      {m.sender_name}
-                      {data && m.sender_id === data.owner.id ? '（群主）' : ''}
-                    </b>
-                    <MessageBody body={m.body} />
-                    {m.attachment_filename && (
-                      <AttachmentFile
-                        filename={m.attachment_filename}
-                        url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
-                      />
-                    )}
-                  </div>
-                  {user!.verified && !user!.banned && (
-                    <MessageDotMenu
-                      targetId={m.id}
-                      reportType={isOwn ? undefined : 'chat_message'}
-                      onDelete={() => deleteMessage(m)}
+        {visibleMessages.map((m, index) => {
+          const isOwn = m.sender_id === user!.id;
+          const showTime = needsTimeSeparator(m.created_at, visibleMessages[index - 1]?.created_at);
+          return (
+            <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
+              <time
+                className={showTime ? undefined : 'sr-only'}
+                dateTime={m.created_at}
+                title={date(m.created_at)}
+              >
+                {chatTimeLabel(m.created_at)}
+              </time>
+              <div className="chat-message-content">
+                <Avatar
+                  name={m.sender_name}
+                  url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
+                />
+                <div className="message">
+                  <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
+                    {m.sender_name}
+                    {data && m.sender_id === data.owner.id ? '（群主）' : ''}
+                  </b>
+                  <MessageBody body={m.body} />
+                  {m.attachment_filename && (
+                    <AttachmentFile
+                      filename={m.attachment_filename}
+                      url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
                     />
                   )}
                 </div>
-              </article>
-            );
-          })}
+                {user!.verified && !user!.banned && (
+                  <MessageDotMenu
+                    targetId={m.id}
+                    reportType={isOwn ? undefined : 'chat_message'}
+                    onDelete={() => deleteMessage(m)}
+                  />
+                )}
+              </div>
+            </article>
+          );
+        })}
         {data && confirmed && !messages.length && !error && (
           <div className="chat-placeholder">
             <h2>还没有消息</h2>
