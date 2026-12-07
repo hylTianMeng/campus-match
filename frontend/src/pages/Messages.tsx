@@ -1,7 +1,8 @@
-import { mergeMessages, pollWhileOffline, subscribe } from "../realtime";
+import { useChatMessages } from '../useChatMessages';
+import { ChatSkeleton } from '../components/ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
+import { ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
 import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
@@ -171,7 +172,7 @@ export function Chats() {
   const peerId = showNotices ? 0 : Number(params.get('peer')) || 0;
   const chatId = showNotices ? 0 : Number(params.get('chat')) || 0;
   const shareId = Number(params.get('share')) || 0;
-  const { user, toast, openedPeers, setOpenedPeers } = useSession();
+  const { user, toast, openedPeers, setOpenedPeers, chatCache } = useSession();
   const conversations = useData<Conversation[]>('/conversations', MESSAGE_POLL_MS, true);
   const groups = useData<ChatSummary[]>('/chats', MESSAGE_POLL_MS, true);
   const unread = useData<{ messages: number; notices: number; chats: number }>(
@@ -189,7 +190,8 @@ export function Chats() {
     MESSAGE_POLL_MS,
     true,
   );
-  const selectedPeer = peer.data?.id === peerId ? peer.data : undefined;
+  const denied = peer.error instanceof ApiError && [401, 403, 404].includes(peer.error.status);
+  const selectedPeer = !denied && peer.data?.id === peerId ? peer.data : undefined;
   const savedConversation = conversations.data?.find((c) => c.peer.id === peerId);
   useEffect(() => {
     if (!selectedPeer || selectedPeer.id === user?.id || savedConversation) return;
@@ -205,18 +207,19 @@ export function Chats() {
   );
   const share = useData<Post>(canMessage && shareId ? '/posts/' + shareId : null);
   const myPosts = useData<Post[]>(canMessage ? '/me/posts' : null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const { messages, confirmed, loading, showLoading, error, loadMessages } =
+    useChatMessages<Message>('dm', peerId, conversations.refresh, denied);
+  useEffect(() => {
+    if (groups.data) chatCache.retainGroups(groups.data.map((group) => group.id));
+  }, [groups.data, chatCache]);
   const [body, setBody] = useState('');
   const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, File>>({});
   const [composerMenu, setComposerMenu] = useState<'share' | 'emoji'>();
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [busyKey, setBusyKey] = useState<string>();
   const [sendError, setSendError] = useState('');
-  const [loading, setLoading] = useState(false);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
-  const loadMessages = useRef<(reset?: boolean) => Promise<void>>(async () => {});
   const [confirm, setConfirm] = useState<{
     title: string;
     message?: string;
@@ -229,6 +232,9 @@ export function Chats() {
   const requests = useRef<Record<string, { body: string; attachment?: File; id: string }>>({});
   const userId = user!.id;
   const draftKey = userId + ':' + peerId;
+  const busy = busyKey === draftKey;
+  const setBusy = (value: boolean) =>
+    setBusyKey((previous) => (value ? draftKey : previous === draftKey ? undefined : previous));
   const attachment = attachmentDrafts[draftKey];
   const currentKey = useRef(draftKey);
   currentKey.current = draftKey;
@@ -239,11 +245,12 @@ export function Chats() {
       currentUserId.current = undefined;
     };
   }, [userId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setBody(drafts.current[draftKey] ?? '');
-    setError('');
     setSendError('');
     setComposerMenu(undefined);
+    setConfirm(undefined);
+    setActionError('');
   }, [draftKey]);
   function editBody(value: string) {
     drafts.current[draftKey] = value;
@@ -271,79 +278,11 @@ export function Chats() {
     observer.observe(container);
     return () => observer.disconnect();
   }, [peerId, chatId, showNotices]);
-  useEffect(() => {
-    let active = true;
-    let cursor = 0;
-    let inFlight: Promise<void> | undefined;
-    let dirty = false;
-    let needsReset = false;
+  useLayoutEffect(() => {
     followLatest.current = true;
-    setMessages([]);
-    setLoading(!!peerId);
-    if (!peerId) return;
-    async function load(reset = false): Promise<void> {
-      if (!active) return;
-      if (inFlight) {
-        dirty = true;
-        needsReset ||= reset;
-        return inFlight;
-      }
-      async function fetchPage(reset: boolean) {
-        try {
-          let nextCursor = reset ? 0 : cursor;
-          const received: Message[] = [];
-          let rows: Message[];
-          do {
-            rows = await api<Message[]>('/messages/' + peerId + '?after=' + nextCursor);
-            if (!active) return;
-            received.push(...rows);
-            if (rows.length) nextCursor = rows[rows.length - 1].id;
-          } while (rows.length === 200);
-          cursor = nextCursor;
-          if (reset || received.length) {
-            setMessages((previous) => mergeMessages(reset ? [] : previous, received));
-          }
-          await write('/messages/' + peerId + '/read', 'POST', { through_id: cursor });
-          if (!active) return;
-          setError('');
-          if (reset || received.length) {
-            conversations.refresh();
-            refreshInbox();
-          }
-        } catch (e) {
-          if (active) setError((e as Error).message);
-        } finally {
-          if (active) setLoading(false);
-        }
-      }
-      inFlight = (async () => {
-        do {
-          dirty = false;
-          const reload = reset || needsReset;
-          needsReset = false;
-          reset = false;
-          await fetchPage(reload);
-        } while (active && dirty);
-      })();
-      await inFlight;
-      inFlight = undefined;
-    }
-    const unsubscribe = subscribe(events => {
-      const reset = events.some(e => e.type === 'sync' || (e.type === 'dm.info_changed' && e.peer_id === peerId));
-      if (reset || events.some(e => e.type === 'dm.changed' && e.peer_id === peerId)) void load(reset);
-    });
-    loadMessages.current = load;
-    void load(true);
-    const stopTimer = pollWhileOffline(() => {
-      if (!inFlight) void load();
-    }, MESSAGE_POLL_MS);
-    return () => {
-      active = false;
-      stopTimer();
-      unsubscribe();
-      loadMessages.current = async () => {};
-    };
-  }, [peerId, user!.id, conversations.refresh]);
+    const container = chatBodyRef.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [peerId]);
   function insertText(text: string) {
     if (busy || !canMessage) return;
     if (!insertComposerText(inputRef.current, body, text, editBody)) {
@@ -424,7 +363,10 @@ export function Chats() {
               <h3>系统通知</h3>
             </div>
             {!!unread.data?.notices && (
-              <span className="conversation-unread" aria-label={unread.data.notices + ' 条未读通知'}>
+              <span
+                className="conversation-unread"
+                aria-label={unread.data.notices + ' 条未读通知'}
+              >
                 {unread.data.notices}
               </span>
             )}
@@ -477,7 +419,10 @@ export function Chats() {
                     <h3>{g.title}</h3>
                   </div>
                   {g.unread_count > 0 && (
-                    <span className="conversation-unread" aria-label={g.unread_count + ' 条未读群聊消息'}>
+                    <span
+                      className="conversation-unread"
+                      aria-label={g.unread_count + ' 条未读群聊消息'}
+                    >
                       {g.unread_count}
                     </span>
                   )}
@@ -490,7 +435,13 @@ export function Chats() {
           {showNotices ? (
             <Notices />
           ) : chatId ? (
-            <GroupChatView key={`${user!.id}:${chatId}`} chatId={chatId} onClose={() => setParams({})} />
+            <GroupChatView
+              key={`${user!.id}:${chatId}`}
+              chatId={chatId}
+              title={groups.data?.find((g) => g.id === chatId)?.title}
+              unavailable={!!groups.data && !groups.data.some((g) => g.id === chatId)}
+              onClose={() => setParams({})}
+            />
           ) : !peerId ? (
             <div className="chat-placeholder">
               <h2>暂无私信消息</h2>
@@ -499,7 +450,12 @@ export function Chats() {
           ) : (
             <>
               <div className="chathead between">
-                <h3>{selectedPeer?.name ?? '私信'}</h3>
+                <h3>
+                  {selectedPeer?.name ??
+                    savedConversation?.peer.name ??
+                    openedPeers.find((p) => p.id === peerId)?.name ??
+                    '私信'}
+                </h3>
                 <div className="actions">
                   <button className="link" onClick={() => setParams({})}>
                     关闭会话
@@ -564,10 +520,10 @@ export function Chats() {
                     container.scrollHeight - container.scrollTop - container.clientHeight < 80;
                 }}
               >
-                <LoadState loading={loading} />
+                <ChatSkeleton visible={showLoading} />
                 {messages.map((m) => {
                   const isOwn = m.sender_id === user!.id;
-                  const sender = isOwn ? user! : selectedPeer;
+                  const sender = isOwn ? user! : (selectedPeer ?? savedConversation?.peer);
                   return (
                     <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
                       <time dateTime={m.created_at}>{date(m.created_at)}</time>
@@ -601,7 +557,7 @@ export function Chats() {
                     </article>
                   );
                 })}
-                {selectedPeer && !loading && !messages.length && !error && (
+                {selectedPeer && confirmed && !messages.length && !error && (
                   <div className="chat-placeholder">
                     <div className="chat-empty-art" aria-hidden="true">
                       <span>•••</span>
@@ -776,6 +732,7 @@ export function Chats() {
               setActionBusy(true);
               try {
                 await write(confirm.path, confirm.method);
+                chatCache.invalidate('dm', peerId);
                 if (confirm.method === 'POST') {
                   setOpenedPeers((previous) => previous.filter((person) => person.id !== peerId));
                   setParams({});

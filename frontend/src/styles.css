@@ -2895,3 +2895,9 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     gap: 5px 12px;
   }
 }
+
+/* Scoped to the message body; no animation or minimum display duration. */
+.chat-skeleton { display: flex; flex-direction: column; gap: 24px; padding: 24px 8px; }
+.chat-skeleton span { display: block; width: 42%; max-width: 280px; height: 58px; border-radius: 12px; background: #eeebf3; }
+.chat-skeleton span:nth-child(2) { align-self: flex-end; width: 34%; }
+.chat-skeleton span:nth-child(3) { width: 28%; }

@@ -1,9 +1,10 @@
-import { mergeMessages, pollWhileOffline, subscribe } from "../realtime";
+import { useChatMessages } from '../useChatMessages';
+import { ChatSkeleton } from './ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
+import { ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
 import type { ChatInfo, ChatMessage } from '../types';
-import { Avatar, ErrorNote, LoadState, Modal, date } from './ui';
+import { Avatar, ErrorNote, Modal, date } from './ui';
 import { MessageBody } from './MessageBody';
 import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
 import { MessageDotMenu } from './MessageDotMenu';
@@ -23,22 +24,36 @@ function countdownText(scatterAt: string, nowMs: number): string | null {
   return `${minutes}分钟`;
 }
 
-export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: () => void }) {
-  const { user, toast } = useSession();
-  const info = useData<ChatInfo>(chatId ? '/chats/' + chatId + '/info' : null, MESSAGE_POLL_MS, true);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+export function GroupChatView({
+  chatId,
+  title,
+  unavailable = false,
+  onClose,
+}: {
+  chatId: number;
+  title?: string;
+  unavailable?: boolean;
+  onClose: () => void;
+}) {
+  const { user, toast, chatCache } = useSession();
+  const info = useData<ChatInfo>(
+    chatId ? '/chats/' + chatId + '/info' : null,
+    MESSAGE_POLL_MS,
+    true,
+  );
+  const denied =
+    unavailable || (info.error instanceof ApiError && [401, 403, 404].includes(info.error.status));
+  const { messages, confirmed, loading, showLoading, error, loadMessages } =
+    useChatMessages<ChatMessage>('group', chatId, undefined, denied);
   const [body, setBody] = useState('');
   const [attachment, setAttachment] = useState<File>();
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [sendError, setSendError] = useState('');
-  const [loading, setLoading] = useState(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
-  const loadMessages = useRef<(reset?: boolean) => Promise<void>>(async () => {});
   const [confirm, setConfirm] = useState<'delete' | 'dissolve' | 'message'>();
   const [confirmMessage, setConfirmMessage] = useState<ChatMessage>();
   const [actionBusy, setActionBusy] = useState(false);
@@ -49,7 +64,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
   useEffect(() => {
     const tick = () => {
       const scatterAt = info.data?.scatter_at;
-      setCountdown(scatterAt ? countdownText(scatterAt, Date.now()) ?? '' : '');
+      setCountdown(scatterAt ? (countdownText(scatterAt, Date.now()) ?? '') : '');
     };
     tick();
     const timer = setInterval(tick, 30000);
@@ -63,82 +78,13 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
     }
   }, [messages, loading]);
 
-  useEffect(() => {
-    let active = true;
-    let cursor = 0;
-    let inFlight: Promise<void> | undefined;
-    let dirty = false;
-    let needsReset = false;
-    followLatest.current = true;
-    setMessages([]);
-    setLoading(true);
-    async function load(reset = false): Promise<void> {
-      if (!active) return;
-      if (inFlight) {
-        dirty = true;
-        needsReset ||= reset;
-        return inFlight;
-      }
-      async function fetchPage(reset: boolean) {
-        try {
-          let nextCursor = reset ? 0 : cursor;
-          const received: ChatMessage[] = [];
-          let rows: ChatMessage[];
-          do {
-            rows = await api<ChatMessage[]>('/chats/' + chatId + '/messages?after=' + nextCursor);
-            if (!active) return;
-            received.push(...rows);
-            if (rows.length) nextCursor = rows[rows.length - 1].id;
-          } while (rows.length === 200);
-          cursor = nextCursor;
-          if (reset || received.length) {
-            setMessages((previous) => mergeMessages(reset ? [] : previous, received));
-          }
-          await write('/chats/' + chatId + '/read?through_id=' + cursor);
-          if (!active) return;
-          setError('');
-          if (reset || received.length) refreshInbox();
-        } catch (e) {
-          if (active) {
-            if (e instanceof ApiError && (e.status === 403 || e.status === 404)) setMessages([]);
-            setError((e as Error).message);
-          }
-        } finally {
-          if (active) setLoading(false);
-        }
-      }
-      inFlight = (async () => {
-        do {
-          dirty = false;
-          const reload = reset || needsReset;
-          needsReset = false;
-          reset = false;
-          await fetchPage(reload);
-        } while (active && dirty);
-      })();
-      await inFlight;
-      inFlight = undefined;
-    }
-    const unsubscribe = subscribe(events => {
-      const reset = events.some(e => e.type === 'sync' || (e.type === 'group.info_changed' && e.chat_id === chatId));
-      if (reset || events.some(e => e.type === 'group.changed' && e.chat_id === chatId)) void load(reset);
-    });
-    loadMessages.current = load;
-    void load(true);
-    const stopTimer = pollWhileOffline(() => {
-      if (!inFlight) void load();
-    }, MESSAGE_POLL_MS);
-    return () => {
-      active = false;
-      stopTimer();
-      unsubscribe();
-      loadMessages.current = async () => {};
-    };
-  }, [chatId, info.data?.history_after_id]);
-
   async function send() {
     if (!info.data?.can_send || busy || (!body.trim() && !attachment)) return;
-    if (!pending.current || pending.current.body !== body || pending.current.attachment !== attachment) {
+    if (
+      !pending.current ||
+      pending.current.body !== body ||
+      pending.current.attachment !== attachment
+    ) {
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
       pending.current = { body, attachment, id };
@@ -188,7 +134,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
     return '';
   }
 
-  const data = info.data;
+  const data = denied ? undefined : info.data;
   const composerDisabled = busy || !data?.can_send;
   const activeMembers = data?.members.filter((m) => !m.left) ?? [];
   const showCountdown = Boolean(
@@ -203,7 +149,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
   return (
     <>
       <div className="chathead between">
-        <h3>{data ? data.title : '群聊'}</h3>
+        <h3>{data ? data.title : (title ?? '群聊')}</h3>
         <div className="actions">
           {showCountdown && (
             <span className="chat-countdown" title="招募结束满 7 天后群聊自动解散转为只读">
@@ -228,8 +174,10 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
           </button>
         </div>
       </div>
-      <ErrorNote error={info.error} />
-      {data?.dissolved && <div className="notice warn chat-restriction">{restrictionNotice(data)}</div>}
+      <ErrorNote error={unavailable ? new Error('当前群聊已不可访问') : info.error} />
+      {data?.dissolved && (
+        <div className="notice warn chat-restriction">{restrictionNotice(data)}</div>
+      )}
       {data && !data.dissolved && data.read_only && (
         <div className="notice warn chat-restriction">{restrictionNotice(data)}</div>
       )}
@@ -246,42 +194,44 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
             container.scrollHeight - container.scrollTop - container.clientHeight < 80;
         }}
       >
-        <LoadState loading={loading} />
-        {messages.filter((m) => m.id > (data?.history_after_id ?? 0)).map((m) => {
-          const isOwn = m.sender_id === user!.id;
-          return (
-            <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
-              <time dateTime={m.created_at}>{date(m.created_at)}</time>
-              <div className="chat-message-content">
-                <Avatar
-                  name={m.sender_name}
-                  url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
-                />
-                <div className="message">
-                  <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
-                    {m.sender_name}
-                    {data && m.sender_id === data.owner.id ? '（群主）' : ''}
-                  </b>
-                  <MessageBody body={m.body} />
-                  {m.attachment_filename && (
-                    <AttachmentFile
-                      filename={m.attachment_filename}
-                      url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
+        <ChatSkeleton visible={showLoading} />
+        {messages
+          .filter((m) => m.id > (data?.history_after_id ?? 0))
+          .map((m) => {
+            const isOwn = m.sender_id === user!.id;
+            return (
+              <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
+                <time dateTime={m.created_at}>{date(m.created_at)}</time>
+                <div className="chat-message-content">
+                  <Avatar
+                    name={m.sender_name}
+                    url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
+                  />
+                  <div className="message">
+                    <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
+                      {m.sender_name}
+                      {data && m.sender_id === data.owner.id ? '（群主）' : ''}
+                    </b>
+                    <MessageBody body={m.body} />
+                    {m.attachment_filename && (
+                      <AttachmentFile
+                        filename={m.attachment_filename}
+                        url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
+                      />
+                    )}
+                  </div>
+                  {user!.verified && !user!.banned && (
+                    <MessageDotMenu
+                      targetId={m.id}
+                      reportType={isOwn ? undefined : 'chat_message'}
+                      onDelete={() => deleteMessage(m)}
                     />
                   )}
                 </div>
-                {user!.verified && !user!.banned && (
-                  <MessageDotMenu
-                    targetId={m.id}
-                    reportType={isOwn ? undefined : 'chat_message'}
-                    onDelete={() => deleteMessage(m)}
-                  />
-                )}
-              </div>
-            </article>
-          );
-        })}
-        {data && !loading && !messages.length && !error && (
+              </article>
+            );
+          })}
+        {data && confirmed && !messages.length && !error && (
           <div className="chat-placeholder">
             <h2>还没有消息</h2>
             <p>发送一条消息，开始群聊吧</p>
@@ -312,7 +262,12 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
             disabled={composerDisabled}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                e.keyCode !== 229
+              ) {
                 e.preventDefault();
                 void send();
               }
@@ -450,11 +405,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
       {confirm && (
         <Modal
           title={
-            confirm === 'delete'
-              ? '删除群聊'
-              : confirm === 'dissolve'
-                ? '解散群聊'
-                : '删除消息'
+            confirm === 'delete' ? '删除群聊' : confirm === 'dissolve' ? '解散群聊' : '删除消息'
           }
           onClose={() => !actionBusy && setConfirm(undefined)}
         >
@@ -474,12 +425,15 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
               try {
                 if (confirm === 'delete') {
                   await write('/chats/' + chatId, 'DELETE');
+                  chatCache.invalidate('group', chatId);
                   onClose();
                 } else if (confirm === 'dissolve') {
                   await write('/chats/' + chatId + '/dissolve');
+                  chatCache.invalidate('group', chatId);
                   info.refresh();
                 } else if (confirmMessage) {
                   await write('/chats/' + chatId + '/messages/' + confirmMessage.id, 'DELETE');
+                  chatCache.invalidate('group', chatId);
                   await loadMessages.current(true);
                   setConfirmMessage(undefined);
                 }

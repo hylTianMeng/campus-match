@@ -9,7 +9,8 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { connectInbox } from "./realtime";
+import { ChatCache } from './chatCache';
+import { connectInbox } from './realtime';
 import { api, ApiError, write } from './api';
 import type { Person, User } from './types';
 
@@ -17,6 +18,7 @@ import type { Person, User } from './types';
 const SESSION_VERSION_KEY = 'campus_session_version';
 
 interface Session {
+  chatCache: ChatCache;
   user: User | null;
   loading: boolean;
   sessionError: string;
@@ -29,6 +31,7 @@ interface Session {
 const Context = createContext<Session>(null!);
 export const useSession = () => useContext(Context);
 export function SessionProvider({ children }: { children: ReactNode }) {
+  const cacheRef = useRef(new ChatCache(null));
   const [user, updateUser] = useState<User | null>(null);
   const [openedPeers, setOpenedPeers] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,7 +57,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // 用 ref 记录最近一次登录身份，用于判断是否真的发生了登录/退出/切换账号，
   // 从而只在身份变化时写版本标记，避免两个标签页互相触发 storage 造成请求循环。
   const userIdRef = useRef<number | null>(null);
-  function setUser(value: User | null) {
+  function setUser(value: User | null, newSession = false) {
+    if (newSession || cacheRef.current.userId !== (value?.id ?? null)) {
+      cacheRef.current.dispose();
+      cacheRef.current = new ChatCache(value?.id ?? null);
+    }
     updateUser(value);
     setSessionError('');
     const nextId = value?.id ?? null;
@@ -84,7 +91,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     function onStorage(e: StorageEvent) {
       if (e.key !== SESSION_VERSION_KEY) return;
       api<User>('/auth/me')
-        .then(setUser)
+        .then((value) => setUser(value, true))
         .catch((err) => {
           if (err instanceof ApiError && err.status === 401) setUser(null);
           else setSessionError(err.message);
@@ -116,8 +123,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return true;
       }
     });
-    return () => { active = false; disconnect(); };
+    return () => {
+      active = false;
+      disconnect();
+    };
   }, [user?.id, user?.profile_complete]);
+
+  const chatCache = cacheRef.current;
+  useEffect(() => chatCache.connect(), [chatCache]);
 
   async function logout() {
     await write('/auth/logout');
@@ -125,9 +138,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
   return (
     <Context.Provider
-      value={{ user, loading, sessionError, setUser, toast, logout, openedPeers, setOpenedPeers }}
+      value={{
+        chatCache: cacheRef.current,
+        user,
+        loading,
+        sessionError,
+        setUser,
+        toast,
+        logout,
+        openedPeers,
+        setOpenedPeers,
+      }}
     >
-      <Fragment key={user?.id ?? "guest"}>{children}</Fragment>
+      <Fragment key={user?.id ?? 'guest'}>{children}</Fragment>
       {message && (
         <div id="toast" style={{ display: 'block', opacity: leaving ? 0 : 1 }} role="status">
           {message}

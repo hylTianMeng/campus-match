@@ -1,4 +1,4 @@
-import { subscribe, pollWhileOffline } from "./realtime";
+import { subscribe, pollWhileOffline } from './realtime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from './types';
 export class ApiError extends Error {
@@ -55,13 +55,16 @@ export async function removeAvatar(): Promise<User> {
   if (!response.ok) throw toApiError(response, data);
   return data as User;
 }
-function needsRefresh(path: string, change: {type: string; peer_id?: number; chat_id?: number}) {
+function needsRefresh(path: string, change: { type: string; peer_id?: number; chat_id?: number }) {
   if (change.type === 'sync' || path === '/unread') return true;
   if (path.startsWith('/notices?')) return change.type === 'notice.changed';
-  if (path === '/conversations') return change.type.startsWith('dm.') || change.type === 'inbox.changed';
+  if (path === '/conversations')
+    return change.type.startsWith('dm.') || change.type === 'inbox.changed';
   if (path === '/chats') return change.type.startsWith('group.') || change.type === 'inbox.changed';
-  return (change.type === 'dm.info_changed' && path === '/conversations/' + change.peer_id)
-    || (change.type === 'group.info_changed' && path === '/chats/' + change.chat_id + '/info');
+  return (
+    (change.type === 'dm.info_changed' && path === '/conversations/' + change.peer_id) ||
+    (change.type === 'group.info_changed' && path === '/chats/' + change.chat_id + '/info')
+  );
 }
 
 export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh = false) {
@@ -83,7 +86,10 @@ export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh 
     let dirty = false;
     let inFlight = false;
     async function load() {
-      if (inFlight) { dirty = true; return; }
+      if (inFlight) {
+        dirty = true;
+        return;
+      }
       inFlight = true;
       try {
         const value = await api<T>(path!);
@@ -95,24 +101,37 @@ export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh 
         if (current === generation.current) setError(e as Error);
       } finally {
         inFlight = false;
-        if (dirty && current === generation.current) { dirty = false; void load(); }
+        if (dirty && current === generation.current) {
+          dirty = false;
+          void load();
+        }
         if (current === generation.current) setLoading(false);
       }
     }
     void load();
     // Profile edits and moderation can affect an open peer or group without a message.
     const checkPermissions = path.startsWith('/conversations/') || path.endsWith('/info');
-    const stopTimer = poll ? pollWhileOffline(load, poll, checkPermissions ? poll : 60000) : undefined;
-    const unsubscribe = poll ? subscribe(events => {
-      if (events.some(event => needsRefresh(path, event))) void load();
-    }) : undefined;
+    const stopTimer = poll
+      ? pollWhileOffline(load, poll, checkPermissions ? poll : 60000)
+      : undefined;
+    const unsubscribe = poll
+      ? subscribe((events) => {
+          if (events.some((event) => needsRefresh(path, event))) void load();
+        })
+      : undefined;
     return () => {
       generation.current++;
       stopTimer?.();
       unsubscribe?.();
     };
   }, [path, poll, version, preserveDataOnRefresh]);
-  return { data, error, loading, refresh };
+  const matchesPath = previousPath.current === path;
+  return {
+    data: matchesPath ? data : undefined,
+    error: matchesPath ? error : undefined,
+    loading: matchesPath ? loading : Boolean(path),
+    refresh,
+  };
 }
 
 export const MESSAGE_POLL_MS = 10000;
