@@ -14,6 +14,7 @@ export function AdminNav() {
       {[
         ['/admin', '用户管理'],
         ['/admin/posts', '招募管理'],
+        ['/admin/topics', '主题管理'],
         ['/admin/reports', '举报管理'],
         ['/admin/messages', '私信管理'],
         ['/admin/chats', '群聊管理'],

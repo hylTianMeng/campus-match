@@ -208,7 +208,7 @@ def resolve_report(
     outcome = {
         "dismiss": "已核实并驳回",
         "resolve": "已核实并记录处理",
-        "ban": "已核实并采取账号措施",
+        "ban": "已核实并采取封号措施",
         "take-down": "已核实并下架相关招募",
     }[data.action]
     notify(

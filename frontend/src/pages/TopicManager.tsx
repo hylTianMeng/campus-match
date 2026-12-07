@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { useData, write } from '../api';
 import { useSession } from '../context';
 import type { TopicSummary } from '../types';
@@ -74,9 +73,7 @@ export function TopicManager() {
 
   return (
     <>
-      <Header title="主题管理" sub="人工整理相似主题。合并会迁移招募关联，归档会保留历史记录。">
-        <Link className="btn secondary" to="/admin">返回后台</Link>
-      </Header>
+      <Header title="主题管理" sub="人工整理相似主题。合并会迁移招募关联，归档会保留历史记录。" />
       <ErrorNote error={error} />
       <LoadState {...topics} retry={topics.refresh} />
       {!topics.loading && !topics.error && !topics.data?.length && <Empty title="目前还没有主题" />}

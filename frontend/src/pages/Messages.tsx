@@ -13,7 +13,11 @@ import { AttachmentFile } from '../components/AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from '../components/ChatFilePicker';
 
 function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) {
-  if (notice.kind === 'moderation' && notice.actor_id && notice.body.includes('封禁')) {
+  if (
+    notice.kind === 'moderation' &&
+    notice.actor_id &&
+    (notice.body.includes('封禁') || notice.body.includes('已被下架'))
+  ) {
     return (
       <Link className="link" to={'/chats?peer=' + notice.actor_id} onClick={onRead}>
         向管理员申诉

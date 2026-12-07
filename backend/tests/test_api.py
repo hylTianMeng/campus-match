@@ -996,13 +996,17 @@ def test_admin_can_takedown_and_restore_post(client):
             f"/api/admin/posts/{post['id']}/takedown", json={"reason": "重复下架"}
         ).status_code == 200
     )
-    # 恢复上架后重新可见，发布者收到通知，申请记录保留
+    # 恢复上架后重新可见，发布者收到恢复通知，申请者收到解除通知，申请记录保留
     assert client.post(f"/api/admin/posts/{post['id']}/restore", json={}).status_code == 200
     login(client, "chen")
     notices = client.get("/api/notices").json()
-    assert any("独立下架限制已解除" in n["body"] for n in notices)
+    assert any("已恢复上架" in n["body"] for n in notices)
     login(client, "shen")
     assert client.get(f"/api/posts/{post['id']}").status_code == 200
+    assert any(
+        "独立下架限制已解除" in n["body"]
+        for n in client.get("/api/notices").json()
+    )
     mine = [a for a in client.get("/api/me/applications").json() if a["id"] == app_id]
     assert mine and mine[0]["status"] == "pending"
 
