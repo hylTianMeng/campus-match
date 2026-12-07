@@ -200,8 +200,12 @@ export function GroupChatView({
         {visibleMessages.map((m, index) => {
           const isOwn = m.sender_id === user!.id;
           const showTime = needsTimeSeparator(m.created_at, visibleMessages[index - 1]?.created_at);
+          const grouped = !showTime && visibleMessages[index - 1]?.sender_id === m.sender_id;
           return (
-            <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
+            <article
+              key={m.id}
+              className={'chat-message' + (isOwn ? ' own' : '') + (grouped ? ' grouped' : '')}
+            >
               <time
                 className={showTime ? undefined : 'sr-only'}
                 dateTime={m.created_at}
@@ -210,15 +214,21 @@ export function GroupChatView({
                 {chatTimeLabel(m.created_at)}
               </time>
               <div className="chat-message-content">
-                <Avatar
-                  name={m.sender_name}
-                  url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
-                />
+                {grouped ? (
+                  <span className="avatar avatar-placeholder" aria-hidden="true" />
+                ) : (
+                  <Avatar
+                    name={m.sender_name}
+                    url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
+                  />
+                )}
                 <div className="message">
-                  <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
-                    {m.sender_name}
-                    {data && m.sender_id === data.owner.id ? '（群主）' : ''}
-                  </b>
+                  {!grouped && (
+                    <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
+                      {m.sender_name}
+                      {data && m.sender_id === data.owner.id ? '（群主）' : ''}
+                    </b>
+                  )}
                   <MessageBody body={m.body} />
                   {m.attachment_filename && (
                     <AttachmentFile

@@ -1661,6 +1661,9 @@ button:disabled {
   align-items: flex-start;
   gap: 8px;
 }
+.chat-message .avatar-placeholder {
+  visibility: hidden;
+}
 .chat-message.own .chat-message-content {
   flex-direction: row-reverse;
 }

@@ -529,8 +529,14 @@ export function Chats() {
                     m.created_at,
                     messages[index - 1]?.created_at,
                   );
+                  const grouped = !showTime && messages[index - 1]?.sender_id === m.sender_id;
                   return (
-                    <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
+                    <article
+                      key={m.id}
+                      className={
+                        'chat-message' + (isOwn ? ' own' : '') + (grouped ? ' grouped' : '')
+                      }
+                    >
                       <time
                         className={showTime ? undefined : 'sr-only'}
                         dateTime={m.created_at}
@@ -539,7 +545,11 @@ export function Chats() {
                         {chatTimeLabel(m.created_at)}
                       </time>
                       <div className="chat-message-content">
-                        <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
+                        {grouped ? (
+                          <span className="avatar avatar-placeholder" aria-hidden="true" />
+                        ) : (
+                          <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
+                        )}
                         <div className="message">
                           <MessageBody body={m.body} />
                           {m.attachment_filename && (
