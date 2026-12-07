@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from fastapi.responses import FileResponse
 
 from ..auth import current_user, student, own_user, hash_password, verify_password
-from ..db import get_db, get_db_readonly, now
+from ..db import write_db, get_db_readonly, now
 from ..emailing import SMTP_ENABLED, hash_code, is_campus_email, make_code, send_code
 from ..schemas import Register, RegisterConfirm, ResetPassword, ResetRequest, DeleteAccount
 from .auth import start_session
@@ -77,7 +77,7 @@ def _consume_code(db, email, purpose, code):
         db.execute(
             "UPDATE email_codes SET attempts=attempts+1 WHERE id=?", (row["id"],)
         )
-        # 关键：先 commit，否则 get_db 在异常时 rollback 会把 attempts 自增回滚掉，
+        # 关键：先 commit，否则 write_db 在异常时 rollback 会把 attempts 自增回滚掉，
         # 导致验证码错误次数累计失效（防爆破失效）。
         db.commit()
         raise HTTPException(400, "验证码错误")
@@ -86,7 +86,7 @@ def _consume_code(db, email, purpose, code):
 
 
 @router.post("/auth/register/request")
-def register_request(data: Register, db=Depends(get_db)):
+def register_request(data: Register, db=write_db):
     """注册第一步：校验校园邮箱并发送注册验证码。
 
     此阶段不创建账号，只记录一条与邮箱绑定的待验证验证码。
@@ -107,7 +107,7 @@ def register_request(data: Register, db=Depends(get_db)):
 
 
 @router.post("/auth/register/confirm", status_code=201)
-def register_confirm(data: RegisterConfirm, response: Response, db=Depends(get_db)):
+def register_confirm(data: RegisterConfirm, response: Response, db=write_db):
     """注册第二步：校验注册验证码，创建账号（verified=1）并登录。
 
     注册与校园认证合二为一，账号一经创建即为已认证状态。
@@ -129,7 +129,7 @@ def register_confirm(data: RegisterConfirm, response: Response, db=Depends(get_d
 
 
 @router.post("/auth/reset/request")
-def reset_request(data: ResetRequest, db=Depends(get_db)):
+def reset_request(data: ResetRequest, db=write_db):
     email = data.email.lower().strip()
     user = db.execute(
         "SELECT * FROM users WHERE email=? AND deleted_at IS NULL", (email,)
@@ -150,7 +150,7 @@ def reset_request(data: ResetRequest, db=Depends(get_db)):
 
 
 @router.post("/auth/reset/confirm")
-def reset_confirm(data: ResetPassword, db=Depends(get_db)):
+def reset_confirm(data: ResetPassword, db=write_db):
     email = data.email.lower().strip()
     user = db.execute(
         "SELECT * FROM users WHERE email=? AND deleted_at IS NULL", (email,)
@@ -167,7 +167,7 @@ def reset_confirm(data: ResetPassword, db=Depends(get_db)):
 
 
 @router.post("/auth/avatar")
-def upload_avatar(file: UploadFile = File(...), user=Depends(student), db=Depends(get_db)):
+def upload_avatar(file: UploadFile = File(...), user=Depends(student), db=write_db):
     if file.content_type not in _ALLOWED_IMAGE_TYPES:
         raise HTTPException(415, "仅支持 PNG、JPEG、WEBP、GIF 图片")
     data = file.file.read(MAX_AVATAR_BYTES + 1)
@@ -187,7 +187,7 @@ def upload_avatar(file: UploadFile = File(...), user=Depends(student), db=Depend
 
 
 @router.delete("/auth/avatar")
-def remove_avatar(user=Depends(student), db=Depends(get_db)):
+def remove_avatar(user=Depends(student), db=write_db):
     """Clear the caller's avatar: unlink the file and reset ``avatar_path``."""
     if user["avatar_path"]:
         (AVATAR_DIR / user["avatar_path"]).unlink(missing_ok=True)
@@ -210,7 +210,7 @@ def read_avatar(user_id: int, db=Depends(get_db_readonly)):
 
 @router.post("/auth/delete")
 def delete_account(
-    data: DeleteAccount, response: Response, user=Depends(current_user), db=Depends(get_db)
+    data: DeleteAccount, response: Response, user=Depends(current_user), db=write_db
 ):
     if not verify_password(data.password, user["password_hash"]):
         raise HTTPException(401, "密码错误")

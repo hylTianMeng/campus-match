@@ -148,3 +148,11 @@ npm --prefix frontend run test:e2e
 本地测试版的消息、举报与审计数据持续保存在数据库，当前没有自动清理任务。个人删除和隐藏仅更改本人视图，账号注销保留相关历史。数据库触发器禁止普通应用连接改删访问审计，拥有数据库文件管理权限的维护者仍可进行离线维护，应先备份并明确清理范围。
 
 合并最新 develop 后，还支持无岗位招募、草稿副本、按招募禁止再次申请、带历史的确认删除及到期后延长截止重新开放。独立下架仍需管理员解除，延长截止不能绕过下架或账号限制。旧版 `/takedown` 和 `/restore` 地址继续使用统一的治理规则。
+
+## 消息实时更新
+
+登录并完善资料后，每个标签页通过同源 /api/ws 建立一条 WebSocket。Vite dev 和 preview 均将升级请求转发至 API_PROXY_TARGET。将浏览器地址（协议、主机、端口）加入后端 ALLOWED_ORIGINS，默认包含本机 5173。安装 backend/requirements.txt 中的 websockets 依赖后重启后端。
+
+使用两个独立浏览器账号，在开发者工具 Network 的 WS 中确认 101 握手。发送私信时接收方应收到 dm.changed 和对端编号，随后通过 HTTP 读取正文。断开 WebSocket 后 HTTP 仍可使用，轮询恢复为 10 秒，重连会重新加载当前会话。在线时，消息、通知、列表和未读数的兜底周期为 60 秒。打开会话的资料与权限仍每 10 秒核对，以覆盖账号资料和招募状态的变化。运行 pytest tests/test_realtime.py 和 Playwright 的 e2e/realtime.spec.ts 可在独立测试库验证。
+
+Playwright 可通过 E2E_PYTHON 指定 Python 路径，通过 E2E_BROWSER_CHANNEL 指定已安装浏览器（例如 msedge）。

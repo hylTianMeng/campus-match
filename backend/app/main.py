@@ -9,6 +9,7 @@ import os
 import threading
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
+from . import realtime
 from .auth import require_profile
 from fastapi.responses import JSONResponse
 from .db import init_db, connect, expire_posts, sweep_group_chats, WRITE_LOCK
@@ -21,11 +22,9 @@ from .routers import topics as topics_router
 def sweep():
     db = connect()
     try:
-        with WRITE_LOCK:
-            db.execute("BEGIN IMMEDIATE")
+        with realtime.write_transaction(db, WRITE_LOCK):
             expire_posts(db)
             sweep_group_chats(db)
-            db.commit()
     finally:
         db.close()
 
@@ -39,6 +38,7 @@ def _deadline_loop(stop_event: threading.Event) -> None:
 @asynccontextmanager
 async def lifespan(app):
     init_db()
+    realtime.start()
     sweep()
     stop_event = threading.Event()
     worker = threading.Thread(
@@ -56,6 +56,7 @@ async def lifespan(app):
     try:
         yield
     finally:
+        realtime.stop()
         stop_event.set()
         await asyncio.gather(asyncio.to_thread(worker.join), asyncio.to_thread(search_worker.join))
 
@@ -63,14 +64,14 @@ async def lifespan(app):
 app = FastAPI(title="CampusCrew API", version="0.1.0", lifespan=lifespan)
 
 
+app.include_router(realtime.router)
+
+
 @app.middleware("http")
 async def same_origin_writes(request: Request, call_next):
     # JSON-only browser API + explicit Origin checks protect cookie authenticated writes.
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-        allowed = os.getenv(
-            "ALLOWED_ORIGINS",
-            "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000",
-        ).split(",")
+        allowed = realtime.allowed_origins()
         origin = request.headers.get("origin")
         if origin and origin not in allowed:
             return JSONResponse({"detail": "请求来源不受信任"}, status_code=403)

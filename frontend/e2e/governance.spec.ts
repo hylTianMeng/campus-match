@@ -5,7 +5,7 @@ async function login(page: Page, account: string) {
   await page.getByLabel('邮箱', { exact: true }).fill(account + '@example.test');
   await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '发现值得同行的事' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '全部招募', exact: true })).toBeVisible();
 }
 
 async function createPost(page: Page, title: string) {
@@ -395,7 +395,7 @@ test('sending keeps a grey disabled composer and a fixed chat size', async ({ pa
     await expect(input).toBeEnabled();
     await expect(input).toHaveValue('');
     await expect(send).toBeEnabled();
-    await expect(send).toHaveCSS('background-color', 'rgb(102, 8, 116)');
+    await expect(send).toHaveCSS('background-color', 'rgb(113, 61, 153)');
     await expect(input).toHaveCSS('background-color', 'rgb(254, 252, 255)');
     await expect(page.locator('.message').last()).toHaveText(text);
     expect(await sizes()).toEqual(before);
@@ -433,7 +433,7 @@ test('a successful send restores the composer while message refresh is delayed',
   await expect(input).toBeEnabled();
   await expect(input).toHaveValue('');
   await expect(send).toBeEnabled();
-  await expect(send).toHaveCSS('background-color', 'rgb(102, 8, 116)');
+  await expect(send).toHaveCSS('background-color', 'rgb(113, 61, 153)');
   await expect(input).toHaveCSS('background-color', 'rgb(254, 252, 255)');
   await input.fill('刷新期间可以继续输入');
   holdRefresh = false;

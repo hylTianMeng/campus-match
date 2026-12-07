@@ -5,7 +5,7 @@ import hmac
 import json
 import secrets
 from fastapi import Depends, HTTPException, Request
-from .db import get_db_reader, get_db, now
+from .db import get_db_reader, write_db, now
 
 
 def hash_password(password):
@@ -32,9 +32,13 @@ def optional_user(request: Request, db=Depends(get_db_reader)):
     token = request.cookies.get("campus_session")
     if not token:
         return None
+    return session_user(db, token_hash(token))
+
+
+def session_user(db, digest):
     return db.execute(
         "SELECT u.* FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires_at>? AND u.deleted_at IS NULL",
-        (token_hash(token), now()),
+        (digest, now()),
     ).fetchone()
 
 
@@ -44,7 +48,7 @@ def current_user(user=Depends(optional_user)):
     return user
 
 
-def student(user=Depends(current_user), db=Depends(get_db)):
+def student(user=Depends(current_user), db=write_db):
     # Recheck inside the write transaction after waiting for concurrent moderation.
     user = db.execute(
         "SELECT * FROM users WHERE id=? AND deleted_at IS NULL", (user["id"],)
@@ -58,7 +62,7 @@ def student(user=Depends(current_user), db=Depends(get_db)):
     return user
 
 
-def admin(user=Depends(current_user), db=Depends(get_db)):
+def admin(user=Depends(current_user), db=write_db):
     user = db.execute(
         "SELECT * FROM users WHERE id=? AND deleted_at IS NULL", (user["id"],)
     ).fetchone()

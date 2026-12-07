@@ -1,3 +1,4 @@
+import { mergeMessages, pollWhileOffline, subscribe } from "../realtime";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
@@ -274,6 +275,8 @@ export function Chats() {
     let active = true;
     let cursor = 0;
     let inFlight: Promise<void> | undefined;
+    let dirty = false;
+    let needsReset = false;
     followLatest.current = true;
     setMessages([]);
     setLoading(!!peerId);
@@ -281,11 +284,11 @@ export function Chats() {
     async function load(reset = false): Promise<void> {
       if (!active) return;
       if (inFlight) {
-        await inFlight;
-        if (active) await load(reset);
-        return;
+        dirty = true;
+        needsReset ||= reset;
+        return inFlight;
       }
-      inFlight = (async () => {
+      async function fetchPage(reset: boolean) {
         try {
           let nextCursor = reset ? 0 : cursor;
           const received: Message[] = [];
@@ -298,7 +301,7 @@ export function Chats() {
           } while (rows.length === 200);
           cursor = nextCursor;
           if (reset || received.length) {
-            setMessages((previous) => (reset ? received : [...previous, ...received]));
+            setMessages((previous) => mergeMessages(reset ? [] : previous, received));
           }
           await write('/messages/' + peerId + '/read', 'POST', { through_id: cursor });
           if (!active) return;
@@ -312,18 +315,32 @@ export function Chats() {
         } finally {
           if (active) setLoading(false);
         }
+      }
+      inFlight = (async () => {
+        do {
+          dirty = false;
+          const reload = reset || needsReset;
+          needsReset = false;
+          reset = false;
+          await fetchPage(reload);
+        } while (active && dirty);
       })();
       await inFlight;
       inFlight = undefined;
     }
+    const unsubscribe = subscribe(events => {
+      const reset = events.some(e => e.type === 'sync' || (e.type === 'dm.info_changed' && e.peer_id === peerId));
+      if (reset || events.some(e => e.type === 'dm.changed' && e.peer_id === peerId)) void load(reset);
+    });
     loadMessages.current = load;
     void load(true);
-    const timer = setInterval(() => {
+    const stopTimer = pollWhileOffline(() => {
       if (!inFlight) void load();
     }, MESSAGE_POLL_MS);
     return () => {
       active = false;
-      clearInterval(timer);
+      stopTimer();
+      unsubscribe();
       loadMessages.current = async () => {};
     };
   }, [peerId, user!.id, conversations.refresh]);

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from ..attachments import attachment_response
 from ..auth import current_user, student, admin, public_user
-from ..db import get_db, get_db_readonly, now, notify
+from ..db import write_db, get_db_readonly, now, notify
 from ..schemas import ReportCreate, ReportDecision, Reason, ConversationAccess
 from ..governance import require_visible, set_user_ban, set_post_restriction
 from ..services import require_post, transition
@@ -26,7 +26,7 @@ def block_list(user=Depends(current_user), db=Depends(get_db_readonly)):
 
 
 @router.put("/blocks/{person_id}")
-def block_person(person_id: int, user=Depends(student), db=Depends(get_db)):
+def block_person(person_id: int, user=Depends(student), db=write_db):
     if user["is_admin"]:
         raise HTTPException(403, "管理员不能拉黑用户")
     if person_id == user["id"]:
@@ -53,7 +53,7 @@ def block_person(person_id: int, user=Depends(student), db=Depends(get_db)):
 
 
 @router.delete("/blocks/{person_id}")
-def unblock_person(person_id: int, user=Depends(student), db=Depends(get_db)):
+def unblock_person(person_id: int, user=Depends(student), db=write_db):
     db.execute(
         "DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",
         (user["id"], person_id),
@@ -62,7 +62,7 @@ def unblock_person(person_id: int, user=Depends(student), db=Depends(get_db)):
 
 
 @router.post("/reports", status_code=201)
-def create_report(data: ReportCreate, user=Depends(student), db=Depends(get_db)):
+def create_report(data: ReportCreate, user=Depends(student), db=write_db):
     post_id = None
     if data.target_type == "post":
         post = require_post(db, data.target_id)
@@ -148,7 +148,7 @@ def reports(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     rows = db.execute(
         "SELECT r.*,u.name AS subject_name FROM reports r JOIN users u ON u.id=r.subject_user_id WHERE (?='' OR r.status=?) AND (?='' OR r.target_type=?) ORDER BY r.id DESC LIMIT ? OFFSET ?",
@@ -181,7 +181,7 @@ def reports(
 
 @router.post("/admin/reports/{report_id}/resolve")
 def resolve_report(
-    report_id: int, data: ReportDecision, user=Depends(admin), db=Depends(get_db)
+    report_id: int, data: ReportDecision, user=Depends(admin), db=write_db
 ):
     report = db.execute("SELECT * FROM reports WHERE id=?", (report_id,)).fetchone()
     if not report:
@@ -228,7 +228,7 @@ def moderation_posts(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     return [
         dict(r)
@@ -240,7 +240,7 @@ def moderation_posts(
 
 
 @router.post("/admin/posts/{post_id}/take-down")
-def take_down(post_id: int, data: Reason, user=Depends(admin), db=Depends(get_db)):
+def take_down(post_id: int, data: Reason, user=Depends(admin), db=write_db):
     set_post_restriction(db, user, post_id, True, data.reason)
     return {"ok": True}
 
@@ -250,7 +250,7 @@ def moderation_history(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     return [
         dict(r)
@@ -271,7 +271,7 @@ def admin_conversations(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     return [
         dict(r)
@@ -311,7 +311,7 @@ def audited_messages(db, audit, after):
 
 @router.post("/admin/conversations/access")
 def open_conversation(
-    data: ConversationAccess, user=Depends(admin), db=Depends(get_db)
+    data: ConversationAccess, user=Depends(admin), db=write_db
 ):
     first, second = sorted((data.first_user_id, data.second_user_id))
     if (
@@ -348,14 +348,14 @@ def page_conversation(
     audit_id: int,
     after: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     return audited_messages(db, require_conversation_audit(db, audit_id, user["id"]), after)
 
 
 @router.get("/admin/conversations/access/{audit_id}/messages/{message_id}/attachment")
 def audited_direct_message_attachment(
-    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=Depends(get_db),
+    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=write_db,
 ):
     audit = require_conversation_audit(db, audit_id, user["id"])
     first, second = audit["first_user_id"], audit["second_user_id"]
@@ -372,7 +372,7 @@ def access_history(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     return [
         dict(r)
@@ -385,7 +385,7 @@ def access_history(
 
 @router.get("/admin/reports/{report_id}/evidence")
 def report_evidence(
-    report_id: int, audit_id: int, user=Depends(admin), db=Depends(get_db)
+    report_id: int, audit_id: int, user=Depends(admin), db=write_db
 ):
     report = db.execute(
         "SELECT * FROM reports WHERE id=? AND target_type IN ('message','chat_message')",

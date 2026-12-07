@@ -114,3 +114,22 @@ sudo nginx -t && sudo systemctl reload nginx
 4. 亦可通过「找回密码」输入已存在的校园邮箱，收到重置码邮件验证 SMTP 链路。
 
 注意：`shared/app-mail.env` 含 SMTP 授权码，权限为 `600` 且不应提交到仓库。示例中的发件邮箱为个人 QQ 邮箱，正式交付时应替换为学校邮箱或团队专用邮箱。
+
+## 实时消息代理
+
+后端安装 requirements.txt，并保持单进程 Uvicorn。事件队列在进程内，SQLite 保存业务记录。设置 ALLOWED_ORIGINS 为实际前端来源（含协议和端口）。在对应 Nginx server 中增加以下位置，复用现有公网端口。示例上游为 8017，其他实例使用其自身上游。
+
+```nginx
+location = /api/ws {
+    proxy_pass http://127.0.0.1:8017;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+}
+```
+
+Uvicorn 使用 websockets 协议，可显式指定 --ws websockets --ws-ping-interval 20 --ws-ping-timeout 20 --ws-max-size 1024。检查 nginx -t 后重新加载，用已登录浏览器确认 /api/ws 返回 101，空闲超过 120 秒后仍可收取事件。正式公网服务使用 HTTPS/WSS 并设置 COOKIE_SECURE=1；现有 HTTP 测试部署传输未加密。

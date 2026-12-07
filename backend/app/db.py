@@ -3,8 +3,13 @@
 import os
 import sqlite3
 import threading
-from pathlib import Path
 from datetime import datetime, timedelta, timezone
+from inspect import signature
+from pathlib import Path
+
+from fastapi import Depends
+
+from .realtime import write_transaction
 
 DEFAULT_DB = Path(__file__).resolve().parents[1] / "data" / "campuscrew.sqlite3"
 
@@ -181,17 +186,20 @@ def init_db():
 def get_db():
     db = connect()
     try:
-        with WRITE_LOCK:
-            db.execute("BEGIN IMMEDIATE")
+        with write_transaction(db, WRITE_LOCK):
             expire_posts(db)
             sweep_group_chats(db)
             yield db
-            db.commit()
     except Exception:
         db.rollback()
         raise
     finally:
         db.close()
+
+
+# FastAPI 0.115 closes yield dependencies before sending the response.
+# Newer releases require explicit function scope for the same commit guarantee.
+write_db = Depends(get_db, scope="function") if "scope" in signature(Depends).parameters else Depends(get_db)
 
 
 def get_db_reader():
@@ -231,11 +239,9 @@ def get_db_readonly():
                AND p.status='ended' AND p.updated_at<>'' AND p.updated_at<=?""",
             ((datetime.now(timezone.utc) - timedelta(days=7)).isoformat(),),
         ).fetchone():
-            with WRITE_LOCK:
-                db.execute("BEGIN IMMEDIATE")
+            with write_transaction(db, WRITE_LOCK):
                 expire_posts(db)
                 sweep_group_chats(db)
-                db.commit()
         db.execute("BEGIN")
         yield db
         db.commit()

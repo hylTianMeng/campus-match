@@ -4,7 +4,7 @@ from ..academic import display_grade
 from fastapi import APIRouter, Body, Depends, Query
 
 from ..auth import admin
-from ..db import get_db
+from ..db import write_db
 from ..schemas import BanUser, UnbanUser, TakedownPost
 from ..governance import set_user_ban, set_post_restriction
 
@@ -23,7 +23,7 @@ def list_users(
     limit: int = Query(100, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
-    db=Depends(get_db),
+    db=write_db,
 ):
     rows = db.execute(
         "SELECT * FROM users WHERE (?='' OR instr(name,?)>0 OR instr(email,?)>0) AND (?='' OR banned=?) ORDER BY id LIMIT ? OFFSET ?",
@@ -46,25 +46,25 @@ def list_users(
 
 
 @router.post("/users/{user_id}/ban")
-def ban_user(user_id: int, data: BanUser, user=Depends(admin), db=Depends(get_db)):
+def ban_user(user_id: int, data: BanUser, user=Depends(admin), db=write_db):
     set_user_ban(db, user, user_id, True, data.reason)
     return {"ok": True}
 
 
 @router.post("/users/{user_id}/unban")
-def unban_user(user_id: int, data: UnbanUser, user=Depends(admin), db=Depends(get_db)):
+def unban_user(user_id: int, data: UnbanUser, user=Depends(admin), db=write_db):
     set_user_ban(db, user, user_id, False, data.reason)
     return {"ok": True}
 
 
 @router.post("/posts/{post_id}/takedown")
-def takedown_post(post_id: int, data: TakedownPost, user=Depends(admin), db=Depends(get_db)):
+def takedown_post(post_id: int, data: TakedownPost, user=Depends(admin), db=write_db):
     # Keep the develop URL while sharing the independent moderation state.
     set_post_restriction(db, user, post_id, True, data.reason)
     return {"ok": True}
 
 
 @router.post("/posts/{post_id}/restore")
-def restore_post(post_id: int, data: UnbanUser = Body(default=UnbanUser()), user=Depends(admin), db=Depends(get_db)):
+def restore_post(post_id: int, data: UnbanUser = Body(default=UnbanUser()), user=Depends(admin), db=write_db):
     set_post_restriction(db, user, post_id, False, data.reason or "管理员恢复招募")
     return {"ok": True}

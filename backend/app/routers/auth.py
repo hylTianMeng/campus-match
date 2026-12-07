@@ -3,7 +3,7 @@ import secrets
 import json
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
-from ..db import get_db, get_db_readonly, now
+from ..db import write_db, get_db_readonly, now
 from ..auth import (
     current_user,
     student,
@@ -41,7 +41,7 @@ def start_session(db, response: Response, user):
 
 
 @router.post("/login")
-def login(data: Login, response: Response, db=Depends(get_db)):
+def login(data: Login, response: Response, db=write_db):
     email = data.email.lower()
     attempt = db.execute(
         "SELECT * FROM login_attempts WHERE email=?", (email,)
@@ -71,7 +71,7 @@ def login(data: Login, response: Response, db=Depends(get_db)):
 
 
 @router.post("/logout")
-def logout(request: Request, response: Response, db=Depends(get_db)):
+def logout(request: Request, response: Response, db=write_db):
     db.execute(
         "DELETE FROM sessions WHERE token_hash=?",
         (token_hash(request.cookies.get("campus_session", "")),),
@@ -90,7 +90,7 @@ def change_password(
     data: ChangePassword,
     request: Request,
     user=Depends(current_user),
-    db=Depends(get_db),
+    db=write_db,
 ):
     """修改登录密码：校验旧密码，更新为新密码，并使其他设备的会话失效。
 
@@ -112,7 +112,7 @@ def change_password(
 
 
 @router.patch("/me")
-def update_profile(data: Profile, user=Depends(student), db=Depends(get_db)):
+def update_profile(data: Profile, user=Depends(student), db=write_db):
     dept = data.dept if "dept" in data.model_fields_set else user["dept"]
     year = data.year if "year" in data.model_fields_set else display_grade(user["year"])
     if dept not in ROLE_OPTIONS["schools"]:
@@ -162,7 +162,7 @@ def update_profile(data: Profile, user=Depends(student), db=Depends(get_db)):
 
 
 @router.post("/me/attachments", status_code=201)
-def upload_profile_attachment(data: AttachmentUpload, user=Depends(student), db=Depends(get_db)):
+def upload_profile_attachment(data: AttachmentUpload, user=Depends(student), db=write_db):
     filename, content_type, content = decode_attachment(data)
     saved_ids = {
         item["attachment_id"] for item in json.loads(user["resources"])
