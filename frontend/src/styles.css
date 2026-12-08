@@ -1669,7 +1669,7 @@ button:disabled {
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
-  max-width: 80%;
+  max-width: 70%;
 }
 .chat-message.own .message-main {
   align-items: flex-end;
@@ -1700,7 +1700,7 @@ button:disabled {
   justify-content: flex-end;
 }
 .chat-message .message {
-  max-width: 80%;
+  max-width: 70%;
   padding: 9px 12px;
   border-radius: 8px;
   background: #eeedf0;
@@ -1712,6 +1712,12 @@ button:disabled {
 }
 .chat-message .message a {
   text-decoration: underline;
+}
+@media (max-width: 740px) {
+  .chat-message .message-main,
+  .chat-message .message {
+    max-width: 82%;
+  }
 }
 .notice-list,
 .notice-pagination {
