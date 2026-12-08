@@ -283,7 +283,16 @@ def posts(
 def detail(post_id: int, user=Depends(optional_user), db=Depends(get_db_readonly)):
     post = require_post(db, post_id)
     require_visible(db, post, user)
-    return post_view(db, post, user)
+    view = post_view(db, post, user)
+    if user:
+        view["my_applications"] = [
+            dict(row) for row in db.execute(
+                """SELECT id,role_id,status FROM applications
+                WHERE post_id=? AND user_id=? AND status IN ('pending','accepted')""",
+                (post_id, user["id"]),
+            )
+        ]
+    return view
 
 
 @router.post("/posts", status_code=201)
