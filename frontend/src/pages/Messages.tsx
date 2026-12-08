@@ -1,4 +1,5 @@
 import { useChatMessages } from '../useChatMessages';
+import { useAutoGrowTextarea } from '../useAutoGrowTextarea';
 import { chatListTimeLabel, chatTimeLabel, needsTimeSeparator } from '../chatTime';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -251,8 +252,7 @@ export function Chats() {
   const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, File>>({});
   const [composerMenu, setComposerMenu] = useState<'share' | 'emoji'>();
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [busyKey, setBusyKey] = useState<string>();
-  const [sendError, setSendError] = useState('');
+  const [busyKey, setBusyKey] = useState<string>();  const [sendError, setSendError] = useState('');
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const [confirm, setConfirm] = useState<{
@@ -272,6 +272,7 @@ export function Chats() {
   const setBusy = (value: boolean) =>
     setBusyKey((previous) => (value ? draftKey : previous === draftKey ? undefined : previous));
   const attachment = attachmentDrafts[draftKey];
+  useAutoGrowTextarea(inputRef, body, draftKey);
   const currentKey = useRef(draftKey);
   currentKey.current = draftKey;
   const currentUserId = useRef<number | undefined>(userId);

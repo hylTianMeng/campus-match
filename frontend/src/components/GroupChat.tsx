@@ -1,4 +1,5 @@
 import { useChatMessages } from '../useChatMessages';
+import { useAutoGrowTextarea } from '../useAutoGrowTextarea';
 import { chatTimeLabel, needsTimeSeparator } from '../chatTime';
 import { ChatSkeleton } from './ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -60,6 +61,7 @@ export function GroupChatView({
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrowTextarea(inputRef, body, chatId);
   const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
