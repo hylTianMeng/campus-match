@@ -863,9 +863,20 @@ def test_reject_can_ban_reapply(client):
 def test_withdraw_ban_toggle_flow(client):
     login(client, "chen")
     post = new_post(client, (2,))
+    detail_url = f"/api/posts/{post['id']}"
     login(client, "shen")
     app_id = apply(client, post)
+    assert client.get(detail_url).json()["my_applications"] == [{
+        "id": app_id, "role_id": post["roles"][0]["id"], "status": "pending",
+    }]
+    with TestClient(app) as guest:
+        assert "my_applications" not in guest.get(detail_url).json()
+    login(client, "chen")
+    assert client.get(detail_url).json()["my_applications"] == []
+    assert decision(client, app_id, "withdraw").status_code == 403
+    login(client, "shen")
     assert decision(client, app_id, "withdraw").status_code == 200
+    assert client.get(detail_url).json()["my_applications"] == []
     login(client, "chen")
     apps = client.get(f"/api/posts/{post['id']}/applications").json()
     target = next(a for a in apps if a["id"] == app_id)

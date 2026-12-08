@@ -53,6 +53,7 @@ export interface Extras {
   attachmentLink: string;
 }
 export interface Post {
+  my_applications?: { id: number; role_id: number; status: 'pending' | 'accepted' }[];
   taken_down?: boolean;
   interaction_paused?: boolean;
   unavailable?: boolean;

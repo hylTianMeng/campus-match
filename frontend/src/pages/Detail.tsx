@@ -38,9 +38,11 @@ export function Detail() {
     [experience, setExperience] = useState('');
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [withdrawal, setWithdrawal] = useState<{ id: number; roleName: string }>();
   useEffect(() => {
     setJoin(false);
     setRole(undefined);
+    setWithdrawal(undefined);
     setMessage('');
     setExperience('');
     setResources([]);
@@ -56,9 +58,61 @@ export function Detail() {
     own = user?.id === post.owner_id,
     isFav = favState ?? post.is_favorite,
     takenDown = !!post.taken_down || post.end_reason === 'taken_down';
+  const applications = post.my_applications ?? [];
+  const alreadyAccepted = applications.some((application) => application.status === 'accepted');
+  const interactionClosed = ended || post.interaction_paused;
   function authAction(action: () => void) {
     if (!user) setLoginAsk(true);
     else action();
+  }
+  function roleAction(r: Role) {
+    const application = applications.find((entry) => entry.role_id === r.id);
+    if (application?.status === 'pending') {
+      return (
+        <button
+          type="button"
+          className="btn secondary"
+          disabled={busy || interactionClosed || !user?.verified || user.banned}
+          onClick={() => setWithdrawal({ id: application.id, roleName: r.name })}
+        >
+          取消申请
+        </button>
+      );
+    }
+    if (alreadyAccepted) {
+      return <button type="button" className="btn" disabled>
+        {application?.status === 'accepted' ? '已录取' : '已被本招募录取'}
+      </button>;
+    }
+    return (
+      <button
+        type="button"
+        className={r.academic_mismatch ? 'btn role-ineligible' : 'btn'}
+        disabled={
+          busy || !!r.academic_mismatch || interactionClosed ||
+          r.accepting === false || r.accepted >= r.capacity
+        }
+        onClick={() => authAction(() => {
+          setRole(r);
+          setJoin(true);
+        })}
+      >
+        {r.academic_mismatch ? '不符合要求' : ended ? '招募已结束' : '申请此岗位'}
+      </button>
+    );
+  }
+  async function withdrawApplication(applicationId: number) {
+    setBusy(true);
+    try {
+      await write('/applications/' + applicationId + '/decision', 'POST', { action: 'withdraw' });
+      toast('申请已取消');
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setWithdrawal(undefined);
+      data.refresh();
+      setBusy(false);
+    }
   }
   async function favorite() {
     setBusy(true);
@@ -168,19 +222,7 @@ export function Detail() {
                     <span className="small muted">
                       {r.grades?.join('、') || '不限年级'}　|　已录取 {r.accepted} / {r.capacity} 人
                     </span>
-                    {!own && (
-                      <button
-                        className={r.academic_mismatch ? 'btn role-ineligible' : 'btn'}
-                        disabled={!!r.academic_mismatch || ended || post.interaction_paused || r.accepting === false || r.accepted >= r.capacity}
-                        onClick={() => authAction(() => {
-                          setRole(r);
-                          setJoin(true);
-                        })}
-                      >
-                        {r.academic_mismatch ? '不符合要求' : ended ? '招募已结束' : '申请此岗位'}
-                      </button>
-                    )}
-
+                    {!own && roleAction(r)}
                   </div>
                 </div>
               ))}
@@ -402,18 +444,7 @@ export function Detail() {
                     <span className="small muted">
                       {r.grades?.join('、') || '不限年级'}　|　已录取 {r.accepted} / {r.capacity} 人
                     </span>
-                    <button
-                      className={r.academic_mismatch ? 'btn role-ineligible' : 'btn'}
-                      disabled={
-                        !!r.academic_mismatch || ended ||
-                        post.interaction_paused ||
-                        r.accepting === false ||
-                        r.accepted >= r.capacity
-                      }
-                      onClick={() => setRole(r)}
-                    >
-                      {r.academic_mismatch ? '不符合要求' : '申请此岗位'}
-                    </button>
+                    {roleAction(r)}
                   </div>
                 </div>
               ))}
@@ -486,6 +517,24 @@ export function Detail() {
               </div>
             </form>
           )}
+        </Modal>
+      )}
+      {withdrawal && (
+        <Modal title="取消申请" onClose={() => setWithdrawal(undefined)}>
+          <p style={{ margin: '18px 0' }}>确认取消「{withdrawal.roleName}」的申请？</p>
+          <div className="actions">
+            <button type="button" className="btn secondary" onClick={() => setWithdrawal(undefined)}>
+              保留申请
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void withdrawApplication(withdrawal.id)}
+            >
+              确认取消申请
+            </button>
+          </div>
         </Modal>
       )}
       <LoginPromptModal
