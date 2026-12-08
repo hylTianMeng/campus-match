@@ -313,6 +313,20 @@ def test_post_attachment_upload_publish_replace_and_download(client):
     )
     assert uploaded.status_code == 201, uploaded.text
     attachment_id = uploaded.json()["id"]
+    own_url = f"/api/attachments/{attachment_id}"
+    metadata_url = own_url + "/metadata"
+    preview_url = own_url + "?preview=true"
+    assert client.get(metadata_url).json() == {"filename": "项目说明.pdf"}
+    preview = client.get(preview_url)
+    assert preview.status_code == 200
+    assert preview.content == content
+    assert preview.headers["content-type"] == "application/pdf"
+    assert preview.headers["content-disposition"].startswith("inline;")
+    assert preview.headers["cache-control"] == "no-store"
+    assert client.get(own_url).headers["content-disposition"].startswith("attachment;")
+    with TestClient(app) as guest:
+        assert guest.get(metadata_url).status_code == 401
+        assert guest.get(preview_url).status_code == 401
     draft = client.post(
         "/api/drafts", json={"payload": {"attachment_id": attachment_id, "attachment_name": "项目说明.pdf"}}
     )
@@ -325,6 +339,9 @@ def test_post_attachment_upload_publish_replace_and_download(client):
         "attachment_id": attachment_id, "draft_id": draft.json()["id"],
     }
     login(client, "lin")
+    assert client.get(metadata_url).status_code == 404
+    assert client.get(preview_url).status_code == 404
+    assert client.get(own_url).status_code == 404
     denied = client.post("/api/posts", json={**post_data, "draft_id": None})
     assert denied.status_code == 422
     login(client, "chen")
@@ -332,6 +349,7 @@ def test_post_attachment_upload_publish_replace_and_download(client):
     assert post.status_code == 201, post.text
     post_id = post.json()["id"]
     assert post.json()["attachment"]["filename"] == "项目说明.pdf"
+    assert client.get(preview_url).content == content
     assert client.get(f"/api/posts/{post_id}/attachment").content == content
     assert "attachment" in client.get(f"/api/posts/{post_id}/attachment").headers["content-disposition"]
     replacement = client.post(

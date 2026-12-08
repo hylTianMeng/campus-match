@@ -8,7 +8,7 @@ from ..auth import optional_user, current_user, student, avatar_url
 from ..schemas import ROLE_OPTIONS, PostCreate, PostEdit, ApplicationCreate, Decision, ApplicationBan, Draft, AttachmentUpload
 from ..services import academic_mismatch, require_post, require_owner, require_open, post_view, post_views, decide, legacy_attachment, transition
 
-from ..attachments import decode_attachment
+from ..attachments import attachment_response, decode_attachment
 from ..governance import require_visible, require_interaction, blocked
 from ..recruitment_embeddings import semantic_scores
 from ..recruitment_search import (
@@ -86,6 +86,26 @@ def upload_attachment(data: AttachmentUpload, user=Depends(student), db=write_db
         (user["id"], filename, content_type, content, now()),
     ).lastrowid
     return {"id": attachment_id, "filename": filename, "size": len(content)}
+
+
+@router.get("/attachments/{attachment_id}/metadata")
+def own_attachment_metadata(attachment_id: int, user=Depends(current_user), db=Depends(get_db_readonly)):
+    row = db.execute(
+        "SELECT filename FROM attachments WHERE id=? AND owner_id=?", (attachment_id, user["id"])
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "附件不存在")
+    return {"filename": row["filename"]}
+
+
+@router.get("/attachments/{attachment_id}")
+def own_attachment(
+    attachment_id: int, preview: bool = False, user=Depends(current_user), db=Depends(get_db_readonly),
+):
+    row = db.execute(
+        "SELECT filename,content FROM attachments WHERE id=? AND owner_id=?", (attachment_id, user["id"])
+    ).fetchone()
+    return attachment_response(row, preview)
 
 
 @router.get("/posts/{post_id}/attachment")
