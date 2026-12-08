@@ -11,6 +11,7 @@ export type ChatSnapshot<T> = { messages: T[]; cursor: number; fetchedAt: number
 export class ChatCache {
   private entries = new Map<string, ChatSnapshot<{ id: number }>>();
   private revisions = new Map<string, number>();
+  private selfMarks = new Map<string, number>();
   private listeners = new Set<() => void>();
   private version = 0;
   alive = true;
@@ -57,6 +58,33 @@ export class ChatCache {
     this.version++;
     this.listeners.forEach((listener) => listener());
   }
+  /** 本地已处理的改动：短时间内忽略自身操作触发的 info_changed，避免整页重新加载导致列表闪烁。 */
+  markSelfUpdate(kind: ChatKind, id: number) {
+    this.selfMarks.set(this.key(kind, id), Date.now());
+  }
+  private locallyHandled(key: string) {
+    const at = this.selfMarks.get(key);
+    return at !== undefined && Date.now() - at < 2000;
+  }
+  /** 删除或撤回后直接更新快照，不触发重新拉取。 */
+  patchMessage<T extends { id: number }>(key: string, messageId: number, patch: Partial<T>) {
+    const value = this.entries.get(key);
+    if (!this.alive || !value) return;
+    const messages = (value.messages as T[]).map((row) =>
+      row.id === messageId ? { ...row, ...patch } : row,
+    );
+    this.entries.set(key, { ...value, messages });
+    this.version++;
+    this.listeners.forEach((listener) => listener());
+  }
+  removeMessage(key: string, messageId: number) {
+    const value = this.entries.get(key);
+    if (!this.alive || !value) return;
+    const messages = value.messages.filter((row) => row.id !== messageId);
+    this.entries.set(key, { ...value, messages });
+    this.version++;
+    this.listeners.forEach((listener) => listener());
+  }
   retainGroups(ids: number[]) {
     for (const key of this.entries.keys()) {
       const [, kind, id] = key.split(':');
@@ -66,9 +94,14 @@ export class ChatCache {
   connect() {
     return subscribe((events) => {
       for (const event of events) {
-        if (event.type === 'dm.info_changed' && event.peer_id) this.invalidate('dm', event.peer_id);
-        if (event.type === 'group.info_changed' && event.chat_id)
-          this.invalidate('group', event.chat_id);
+        if (event.type === 'dm.info_changed' && event.peer_id) {
+          if (!this.locallyHandled(this.key('dm', event.peer_id)))
+            this.invalidate('dm', event.peer_id);
+        }
+        if (event.type === 'group.info_changed' && event.chat_id) {
+          if (!this.locallyHandled(this.key('group', event.chat_id)))
+            this.invalidate('group', event.chat_id);
+        }
       }
     });
   }

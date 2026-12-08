@@ -8,7 +8,7 @@ import type { ChatInfo, ChatMessage } from '../types';
 import { Avatar, ErrorNote, Modal, date } from './ui';
 import { MessageBody } from './MessageBody';
 import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
-import { MessageDotMenu } from './MessageDotMenu';
+import { MessageContextMenu, useMessageContextMenu } from './MessageContextMenu';
 import { AttachmentFile } from './AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from './ChatFilePicker';
 
@@ -44,8 +44,16 @@ export function GroupChatView({
   );
   const denied =
     unavailable || (info.error instanceof ApiError && [401, 403, 404].includes(info.error.status));
-  const { messages, confirmed, loading, showLoading, error, loadMessages } =
-    useChatMessages<ChatMessage>('group', chatId, undefined, denied);
+  const {
+    messages,
+    confirmed,
+    loading,
+    showLoading,
+    error,
+    loadMessages,
+    removeLocal,
+    patchLocal,
+  } = useChatMessages<ChatMessage>('group', chatId, undefined, denied);
   const [body, setBody] = useState('');
   const [attachment, setAttachment] = useState<File>();
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -55,10 +63,10 @@ export function GroupChatView({
   const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
-  const [confirm, setConfirm] = useState<'delete' | 'dissolve' | 'message'>();
-  const [confirmMessage, setConfirmMessage] = useState<ChatMessage>();
+  const [confirm, setConfirm] = useState<'delete' | 'dissolve'>();
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const messageMenu = useMessageContextMenu<ChatMessage>();
   // 侧栏：closed 关闭 / open 展开 / closing 向右划回动画中
   const [drawer, setDrawer] = useState<'closed' | 'open' | 'closing'>('closed');
   const [countdown, setCountdown] = useState('');
@@ -121,10 +129,25 @@ export function GroupChatView({
     setConfirm('delete');
   }
 
-  function deleteMessage(message: ChatMessage) {
-    setActionError('');
-    setConfirmMessage(message);
-    setConfirm('message');
+  async function recallMessage(message: ChatMessage) {
+    await write('/chats/' + chatId + '/messages/' + message.id + '/recall', 'POST');
+    patchLocal(message.id, { recalled_at: new Date().toISOString() });
+    refreshInbox();
+    toast('消息已撤回');
+  }
+
+  async function deleteMessage(message: ChatMessage) {
+    try {
+      await write('/chats/' + chatId + '/messages/' + message.id, 'DELETE');
+    } catch (e) {
+      toast((e as Error).message);
+      return;
+    }
+    // 本地移除并忽略自身触发的会话失效事件，保持当前滚动位置。
+    chatCache.markSelfUpdate('group', chatId);
+    removeLocal(message.id);
+    refreshInbox();
+    toast('消息已删除');
   }
 
   function restrictionNotice(data: ChatInfo): string {
@@ -200,11 +223,11 @@ export function GroupChatView({
         {visibleMessages.map((m, index) => {
           const isOwn = m.sender_id === user!.id;
           const showTime = needsTimeSeparator(m.created_at, visibleMessages[index - 1]?.created_at);
-          const grouped = !showTime && visibleMessages[index - 1]?.sender_id === m.sender_id;
           return (
             <article
               key={m.id}
-              className={'chat-message' + (isOwn ? ' own' : '') + (grouped ? ' grouped' : '')}
+              {...(user!.verified && !user!.banned ? messageMenu.bind(m, isOwn) : undefined)}
+              className={'chat-message' + (isOwn ? ' own' : '')}
             >
               <time
                 className={showTime ? undefined : 'sr-only'}
@@ -213,42 +236,47 @@ export function GroupChatView({
               >
                 {chatTimeLabel(m.created_at)}
               </time>
-              <div className="chat-message-content">
-                {grouped ? (
-                  <span className="avatar avatar-placeholder" aria-hidden="true" />
-                ) : (
+              {m.recalled_at ? (
+                <div className="chat-recalled">
+                  <span>{isOwn ? '你撤回了一条消息' : `${m.sender_name} 撤回了一条消息`}</span>
+                  {isOwn && m.body && (
+                    <button
+                      type="button"
+                      className="chat-recalled-edit"
+                      onClick={() => {
+                        setBody(m.body);
+                        inputRef.current?.focus();
+                      }}
+                    >
+                      重新编辑
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="chat-message-content">
                   <Avatar
                     name={m.sender_name}
                     url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
                   />
-                )}
-                <div className="message-main">
-                  {!grouped && (
+                  <div className="message-main">
                     <div className="message-sender">
                       <span>{m.sender_name}</span>
                       {data && m.sender_id === data.owner.id && (
                         <span className="message-sender-owner">群主</span>
                       )}
                     </div>
-                  )}
-                  <div className="message">
-                    <MessageBody body={m.body} />
-                    {m.attachment_filename && (
-                      <AttachmentFile
-                        filename={m.attachment_filename}
-                        url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
-                      />
-                    )}
+                    <div className="message">
+                      <MessageBody body={m.body} />
+                      {m.attachment_filename && (
+                        <AttachmentFile
+                          filename={m.attachment_filename}
+                          url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
-                {user!.verified && !user!.banned && (
-                  <MessageDotMenu
-                    targetId={m.id}
-                    reportType={isOwn ? undefined : 'chat_message'}
-                    onDelete={() => deleteMessage(m)}
-                  />
-                )}
-              </div>
+              )}
             </article>
           );
         })}
@@ -423,19 +451,22 @@ export function GroupChatView({
           </aside>
         </div>
       )}
+      <MessageContextMenu
+        target={messageMenu.target}
+        onClose={messageMenu.close}
+        reportType="chat_message"
+        onDelete={(message) => void deleteMessage(message)}
+        onRecall={(message) => recallMessage(message)}
+      />
       {confirm && (
         <Modal
-          title={
-            confirm === 'delete' ? '删除群聊' : confirm === 'dissolve' ? '解散群聊' : '删除消息'
-          }
+          title={confirm === 'delete' ? '删除群聊' : '解散群聊'}
           onClose={() => !actionBusy && setConfirm(undefined)}
         >
           <p style={{ margin: '18px 0' }}>
             {confirm === 'delete'
               ? '删除后该群聊将从你的消息中心移除。当所有成员都删除后，群聊记录将在服务器保留 7 天供管理员核查，之后彻底清除。'
-              : confirm === 'dissolve'
-                ? '解散后群聊立即转为只读，并从你的消息中心移除（对发布者等效于删除）；其他成员将收到通知，可各自删除该群聊。'
-                : '确定要删除这条消息吗？删除后仅你不再可见，其他成员与群聊记录不受影响。'}
+              : '解散后群聊立即转为只读，并从你的消息中心移除（对发布者等效于删除）；其他成员将收到通知，可各自删除该群聊。'}
           </p>
           <ErrorNote error={actionError} />
           <button
@@ -452,21 +483,10 @@ export function GroupChatView({
                   await write('/chats/' + chatId + '/dissolve');
                   chatCache.invalidate('group', chatId);
                   info.refresh();
-                } else if (confirmMessage) {
-                  await write('/chats/' + chatId + '/messages/' + confirmMessage.id, 'DELETE');
-                  chatCache.invalidate('group', chatId);
-                  await loadMessages.current(true);
-                  setConfirmMessage(undefined);
                 }
                 setConfirm(undefined);
                 refreshInbox();
-                toast(
-                  confirm === 'delete'
-                    ? '群聊已删除'
-                    : confirm === 'dissolve'
-                      ? '群聊已解散'
-                      : '消息已删除',
-                );
+                toast(confirm === 'delete' ? '群聊已删除' : '群聊已解散');
               } catch (e) {
                 setActionError((e as Error).message);
               } finally {
@@ -474,7 +494,7 @@ export function GroupChatView({
               }
             }}
           >
-            确认{confirm === 'delete' ? '删除' : confirm === 'dissolve' ? '解散' : '删除消息'}
+            确认{confirm === 'delete' ? '删除' : '解散'}
           </button>
         </Modal>
       )}

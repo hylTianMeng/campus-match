@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, MESSAGE_POLL_MS, refreshInbox } from './api';
 import { useSession } from './context';
 import { CHAT_LOADING_DELAY_MS, type ChatKind, type ChatCache } from './chatCache';
@@ -26,6 +26,18 @@ export function useChatMessages<T extends { id: number }>(
   useSyncExternalStore(cache.subscribe, cache.getVersion);
   const key = cache.key(kind, id);
   const revision = cache.revision(key);
+  // 本地删除/撤回记录：进行中的刷新完成合并后仍要保留这些改动。
+  const edits = useMemo(
+    () => ({ removed: new Set<number>(), patched: new Map<number, Partial<T>>() }),
+    [key],
+  );
+  const applyEdits = (rows: T[]) =>
+    rows
+      .filter((row) => !edits.removed.has(row.id))
+      .map((row) => {
+        const patch = edits.patched.get(row.id);
+        return patch ? { ...row, ...patch } : row;
+      });
   const [state, setState] = useState<State<T>>();
   const snapshot = cache.get<T>(key);
   const visible =
@@ -122,7 +134,8 @@ export function useChatMessages<T extends { id: number }>(
               if (rows.length) next = rows[rows.length - 1].id;
             } while (rows.length === 200);
             cursor = next;
-            current = mergeMessages(full ? [] : current, received);
+            // 合并后套用本地删除/撤回改动，避免进行中的刷新把它们覆盖回去。
+            current = applyEdits(mergeMessages(full ? [] : current, received));
             hasData = true;
             cache.put(key, { messages: current, cursor, fetchedAt: Date.now() }, revision);
             publish(false);
@@ -192,5 +205,29 @@ export function useChatMessages<T extends { id: number }>(
     showLoading: initial && loadingAttempt === attemptKey,
     error: visible?.error ?? '',
     loadMessages,
+    removeLocal(messageId: number) {
+      edits.removed.add(messageId);
+      edits.patched.delete(messageId);
+      cache.removeMessage(key, messageId);
+      setState((previous) =>
+        previous && previous.owner === cache && previous.key === key
+          ? { ...previous, messages: previous.messages.filter((row) => row.id !== messageId) }
+          : previous,
+      );
+    },
+    patchLocal(messageId: number, patch: Partial<T>) {
+      if (!edits.removed.has(messageId)) edits.patched.set(messageId, patch);
+      cache.patchMessage<T>(key, messageId, patch);
+      setState((previous) =>
+        previous && previous.owner === cache && previous.key === key
+          ? {
+              ...previous,
+              messages: previous.messages.map((row) =>
+                row.id === messageId ? { ...row, ...patch } : row,
+              ),
+            }
+          : previous,
+      );
+    },
   };
 }

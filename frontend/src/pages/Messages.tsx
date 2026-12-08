@@ -9,8 +9,8 @@ import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
 import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, date } from '../components/ui';
 import { GroupChatView } from '../components/GroupChat';
-import { MessageDotMenu } from '../components/MessageDotMenu';
 import { MessageBody } from '../components/MessageBody';
+import { MessageContextMenu, useMessageContextMenu } from '../components/MessageContextMenu';
 import { ChatEmojiPicker, insertComposerText } from '../components/ChatEmojiPicker';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from '../components/ChatFilePicker';
@@ -208,8 +208,16 @@ export function Chats() {
   );
   const share = useData<Post>(canMessage && shareId ? '/posts/' + shareId : null);
   const myPosts = useData<Post[]>(canMessage ? '/me/posts' : null);
-  const { messages, confirmed, loading, showLoading, error, loadMessages } =
-    useChatMessages<Message>('dm', peerId, conversations.refresh, denied);
+  const {
+    messages,
+    confirmed,
+    loading,
+    showLoading,
+    error,
+    loadMessages,
+    removeLocal,
+    patchLocal,
+  } = useChatMessages<Message>('dm', peerId, conversations.refresh, denied);
   useEffect(() => {
     if (groups.data) chatCache.retainGroups(groups.data.map((group) => group.id));
   }, [groups.data, chatCache]);
@@ -229,6 +237,7 @@ export function Chats() {
   }>();
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const messageMenu = useMessageContextMenu<Message>();
   const drafts = useRef<Record<string, string>>({});
   const requests = useRef<Record<string, { body: string; attachment?: File; id: string }>>({});
   const userId = user!.id;
@@ -291,6 +300,26 @@ export function Chats() {
       return;
     }
     setComposerMenu(undefined);
+  }
+  async function recallMessage(id: number) {
+    await write('/messages/' + id + '/recall', 'POST');
+    patchLocal(id, { recalled_at: new Date().toISOString() });
+    refreshInbox();
+    toast('消息已撤回');
+  }
+  async function removeMessage(id: number) {
+    try {
+      await write('/messages/' + id, 'DELETE');
+    } catch (e) {
+      toast((e as Error).message);
+      return;
+    }
+    // 本地移除并忽略自身触发的会话失效事件，避免整段会话重新加载导致位置跳动。
+    chatCache.markSelfUpdate('dm', peerId);
+    removeLocal(id);
+    conversations.refresh();
+    refreshInbox();
+    toast('消息已删除');
   }
   async function send() {
     if (!canMessage || busy || (!body.trim() && !attachment)) return;
@@ -529,13 +558,13 @@ export function Chats() {
                     m.created_at,
                     messages[index - 1]?.created_at,
                   );
-                  const grouped = !showTime && messages[index - 1]?.sender_id === m.sender_id;
                   return (
                     <article
                       key={m.id}
-                      className={
-                        'chat-message' + (isOwn ? ' own' : '') + (grouped ? ' grouped' : '')
-                      }
+                      {...(!user!.banned && user!.verified
+                        ? messageMenu.bind(m, isOwn)
+                        : undefined)}
+                      className={'chat-message' + (isOwn ? ' own' : '')}
                     >
                       <time
                         className={showTime ? undefined : 'sr-only'}
@@ -544,37 +573,36 @@ export function Chats() {
                       >
                         {chatTimeLabel(m.created_at)}
                       </time>
-                      <div className="chat-message-content">
-                        {grouped ? (
-                          <span className="avatar avatar-placeholder" aria-hidden="true" />
-                        ) : (
-                          <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
-                        )}
-                        <div className="message">
-                          <MessageBody body={m.body} />
-                          {m.attachment_filename && (
-                            <AttachmentFile
-                              filename={m.attachment_filename}
-                              url={`/api/messages/${m.id}/attachment`}
-                            />
+                      {m.recalled_at ? (
+                        <div className="chat-recalled">
+                          <span>{isOwn ? '你撤回了一条消息' : '对方撤回了一条消息'}</span>
+                          {isOwn && m.body && (
+                            <button
+                              type="button"
+                              className="chat-recalled-edit"
+                              onClick={() => {
+                                editBody(m.body);
+                                inputRef.current?.focus();
+                              }}
+                            >
+                              重新编辑
+                            </button>
                           )}
                         </div>
-                        {!user!.banned && user!.verified && (
-                          <MessageDotMenu
-                            targetId={m.id}
-                            reportType={m.sender_id !== user!.id ? 'message' : undefined}
-                            onDelete={() => {
-                              setActionError('');
-                              setConfirm({
-                                title: '删除消息',
-                                message: '确定要删除这条消息吗？删除后仅你不再可见，对方不受影响。',
-                                path: '/messages/' + m.id,
-                                method: 'DELETE',
-                              });
-                            }}
-                          />
-                        )}
-                      </div>
+                      ) : (
+                        <div className="chat-message-content">
+                          <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
+                          <div className="message">
+                            <MessageBody body={m.body} />
+                            {m.attachment_filename && (
+                              <AttachmentFile
+                                filename={m.attachment_filename}
+                                url={`/api/messages/${m.id}/attachment`}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </article>
                   );
                 })}
@@ -739,6 +767,13 @@ export function Chats() {
           )}
         </section>
       </div>
+      <MessageContextMenu
+        target={messageMenu.target}
+        onClose={messageMenu.close}
+        reportType="message"
+        onDelete={(message) => void removeMessage(message.id)}
+        onRecall={(message) => recallMessage(message.id)}
+      />
       {confirm && (
         <Modal title={confirm.title} onClose={() => !actionBusy && setConfirm(undefined)}>
           <p style={{ margin: '18px 0' }}>

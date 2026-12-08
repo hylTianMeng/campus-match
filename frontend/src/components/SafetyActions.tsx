@@ -7,10 +7,12 @@ export function ReportButton({
   type,
   targetId,
   triggerClassName,
+  onOpen,
 }: {
   type: 'post' | 'user' | 'message' | 'chat_message';
   targetId: number;
   triggerClassName?: string;
+  onOpen?: () => void;
 }) {
   const { user, toast } = useSession();
   const [open, setOpen] = useState(false);
@@ -21,10 +23,13 @@ export function ReportButton({
   return (
     <>
       <button
+        type="button"
+        role={triggerClassName ? 'menuitem' : undefined}
         className={'link' + (triggerClassName ? ' ' + triggerClassName : '')}
         onClick={() => {
           setOpen(true);
           setError('');
+          onOpen?.();
         }}
       >
         举报

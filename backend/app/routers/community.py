@@ -3,6 +3,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from ..attachments import attachment_response, decode_attachment
 from ..db import write_db, get_db_readonly, now
 from ..auth import current_user, student, public_user
+from ..recall import recall_blocked
 from ..schemas import MessageInput
 from ..services import post_view
 from ..governance import blocked, conversation_blocked, public_post
@@ -147,7 +148,8 @@ def conversations(user=Depends(current_user), db=Depends(get_db_readonly)):
     for row in rows:
         peer = db.execute('SELECT * FROM users WHERE id=?', (row['peer'],)).fetchone()
         result.append({'peer': {'id': peer['id'], 'name': peer['name']},
-                       'last': {'body': row['body'] or '[附件]', 'created_at': row['created_at']},
+                       'last': {'body': '[已撤回]' if row['recalled_at'] else (row['body'] or '[附件]'),
+                                'created_at': row['created_at']},
                        'unread_count': row['unread_count']})
     return result
 
@@ -202,12 +204,14 @@ def hide_conversation(peer_id: int, user=Depends(student), db=write_db):
 
 @router.get('/messages/{peer_id}')
 def messages(peer_id: int, after: int = Query(0, ge=0), user=Depends(current_user), db=Depends(get_db_readonly)):
-    return [dict(r) for r in db.execute('''SELECT m.id,m.sender_id,m.recipient_id,m.body,m.created_at,
-        a.filename AS attachment_filename FROM messages m
+    return [dict(r) for r in db.execute('''SELECT m.id,m.sender_id,m.recipient_id,
+        CASE WHEN m.recalled_at IS NULL OR m.sender_id=? THEN m.body ELSE '' END AS body,
+        CASE WHEN m.recalled_at IS NULL THEN a.filename END AS attachment_filename,
+        m.created_at,m.recalled_at FROM messages m
         LEFT JOIN message_attachments a ON a.message_id=m.id
         WHERE m.id>? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
         AND NOT EXISTS(SELECT 1 FROM message_deletions d WHERE d.user_id=? AND d.message_id=m.id)
-        ORDER BY m.id LIMIT 200''', (after, user['id'], peer_id, peer_id, user['id'], user['id']))]
+        ORDER BY m.id LIMIT 200''', (user['id'], after, user['id'], peer_id, peer_id, user['id'], user['id']))]
 
 
 @router.get('/messages/{message_id}/attachment')
@@ -216,10 +220,26 @@ def direct_message_attachment(
 ):
     row = db.execute('''SELECT a.filename,a.content FROM message_attachments a
         JOIN messages m ON m.id=a.message_id
-        WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)
+        WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?) AND m.recalled_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM message_deletions d WHERE d.user_id=? AND d.message_id=m.id)''',
                      (message_id, user['id'], user['id'], user['id'])).fetchone()
     return attachment_response(row, preview)
+
+
+@router.post('/messages/{message_id}/recall')
+def recall_message(message_id: int, user=Depends(student), db=write_db):
+    message = db.execute(
+        'SELECT id,sender_id,created_at,recalled_at FROM messages WHERE id=? AND sender_id=?',
+        (message_id, user['id']),
+    ).fetchone()
+    if not message:
+        raise HTTPException(404, '消息不存在')
+    if message['recalled_at']:
+        return {'ok': True}
+    if recall_blocked(message['created_at']):
+        raise HTTPException(400, '已超过 2 分钟，无法撤回')
+    db.execute('UPDATE messages SET recalled_at=? WHERE id=?', (now(), message_id))
+    return {'ok': True}
 
 
 @router.delete('/messages/{message_id}')

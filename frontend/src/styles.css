@@ -1661,9 +1661,6 @@ button:disabled {
   align-items: flex-start;
   gap: 8px;
 }
-.chat-message .avatar-placeholder {
-  visibility: hidden;
-}
 .chat-message .message-main {
   display: flex;
   flex-direction: column;
@@ -1676,6 +1673,27 @@ button:disabled {
 }
 .chat-message .message-main .message {
   max-width: 100%;
+}
+/* 撤回提示：居中显示，不带头像与昵称，可在原文基础上重新编辑。 */
+.chat-recalled {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-recalled-edit {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #2563eb;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chat-recalled-edit:hover {
+  text-decoration: underline;
 }
 .chat-message .message-sender {
   display: flex;
@@ -2061,12 +2079,8 @@ button:disabled {
 }
 
 /* ---------------------------------------------------------------------------
- * 消息"⋯"操作菜单（微信式小浮窗）与群聊侧栏、解散倒计时（第 8 轮）。
+ * 消息右键操作菜单与群聊侧栏、解散倒计时（第 8 轮）。
  * ------------------------------------------------------------------------- */
-.msg-dot-root {
-  position: relative;
-  align-self: flex-start;
-}
 .msg-dot-btn {
   display: grid;
   place-items: center;
@@ -2094,11 +2108,10 @@ button:disabled {
   border: 1px solid #eee7f3;
   background: #f8f4fb;
 }
-.msg-dot-menu {
-  position: absolute;
-  top: 30px;
-  left: 0;
-  z-index: 30;
+/* 右键消息弹出的操作菜单（删除 / 举报 / 撤回）。 */
+.msg-context-menu {
+  position: fixed;
+  z-index: 60;
   min-width: 108px;
   background: #fff;
   border: 1px solid #eee7f3;
@@ -2109,9 +2122,15 @@ button:disabled {
   flex-direction: column;
   gap: 2px;
 }
-.chat-message.own .msg-dot-menu {
-  left: auto;
-  right: 0;
+.msg-dot-item:disabled {
+  color: #b3a9bd;
+  cursor: not-allowed;
+  background: transparent;
+}
+.chat-message:focus-visible {
+  outline: 2px solid #b98ad0;
+  outline-offset: 2px;
+  border-radius: 8px;
 }
 .msg-dot-item {
   display: block;

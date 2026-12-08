@@ -1363,6 +1363,63 @@ def test_chat_message_report_with_audited_evidence(client):
     assert evidence.status_code == 200 and evidence.json()["reason"] == "群聊中发布不当内容"
 
 
+def test_dm_recall_masks_body_and_expires_after_window(client):
+    """私信撤回：只有发送者能在 2 分钟内撤回；对方只看到占位，发送者保留原文用于重新编辑。"""
+    me = login(client)
+    assert client.post("/api/messages/2", json={"body": "待撤回的私信"}).status_code == 201
+    first = client.get("/api/messages/2").json()[0]
+    # 直插一条两分钟以前的历史消息（正文不可修改，只能新增旧记录）。
+    with connect() as db:
+        db.execute(
+            "INSERT INTO messages(sender_id,recipient_id,body,is_read,created_at) VALUES(?,?,?,?,?)",
+            (me["id"], 2, "已过期的私信", 0, "2020-01-01T00:00:00+00:00"),
+        )
+        second_id = db.execute("SELECT max(id) FROM messages").fetchone()[0]
+    # 接收方不能撤回发送者的消息
+    login(client, "chen")
+    assert client.post(f"/api/messages/{first['id']}/recall", json={}).status_code == 404
+    login(client)
+    assert client.post(f"/api/messages/{first['id']}/recall", json={}).status_code == 200
+    assert client.post(f"/api/messages/{first['id']}/recall", json={}).status_code == 200
+    expired = client.post(f"/api/messages/{second_id}/recall", json={})
+    assert expired.status_code == 400 and "2 分钟" in expired.json()["detail"]
+    rows = client.get("/api/messages/2").json()
+    # 发送者仍可取回原文（前端据此提供「重新编辑」），但对方拿不到正文。
+    assert rows[0]["body"] == "待撤回的私信" and rows[0]["recalled_at"]
+    assert rows[1]["body"] == "已过期的私信" and rows[1]["recalled_at"] is None
+    login(client, "chen")
+    rows = client.get(f"/api/messages/{me['id']}").json()
+    assert rows[0]["body"] == "" and rows[0]["recalled_at"]
+
+
+
+def test_group_recall_only_sender_and_masks_for_members(client):
+    """群聊撤回：仅发送者本人可撤回；其他成员看到占位，发送者保留原文用于重新编辑。"""
+    accept_into(client)
+    login(client, "chen")
+    chat_id = group_of(client)["id"]
+    assert client.post(f"/api/chats/{chat_id}", json={"body": "群里的待撤回消息"}).status_code == 201
+    login(client, "shen")
+    message_id = client.get(f"/api/chats/{chat_id}/messages").json()[0]["id"]
+    assert (
+        client.post(f"/api/chats/{chat_id}/messages/{message_id}/recall", json={}).status_code
+        == 403
+    )
+    assert client.get(f"/api/chats/{chat_id}/messages").json()[0]["body"] == "群里的待撤回消息"
+    login(client, "chen")
+    assert (
+        client.post(f"/api/chats/{chat_id}/messages/{message_id}/recall", json={}).status_code
+        == 200
+    )
+    sender_row = client.get(f"/api/chats/{chat_id}/messages").json()[0]
+    assert sender_row["body"] == "群里的待撤回消息" and sender_row["recalled_at"]
+    login(client, "shen")
+    other_row = client.get(f"/api/chats/{chat_id}/messages").json()[0]
+    assert other_row["body"] == "" and other_row["recalled_at"]
+    # 群聊会话摘要不暴露撤回内容。
+    assert client.get("/api/chats").json()[0]["last_body"] == "[已撤回]"
+
+
 def test_chat_message_single_side_delete(client):
     """成员单方面删除消息：仅自己不可见，他人与管理员视角不受影响。"""
     post, _app = accept_into(client)

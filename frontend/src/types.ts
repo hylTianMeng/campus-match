@@ -180,6 +180,7 @@ export interface Message {
   body: string;
   attachment_filename: string | null;
   created_at: string;
+  recalled_at?: string | null;
 }
 export interface ChatSummary {
   id: number;
@@ -232,6 +233,7 @@ export interface ChatMessage {
   body: string;
   attachment_filename: string | null;
   created_at: string;
+  recalled_at?: string | null;
 }
 export interface AuditedDirectMessage extends Message {
   sender_name?: string;
