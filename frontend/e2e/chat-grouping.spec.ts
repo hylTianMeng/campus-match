@@ -113,11 +113,38 @@ test('群聊连续同人消息隐藏重复昵称，换人或时间分隔时恢�
   await expect(page.locator('.chat-body')).toContainText('群消息五');
 
   await expect(page.locator('.chat-message')).toHaveCount(5);
-  await expect(page.locator('.chat-message .message > b')).toHaveCount(3);
-  await expect(page.locator('.chat-message .message > b').first()).toContainText('群主');
+  await expect(page.locator('.chat-message .message-sender')).toHaveCount(3);
+  const firstSender = page.locator('.chat-message .message-sender').first();
+  await expect(firstSender).toContainText('联系人2');
+  await expect(firstSender.locator('.message-sender-owner')).toHaveText('群主');
+  await expect(page.locator('.chat-message .message-sender-owner')).toHaveCount(1);
+  await expect(page.locator('.chat-message .message')).toHaveText([
+    '群消息一',
+    '群消息二',
+    '群消息三',
+    '群消息四',
+    '群消息五',
+  ]);
   await expect(page.locator('.chat-message-content > .avatar-placeholder')).toHaveCount(2);
   await expect(page.locator('.chat-message').nth(1)).toHaveClass(/grouped/);
   await expect(page.locator('.chat-message').nth(3)).toHaveClass(/grouped/);
   await expect(page.locator('.chat-message').nth(4)).not.toHaveClass(/grouped/);
   await expect(page.locator('.chat-message .msg-dot-btn')).toHaveCount(5);
+});
+
+test('长群昵称放在气泡上方，不再撑宽消息气泡', async ({ page }) => {
+  const longName = '用机器学习读懂城市的呼吸的同学';
+  const rows = [message(1, '你好', 2, longName, 0), message(2, '世界', 2, longName, 1)];
+  await mockChats(page, rows);
+  await page.locator('.conversations a[href="#/chats?chat=2"]').click();
+  await expect(page.locator('.chat-body')).toContainText('世界');
+
+  const sender = page.locator('.chat-message .message-sender').first();
+  await expect(sender).toContainText(longName);
+  await expect(sender.locator('.message-sender-owner')).toBeVisible();
+  await expect(page.locator('.message-sender')).toHaveCount(1);
+  await expect(page.locator('.chat-message .message').first()).toHaveText('你好');
+  const senderBox = await sender.boundingBox();
+  const bubbleBox = await page.locator('.chat-message .message').first().boundingBox();
+  expect(bubbleBox!.width).toBeLessThan(senderBox!.width);
 });

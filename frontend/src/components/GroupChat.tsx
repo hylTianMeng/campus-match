@@ -222,20 +222,24 @@ export function GroupChatView({
                     url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
                   />
                 )}
-                <div className="message">
+                <div className="message-main">
                   {!grouped && (
-                    <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
-                      {m.sender_name}
-                      {data && m.sender_id === data.owner.id ? '（群主）' : ''}
-                    </b>
+                    <div className="message-sender">
+                      <span>{m.sender_name}</span>
+                      {data && m.sender_id === data.owner.id && (
+                        <span className="message-sender-owner">群主</span>
+                      )}
+                    </div>
                   )}
-                  <MessageBody body={m.body} />
-                  {m.attachment_filename && (
-                    <AttachmentFile
-                      filename={m.attachment_filename}
-                      url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
-                    />
-                  )}
+                  <div className="message">
+                    <MessageBody body={m.body} />
+                    {m.attachment_filename && (
+                      <AttachmentFile
+                        filename={m.attachment_filename}
+                        url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
+                      />
+                    )}
+                  </div>
                 </div>
                 {user!.verified && !user!.banned && (
                   <MessageDotMenu
