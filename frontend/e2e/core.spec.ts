@@ -5,7 +5,7 @@ async function login(page: Page, name: string) {
   await page.getByLabel('邮箱', { exact: true }).fill(name + '@example.test');
   await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '发现值得同行的事' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/discover$/);
 }
 
 test('public discovery, search, mobile navigation and no overflow', async ({ page }) => {
