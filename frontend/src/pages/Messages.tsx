@@ -456,7 +456,7 @@ export function Chats() {
                 <span className="avatar">{c.peer.name[0]}</span>
                 <div className="grow">
                   <div className="conversation-head">
-                    <h3>{c.peer.name}</h3>
+                    <h3 title={c.peer.name}>{c.peer.name}</h3>
                     {c.last?.created_at && (
                       <time className="conversation-time" dateTime={c.last.created_at}>
                         {chatListTimeLabel(c.last.created_at)}
@@ -488,7 +488,7 @@ export function Chats() {
             >
               <Avatar name={person.name} url={person.avatar_url} />
               <div className="grow">
-                <h3>{person.name}</h3>
+                <h3 title={person.name}>{person.name}</h3>
               </div>
             </Link>
           ))}
@@ -511,7 +511,7 @@ export function Chats() {
                     </span>
                     <div className="grow">
                       <div className="conversation-head">
-                        <h3>{g.title}</h3>
+                        <h3 title={g.title}>{g.title}</h3>
                         {g.last_at || g.created_at ? (
                           <time
                             className="conversation-time"

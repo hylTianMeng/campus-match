@@ -1600,6 +1600,13 @@ dialog .actions {
   flex: 1;
   min-width: 0;
 }
+/* 会话名称单行省略，完整名称通过 title 查看。 */
+.conversation-head h3,
+.conversations .row h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .conversation-time {
   flex-shrink: 0;
   min-width: 46px;
