@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const suggestions = [
-  { type: 'post', id: 71, label: '算法协作招募', description: '课程项目' },
+  { type: 'post', id: 71, label: '算法协作招募', description: '课程项目 · 思想道德与法治' },
   { type: 'topic', id: 9, label: '思想道德与法治', description: '课程项目 · 2026 秋' },
   { type: 'category', label: '学科竞赛', description: '进入分区' },
   { type: 'tag', label: '零基础友好', description: '小标签' },
@@ -43,14 +43,14 @@ test('homepage suggestions support mouse and keyboard destinations', async ({ pa
   const search = page.getByRole('combobox', { name: '站内搜索' });
   await search.fill('算法');
   const postOption = page.getByRole('option', { name: /算法协作招募/ });
-  await expect(postOption).toBeVisible();
+  await expect(postOption.getByText('课程项目 · 思想道德与法治', { exact: true })).toBeVisible();
   await search.press('ArrowDown');
   await search.press('Enter');
   await expect(page).toHaveURL(/#\/detail\/71$/);
 
   await page.goto('/#/');
   await search.fill('思想道德');
-  await page.getByRole('option', { name: /思想道德与法治/ }).click();
+  await page.getByRole('option', { name: /主题.*思想道德与法治/ }).click();
   await expect(page).toHaveURL(/#\/topic\/9$/);
 
   await page.goto('/#/');
@@ -108,7 +108,7 @@ test('homepage shows translated post suggestions and navigates with a spelling s
   await page.goto('/#/');
   const search = page.getByRole('combobox', { name: '站内搜索' });
   await search.fill('frontend');
-  await expect(page.getByRole('option', { name: /校园前端项目/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /校园前端项目/ }).locator('small')).toHaveText('课程项目');
 
   await search.fill('pythno');
   await expect(page.getByRole('option', { name: /拼写建议.*Python/ })).toBeVisible();

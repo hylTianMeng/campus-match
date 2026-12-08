@@ -142,6 +142,7 @@ def test_search_suggestions_and_results_match_topics_and_only_return_public_post
     })
     assert visible.status_code == 201, visible.text
     visible_id = visible.json()["id"]
+    unthemed = new_post(client)
 
     login(client, "zhou")
     hidden = new_post(client)
@@ -164,7 +165,11 @@ def test_search_suggestions_and_results_match_topics_and_only_return_public_post
     post_suggestions = client.get(
         "/api/search/suggestions", params={"q": "算法协作"}
     ).json()
-    assert any(item["type"] == "post" and item["id"] == visible_id for item in post_suggestions)
+    assert next(item["description"] for item in post_suggestions
+                if item["type"] == "post" and item["id"] == visible_id) == "课程项目 · 思想道德与法治"
+    unthemed_suggestions = client.get("/api/search/suggestions", params={"q": unthemed["title"]}).json()
+    assert next(item["description"] for item in unthemed_suggestions
+                if item["type"] == "post" and item["id"] == unthemed["id"]) == "课程项目"
 
     topic_suggestions = client.get(
         "/api/search/suggestions", params={"q": "思想道德与法治"}
@@ -199,7 +204,8 @@ def test_search_suggestions_and_results_match_topics_and_only_return_public_post
         page = client.get(
             "/api/posts", params={"q": query, "public_only": True, "include_total": True},
         ).json()
-        assert page == {"items": [], "total": 0}
+        assert [item["id"] for item in page["items"]] == [unthemed["id"]]
+        assert page["total"] == 1
 
 
 def test_custom_information_and_multiple_attachments(client):
