@@ -781,6 +781,13 @@ td .btn {
   overflow-y: auto;
   border-right: 1px solid var(--line);
   padding: 12px;
+  container-type: inline-size;
+}
+/* 侧栏变窄时隐藏最近消息时间，优先保留名称与摘要（容器查询按内容宽度计算）。 */
+@container (max-width: 200px) {
+  .conversation-time {
+    display: none;
+  }
 }
 .conversation-list-title {
   font-size: 15px;
@@ -1583,6 +1590,24 @@ dialog .actions {
 }
 .conversations .row .grow {
   min-width: 0;
+}
+.conversation-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.conversation-head h3 {
+  flex: 1;
+  min-width: 0;
+}
+.conversation-time {
+  flex-shrink: 0;
+  min-width: 46px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .conversation-summary {
   margin: 2px 0 0;

@@ -132,7 +132,7 @@ def my_chats(user=Depends(current_user), db=Depends(get_db_readonly)):
     return [
         dict(row)
         for row in db.execute(
-            """SELECT c.id,c.post_id,c.read_only,c.dissolved_at,c.retention_until,
+            """SELECT c.id,c.post_id,c.read_only,c.dissolved_at,c.retention_until,c.created_at,
                p.title,p.status AS post_status,
                (SELECT max(id) FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id) AS last_id,
                (SELECT CASE WHEN x.recalled_at IS NOT NULL THEN '[已撤回]'

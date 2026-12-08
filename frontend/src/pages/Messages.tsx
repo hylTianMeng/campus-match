@@ -1,5 +1,5 @@
 import { useChatMessages } from '../useChatMessages';
-import { chatTimeLabel, needsTimeSeparator } from '../chatTime';
+import { chatListTimeLabel, chatTimeLabel, needsTimeSeparator } from '../chatTime';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -198,11 +198,16 @@ export function Chats() {
     MESSAGE_POLL_MS,
     true,
   );
+  const latestNotice = useData<Notice[]>('/notices?limit=1', MESSAGE_POLL_MS, true);
+  const lastNoticeAt = latestNotice.data?.[0]?.created_at;
   useEffect(() => {
-    const listener = () => unread.refresh();
+    const listener = () => {
+      unread.refresh();
+      latestNotice.refresh();
+    };
     window.addEventListener('inbox-changed', listener);
     return () => window.removeEventListener('inbox-changed', listener);
-  }, [unread.refresh]);
+  }, [unread.refresh, latestNotice.refresh]);
   const peer = useData<ConversationInfo>(
     peerId ? '/conversations/' + peerId : null,
     MESSAGE_POLL_MS,
@@ -407,7 +412,14 @@ export function Chats() {
               通
             </span>
             <div className="grow">
-              <h3>系统通知</h3>
+              <div className="conversation-head">
+                <h3>系统通知</h3>
+                {lastNoticeAt && (
+                  <time className="conversation-time" dateTime={lastNoticeAt}>
+                    {chatListTimeLabel(lastNoticeAt)}
+                  </time>
+                )}
+              </div>
               <p className="conversation-summary">
                 {unread.data?.notices ? `${unread.data.notices} 条未读通知` : '暂无新通知'}
               </p>
@@ -436,7 +448,14 @@ export function Chats() {
               >
                 <span className="avatar">{c.peer.name[0]}</span>
                 <div className="grow">
-                  <h3>{c.peer.name}</h3>
+                  <div className="conversation-head">
+                    <h3>{c.peer.name}</h3>
+                    {c.last?.created_at && (
+                      <time className="conversation-time" dateTime={c.last.created_at}>
+                        {chatListTimeLabel(c.last.created_at)}
+                      </time>
+                    )}
+                  </div>
                   {summary && <p className="conversation-summary">{summary}</p>}
                 </div>
                 {c.unread_count > 0 && (
@@ -478,7 +497,18 @@ export function Chats() {
                       群
                     </span>
                     <div className="grow">
-                      <h3>{g.title}</h3>
+                      <div className="conversation-head">
+                        <h3>{g.title}</h3>
+                        {g.last_at || g.created_at ? (
+                          <time
+                            className="conversation-time"
+                            dateTime={g.last_at ?? g.created_at ?? undefined}
+                            title={g.last_at ? undefined : '建群时间'}
+                          >
+                            {chatListTimeLabel(g.last_at ?? g.created_at ?? '')}
+                          </time>
+                        ) : null}
+                      </div>
                       {summary && <p className="conversation-summary">{summary}</p>}
                     </div>
                     {g.unread_count > 0 && (

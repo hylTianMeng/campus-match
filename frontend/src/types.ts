@@ -190,6 +190,7 @@ export interface ChatSummary {
   read_only: boolean;
   dissolved_at: string | null;
   retention_until: string | null;
+  created_at: string | null;
   last_id: number | null;
   last_body: string | null;
   last_at: string | null;
