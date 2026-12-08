@@ -193,6 +193,9 @@ export interface ChatSummary {
   last_id: number | null;
   last_body: string | null;
   last_at: string | null;
+  last_sender_id: number | null;
+  last_sender_name: string | null;
+  last_recalled_at: string | null;
   unread_count: number;
 }
 export interface ChatMember {

@@ -149,7 +149,9 @@ def conversations(user=Depends(current_user), db=Depends(get_db_readonly)):
         peer = db.execute('SELECT * FROM users WHERE id=?', (row['peer'],)).fetchone()
         result.append({'peer': {'id': peer['id'], 'name': peer['name']},
                        'last': {'body': '[已撤回]' if row['recalled_at'] else (row['body'] or '[附件]'),
-                                'created_at': row['created_at']},
+                                'created_at': row['created_at'],
+                                'sender_id': row['sender_id'],
+                                'recalled_at': row['recalled_at']},
                        'unread_count': row['unread_count']})
     return result
 

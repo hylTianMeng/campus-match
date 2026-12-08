@@ -1390,6 +1390,9 @@ def test_dm_recall_masks_body_and_expires_after_window(client):
     login(client, "chen")
     rows = client.get(f"/api/messages/{me['id']}").json()
     assert rows[0]["body"] == "" and rows[0]["recalled_at"]
+    # 会话摘要带上发送者与撤回标记，供前端显示「你/某某 撤回了一条消息」。
+    summary = client.get("/api/conversations").json()[0]["last"]
+    assert summary["sender_id"] == me["id"] and "recalled_at" in summary
 
 
 
@@ -1416,8 +1419,10 @@ def test_group_recall_only_sender_and_masks_for_members(client):
     login(client, "shen")
     other_row = client.get(f"/api/chats/{chat_id}/messages").json()[0]
     assert other_row["body"] == "" and other_row["recalled_at"]
-    # 群聊会话摘要不暴露撤回内容。
-    assert client.get("/api/chats").json()[0]["last_body"] == "[已撤回]"
+    # 群聊会话摘要带发送者与撤回标记，前端据此显示「你/某某 撤回了一条消息」。
+    summary = client.get("/api/chats").json()[0]
+    assert summary["last_recalled_at"] and summary["last_sender_id"] == sender_row["sender_id"]
+    assert summary["last_sender_name"] == "陈书宁"
 
 
 def test_chat_message_single_side_delete(client):

@@ -1581,6 +1581,18 @@ dialog .actions {
   text-decoration: none;
   color: inherit;
 }
+.conversations .row .grow {
+  min-width: 0;
+}
+.conversation-summary {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 1050px) {
   .person-grid {
     grid-template-columns: 1fr;

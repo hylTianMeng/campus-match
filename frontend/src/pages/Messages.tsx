@@ -161,6 +161,23 @@ export { MessageBody } from '../components/MessageBody';
 interface Conversation {
   peer: Person;
   unread_count: number;
+  last?: {
+    body: string;
+    created_at: string;
+    sender_id?: number;
+    recalled_at?: string | null;
+  } | null;
+}
+
+/** 会话列表摘要：折叠换行与连续空白，只保留单行纯文本。 */
+function messageSummary(body?: string | null): string | undefined {
+  const text = body?.replace(/\s+/g, ' ').trim();
+  return text || undefined;
+}
+
+/** 最后一条是撤回消息时，摘要显示撤回提示而不是原文。 */
+function recallSummary(senderName: string | undefined | null, own: boolean): string {
+  return own ? '你撤回了一条消息' : `${senderName || '对方'} 撤回了一条消息`;
 }
 interface ConversationInfo extends Person {
   blocked_by_me: boolean;
@@ -391,6 +408,9 @@ export function Chats() {
             </span>
             <div className="grow">
               <h3>系统通知</h3>
+              <p className="conversation-summary">
+                {unread.data?.notices ? `${unread.data.notices} 条未读通知` : '暂无新通知'}
+              </p>
             </div>
             {!!unread.data?.notices && (
               <span
@@ -401,24 +421,32 @@ export function Chats() {
               </span>
             )}
           </Link>
-          {conversations.data?.map((c) => (
-            <Link
-              className={'row' + (peerId === c.peer.id ? ' active' : '')}
-              aria-current={peerId === c.peer.id ? 'page' : undefined}
-              key={c.peer.id}
-              to={'/chats?peer=' + c.peer.id}
-            >
-              <span className="avatar">{c.peer.name[0]}</span>
-              <div className="grow">
-                <h3>{c.peer.name}</h3>
-              </div>
-              {c.unread_count > 0 && (
-                <span className="conversation-unread" aria-label={c.unread_count + ' 条未读消息'}>
-                  {c.unread_count}
-                </span>
-              )}
-            </Link>
-          ))}
+          {conversations.data?.map((c) => {
+            const summary = c.last
+              ? c.last.recalled_at
+                ? recallSummary(c.peer.name, c.last.sender_id === user!.id)
+                : messageSummary(c.last.body)
+              : undefined;
+            return (
+              <Link
+                className={'row' + (peerId === c.peer.id ? ' active' : '')}
+                aria-current={peerId === c.peer.id ? 'page' : undefined}
+                key={c.peer.id}
+                to={'/chats?peer=' + c.peer.id}
+              >
+                <span className="avatar">{c.peer.name[0]}</span>
+                <div className="grow">
+                  <h3>{c.peer.name}</h3>
+                  {summary && <p className="conversation-summary">{summary}</p>}
+                </div>
+                {c.unread_count > 0 && (
+                  <span className="conversation-unread" aria-label={c.unread_count + ' 条未读消息'}>
+                    {c.unread_count}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
           {draftPeers.map((person) => (
             <Link
               key={person.id}
@@ -435,29 +463,35 @@ export function Chats() {
           {groups.data && groups.data.length > 0 && (
             <>
               <h2 className="conversation-list-title">组队群聊</h2>
-              {groups.data.map((g) => (
-                <Link
-                  key={'chat-' + g.id}
-                  className={'row' + (chatId === g.id ? ' active' : '')}
-                  to={'/chats?chat=' + g.id}
-                  aria-current={chatId === g.id ? 'page' : undefined}
-                >
-                  <span className="avatar" aria-hidden="true">
-                    群
-                  </span>
-                  <div className="grow">
-                    <h3>{g.title}</h3>
-                  </div>
-                  {g.unread_count > 0 && (
-                    <span
-                      className="conversation-unread"
-                      aria-label={g.unread_count + ' 条未读群聊消息'}
-                    >
-                      {g.unread_count}
+              {groups.data.map((g) => {
+                const summary = g.last_recalled_at
+                  ? recallSummary(g.last_sender_name, g.last_sender_id === user!.id)
+                  : messageSummary(g.last_body);
+                return (
+                  <Link
+                    key={'chat-' + g.id}
+                    className={'row' + (chatId === g.id ? ' active' : '')}
+                    to={'/chats?chat=' + g.id}
+                    aria-current={chatId === g.id ? 'page' : undefined}
+                  >
+                    <span className="avatar" aria-hidden="true">
+                      群
                     </span>
-                  )}
-                </Link>
-              ))}
+                    <div className="grow">
+                      <h3>{g.title}</h3>
+                      {summary && <p className="conversation-summary">{summary}</p>}
+                    </div>
+                    {g.unread_count > 0 && (
+                      <span
+                        className="conversation-unread"
+                        aria-label={g.unread_count + ' 条未读群聊消息'}
+                      >
+                        {g.unread_count}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
             </>
           )}
         </aside>

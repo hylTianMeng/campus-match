@@ -147,6 +147,22 @@ def my_chats(user=Depends(current_user), db=Depends(get_db_readonly)):
                      SELECT d.message_id FROM chat_message_deletions d
                      WHERE d.chat_id=c.id AND d.user_id=m.user_id
                  ) ORDER BY id DESC LIMIT 1) AS last_at,
+               (SELECT sender_id FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
+                 AND x.id NOT IN (
+                     SELECT d.message_id FROM chat_message_deletions d
+                     WHERE d.chat_id=c.id AND d.user_id=m.user_id
+                 ) ORDER BY id DESC LIMIT 1) AS last_sender_id,
+               (SELECT u.name FROM chat_messages x JOIN users u ON u.id=x.sender_id
+                 WHERE x.chat_id=c.id AND x.id>m.history_after_id
+                 AND x.id NOT IN (
+                     SELECT d.message_id FROM chat_message_deletions d
+                     WHERE d.chat_id=c.id AND d.user_id=m.user_id
+                 ) ORDER BY x.id DESC LIMIT 1) AS last_sender_name,
+               (SELECT recalled_at FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
+                 AND x.id NOT IN (
+                     SELECT d.message_id FROM chat_message_deletions d
+                     WHERE d.chat_id=c.id AND d.user_id=m.user_id
+                 ) ORDER BY id DESC LIMIT 1) AS last_recalled_at,
                (SELECT count(*) FROM chat_messages x
                  WHERE x.chat_id=c.id AND x.id>max(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
                    AND x.id NOT IN (
