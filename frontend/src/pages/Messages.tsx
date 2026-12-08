@@ -179,6 +179,10 @@ function messageSummary(body?: string | null): string | undefined {
 function recallSummary(senderName: string | undefined | null, own: boolean): string {
   return own ? '你撤回了一条消息' : `${senderName || '对方'} 撤回了一条消息`;
 }
+/** 未读角标文本：超过 99 显示 99+，真实数量保留在可访问描述中。 */
+function unreadBadge(count: number): string {
+  return count > 99 ? '99+' : String(count);
+}
 interface ConversationInfo extends Person {
   blocked_by_me: boolean;
   can_message: boolean;
@@ -420,18 +424,21 @@ export function Chats() {
                   </time>
                 )}
               </div>
-              <p className="conversation-summary">
-                {unread.data?.notices ? `${unread.data.notices} 条未读通知` : '暂无新通知'}
-              </p>
+              <div className="conversation-foot">
+                <p className="conversation-summary">
+                  {unread.data?.notices ? `${unread.data.notices} 条未读通知` : '暂无新通知'}
+                </p>
+                {!!unread.data?.notices && (
+                  <span
+                    className="conversation-unread"
+                    aria-label={unread.data.notices + ' 条未读通知'}
+                    title={unread.data.notices + ' 条未读通知'}
+                  >
+                    {unreadBadge(unread.data.notices)}
+                  </span>
+                )}
+              </div>
             </div>
-            {!!unread.data?.notices && (
-              <span
-                className="conversation-unread"
-                aria-label={unread.data.notices + ' 条未读通知'}
-              >
-                {unread.data.notices}
-              </span>
-            )}
           </Link>
           {conversations.data?.map((c) => {
             const summary = c.last
@@ -456,13 +463,19 @@ export function Chats() {
                       </time>
                     )}
                   </div>
-                  {summary && <p className="conversation-summary">{summary}</p>}
+                  <div className="conversation-foot">
+                    {summary && <p className="conversation-summary">{summary}</p>}
+                    {c.unread_count > 0 && (
+                      <span
+                        className="conversation-unread"
+                        aria-label={c.unread_count + ' 条未读消息'}
+                        title={c.unread_count + ' 条未读消息'}
+                      >
+                        {unreadBadge(c.unread_count)}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                {c.unread_count > 0 && (
-                  <span className="conversation-unread" aria-label={c.unread_count + ' 条未读消息'}>
-                    {c.unread_count}
-                  </span>
-                )}
               </Link>
             );
           })}
@@ -509,16 +522,19 @@ export function Chats() {
                           </time>
                         ) : null}
                       </div>
-                      {summary && <p className="conversation-summary">{summary}</p>}
+                      <div className="conversation-foot">
+                        {summary && <p className="conversation-summary">{summary}</p>}
+                        {g.unread_count > 0 && (
+                          <span
+                            className="conversation-unread"
+                            aria-label={g.unread_count + ' 条未读群聊消息'}
+                            title={g.unread_count + ' 条未读群聊消息'}
+                          >
+                            {unreadBadge(g.unread_count)}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    {g.unread_count > 0 && (
-                      <span
-                        className="conversation-unread"
-                        aria-label={g.unread_count + ' 条未读群聊消息'}
-                      >
-                        {g.unread_count}
-                      </span>
-                    )}
                   </Link>
                 );
               })}

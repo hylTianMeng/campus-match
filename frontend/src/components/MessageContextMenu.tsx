@@ -72,45 +72,55 @@ export function MessageContextMenu<T extends { id: number; created_at: string }>
   const { toast } = useSession();
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  // 举报弹窗挂在菜单内部，弹窗打开期间菜单必须保持挂载，否则弹窗会随菜单一起被卸载。
+  const [reporting, setReporting] = useState(false);
   const openedAt = useRef(0);
 
   useEffect(() => {
     if (target) openedAt.current = Date.now();
+    else setReporting(false);
   }, [target]);
 
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element || !target) return;
+    if (!element || !target || reporting) return;
     const box = element.getBoundingClientRect();
     element.style.left = Math.max(8, Math.min(target.x, window.innerWidth - box.width - 8)) + 'px';
     element.style.top = Math.max(8, Math.min(target.y, window.innerHeight - box.height - 8)) + 'px';
-  }, [target]);
+  }, [target, reporting]);
 
   useEffect(() => {
     if (!target) return;
     setBusy(false);
     function onPointer(event: Event) {
+      if (reporting) return;
       if (ref.current && !ref.current.contains(event.target as Node)) onClose();
     }
     function onEsc(event: globalThis.KeyboardEvent) {
+      if (reporting) return;
       if (event.key === 'Escape') onClose();
     }
     // 右键聚焦消息时浏览器会补一次滚动事件，短暂忽略，避免菜单刚打开就被关掉。
     function onScroll() {
+      if (reporting) return;
       if (Date.now() - openedAt.current < 350) return;
+      onClose();
+    }
+    function onResize() {
+      if (reporting) return;
       onClose();
     }
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onEsc);
-    window.addEventListener('resize', onClose);
+    window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onEsc);
-      window.removeEventListener('resize', onClose);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll, true);
     };
-  }, [target, onClose]);
+  }, [target, onClose, reporting]);
 
   if (!target) return null;
   // 仍可撤回时只给撤回；已超时或已撤回则只给删除，避免误删。
@@ -137,7 +147,11 @@ export function MessageContextMenu<T extends { id: number; created_at: string }>
           type={reportType}
           targetId={target.message.id}
           triggerClassName="msg-dot-item"
-          onOpen={onClose}
+          onOpen={() => setReporting(true)}
+          onClosed={() => {
+            setReporting(false);
+            onClose();
+          }}
         />
       )}
       {showRecall && (

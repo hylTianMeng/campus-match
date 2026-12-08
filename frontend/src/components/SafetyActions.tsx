@@ -8,17 +8,24 @@ export function ReportButton({
   targetId,
   triggerClassName,
   onOpen,
+  onClosed,
 }: {
   type: 'post' | 'user' | 'message' | 'chat_message';
   targetId: number;
   triggerClassName?: string;
   onOpen?: () => void;
+  onClosed?: () => void;
 }) {
   const { user, toast } = useSession();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // 关闭时必须通知外部：右键菜单里的举报按钮依赖它把自己一并收起。
+  const close = () => {
+    setOpen(false);
+    onClosed?.();
+  };
   if (!user?.verified || user.banned) return null;
   return (
     <>
@@ -35,7 +42,7 @@ export function ReportButton({
         举报
       </button>
       {open && (
-        <Modal title="提交举报" onClose={() => !busy && setOpen(false)}>
+        <Modal title="提交举报" onClose={() => !busy && close()}>
           <p style={{ margin: '16px 0' }}>举报将交由管理员人工核实。请说明具体问题。</p>
           <form
             onSubmit={async (e) => {
@@ -44,9 +51,9 @@ export function ReportButton({
               setError('');
               try {
                 await write('/reports', 'POST', { target_type: type, target_id: targetId, reason });
-                setOpen(false);
                 setReason('');
                 toast('举报已提交，可在我的举报查看进展');
+                close();
               } catch (e) {
                 setError((e as Error).message);
               } finally {

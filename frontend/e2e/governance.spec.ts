@@ -37,14 +37,14 @@ test('personal message deletion, hiding, sharing and bilateral messaging restric
   await chen.getByLabel('分享我的招募').selectOption(String(post.id));
   await chen.getByRole('button', { name: '发送', exact: true }).click();
   await expect(chen.locator('.message').last().getByRole('link')).toBeVisible();
-  await chen.getByRole('button', { name: '消息操作', exact: true }).last().click();
-  await chen.getByRole('menuitem', { name: '删除', exact: true }).click();
-  await chen.getByRole('button', { name: '确认删除消息' }).click();
-  await expect(chen.getByRole('heading', { name: '还没有消息' })).toBeVisible();
   await shen.goto('/#/chats?peer=2');
   await expect(shen.locator('.message').last().getByRole('link')).toBeVisible();
   await shen.locator('.message').last().getByRole('link').click();
   await expect(shen.getByRole('heading', { name: post.title, exact: true })).toBeVisible();
+  // 撤回自己刚发出的消息：撤回窗口内右键菜单只提供撤回，不再弹确认框。
+  await chen.locator('.chat-message').last().click({ button: 'right' });
+  await chen.locator('.msg-context-menu').getByRole('menuitem', { name: '撤回' }).click();
+  await expect(chen.locator('.chat-recalled')).toContainText('你撤回了一条消息');
   await shen.goto('/#/chats?peer=2');
   await shen.getByRole('button', { name: '隐藏会话', exact: true }).click();
   await shen.getByRole('button', { name: '确认隐藏会话' }).click();
@@ -94,8 +94,8 @@ test('message report → audited evidence → moderation → private notificatio
   await sender.getByRole('button', { name: '发送', exact: true }).click();
   await expect(sender.locator('.message').last()).toContainText('需要人工核实的消息');
   await reporter.goto('/#/chats?peer=4');
-  await reporter.getByRole('button', { name: '消息操作', exact: true }).last().click();
-  await reporter.getByRole('button', { name: '举报', exact: true }).click();
+  await reporter.locator('.chat-message').last().click({ button: 'right' });
+  await reporter.locator('.msg-context-menu').getByRole('menuitem', { name: '举报' }).click();
   await reporter.getByLabel('举报理由').fill('内部证据：需要人工核实的消息');
   await reporter.getByRole('button', { name: '提交举报', exact: true }).click();
   await expect(reporter.getByRole('status')).toContainText('举报已提交');
