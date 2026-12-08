@@ -1553,8 +1553,8 @@ dialog .actions {
   width: 100%;
 }
 .conversations .pinned {
-  background: #faf7fc;
-  border-radius: 5px;
+  background: transparent;
+  border-radius: 8px;
 }
 /* 抽屉下拉动画与只读会话 */
 @keyframes drawerDrop {
@@ -1577,10 +1577,9 @@ dialog .actions {
   margin-top: 12px;
   background: #fbf9fc;
 }
+/* 选中态用浅紫填充，不再整圈描边；键盘焦点由全局 :focus-visible 负责。 */
 .conversations .row.active {
-  background: #f1e9f7;
-  outline: 1px solid #a371b8;
-  outline-offset: -1px;
+  background: var(--light);
   border-radius: 8px;
 }
 .conversations a.row {
@@ -1588,6 +1587,11 @@ dialog .actions {
   gap: 12px;
   text-decoration: none;
   color: inherit;
+  border-radius: 8px;
+  border-bottom-color: #f1edf5;
+}
+.conversations a.row:hover:not(.active) {
+  background: #f8f4fb;
 }
 .conversations .row .grow {
   min-width: 0;
