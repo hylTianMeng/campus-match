@@ -32,7 +32,7 @@ const message = (
   };
 };
 
-async function mockChats(page: Page, rows: Row[]) {
+async function mockChats(page: Page, rows: Row[], ownerId = 2) {
   await page.routeWebSocket('**/api/ws', () => {});
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
@@ -41,7 +41,7 @@ async function mockChats(page: Page, rows: Row[]) {
     if (path === '/auth/me')
       json = {
         id: 1,
-        name: '当前用户',
+        name: '林知夏',
         email: 'test@example.test',
         profile_complete: true,
         verified: true,
@@ -57,10 +57,11 @@ async function mockChats(page: Page, rows: Row[]) {
       json = {
         id: 2,
         title: '测试群',
-        owner: { id: 2 },
+        owner: { id: ownerId },
         members: [
-          { id: 2, name: '联系人2', is_owner: true, left: false },
+          { id: 2, name: '联系人2', is_owner: ownerId === 2, left: false },
           { id: 3, name: '联系人3', is_owner: false, left: false },
+          { id: 1, name: '林知夏', is_owner: ownerId === 1, left: false },
         ],
         can_send: true,
         history_after_id: 0,
@@ -130,6 +131,33 @@ test('群聊连续同人消息隐藏重复昵称，换人或时间分隔时恢�
   await expect(page.locator('.chat-message').nth(3)).toHaveClass(/grouped/);
   await expect(page.locator('.chat-message').nth(4)).not.toHaveClass(/grouped/);
   await expect(page.locator('.chat-message .msg-dot-btn')).toHaveCount(5);
+});
+
+test('群聊中自己的消息显示真实昵称，群主标签保留', async ({ page }) => {
+  const rows = [
+    message(1, '对方消息一', 2, '联系人2', 0),
+    message(2, '我的消息一', 1, '林知夏', 1),
+    message(3, '我的消息二', 1, '林知夏', 2),
+    message(4, '对方消息二', 3, '联系人3', 3),
+  ];
+  await mockChats(page, rows, 1);
+  await page.locator('.conversations a[href="#/chats?chat=2"]').click();
+  await expect(page.locator('.chat-body')).toContainText('对方消息二');
+
+  const own = page.locator('.chat-message.own');
+  await expect(own).toHaveCount(2);
+  // 自己的首条消息展示真实昵称与群主标签，连续消息不重复昵称。
+  await expect(own.first().locator('.message-sender')).toHaveText([/林知夏/]);
+  await expect(own.first().locator('.message-sender-owner')).toHaveText('群主');
+  await expect(own.nth(1).locator('.message-sender')).toHaveCount(0);
+  // 其他发送者与自己的首条消息按真实昵称展示。
+  await expect(page.locator('.message-sender')).toHaveText([/联系人2/, /林知夏/, '联系人3']);
+  // 头像、右对齐与操作权限保持不变。
+  await expect(own.locator('.chat-message-content > .avatar')).toHaveCount(2);
+  await expect(own.locator('.msg-dot-btn')).toHaveCount(2);
+  const ownBubble = await own.first().locator('.message').boundingBox();
+  const otherBubble = await page.locator('.chat-message').first().locator('.message').boundingBox();
+  expect(ownBubble!.x).toBeGreaterThan(otherBubble!.x);
 });
 
 test('长群昵称放在气泡上方，不再撑宽消息气泡', async ({ page }) => {
