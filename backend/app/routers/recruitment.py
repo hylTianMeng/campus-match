@@ -179,14 +179,15 @@ def search_suggestions(
         suggestions.append({"type": "query", "label": correction})
     posts = db.execute(
         matches + f"""
-        SELECT m.id,m.title,m.category FROM matches m
+        SELECT m.id,m.title,m.category,t.name AS topic_name FROM matches m
+        LEFT JOIN topics t ON t.id=m.topic_id
         ORDER BY {RELEVANCE_ORDER},m.created_at DESC,m.id DESC LIMIT 5
         """,
         params,
     ).fetchall()
     suggestions.extend({
         "type": "post", "id": row["id"], "label": row["title"],
-        "description": row["category"],
+        "description": " · ".join(filter(None, (row["category"], row["topic_name"]))),
     } for row in posts)
 
     term_cte = "WITH terms(term) AS (SELECT value FROM json_each(?)) "

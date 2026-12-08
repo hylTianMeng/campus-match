@@ -85,7 +85,7 @@ def matching_posts(visibility, terms, category="", tag="", semantic=None, *, unt
             matches += " WHERE relevance>0"
     query = f"""WITH terms(term) AS (SELECT value FROM json_each(?)),
         candidates AS (
-            SELECT p.id, p.title, p.category, p.created_at, p.deadline, {score} AS relevance
+            SELECT p.id, p.title, p.category, p.topic_id, p.created_at, p.deadline, {score} AS relevance
             FROM posts p JOIN users u ON u.id=p.owner_id {topic_join}
             WHERE {' AND '.join(filters)}
         ),
