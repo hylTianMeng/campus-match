@@ -1,4 +1,4 @@
-from .academic import GRADES, display_grade
+from .academic import PROFILE_GRADES, display_grade
 from .schemas import ROLE_OPTIONS
 import hashlib
 import hmac
@@ -90,7 +90,7 @@ def public_user(user):
 
 def profile_complete(user):
     return bool(user["name"].strip() and user["dept"] in ROLE_OPTIONS["schools"]
-                and display_grade(user["year"]) in GRADES)
+                and display_grade(user["year"]) in PROFILE_GRADES)
 
 
 def require_profile(user=Depends(optional_user)):
