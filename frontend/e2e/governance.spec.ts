@@ -71,6 +71,9 @@ test('personal message deletion, hiding, sharing and bilateral messaging restric
   await shen.reload();
   await expect(chen.getByLabel('私信内容')).toBeEnabled();
   await expect(shen.getByLabel('私信内容')).toBeEnabled();
+  // 空白输入时发送按钮不可用，写入内容后恢复可用，说明双方限制都已解除。
+  await chen.getByLabel('私信内容').fill('解除拉黑后可以发送');
+  await shen.getByLabel('私信内容').fill('解除拉黑后可以回复');
   await expect(chen.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
   await expect(shen.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
   await first.close();
@@ -244,9 +247,11 @@ test('reference chat composer supports keyboard, IME, emoji and mobile layout', 
   await page.getByRole('button', { name: '插入 👋', exact: true }).click();
   await expect(input).toHaveValue('👋');
   await input.fill('   ');
-  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  await expect(send).toBeDisabled();
   const beforeEmptySend = await (await page.request.get('/api/messages/3')).json();
-  await page.getByRole('button', { name: '发送', exact: true }).click();
+  // 空白内容即使回车也不会产生消息。
+  await input.press('Enter');
   expect(await (await page.request.get('/api/messages/3')).json()).toEqual(beforeEmptySend);
   await page.getByRole('button', { name: '分享招募链接', exact: true }).click();
   await page.getByLabel('分享我的招募').press('Escape');
@@ -379,9 +384,12 @@ test('sending keeps a grey disabled composer and a fixed chat size', async ({ pa
     }));
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    const before = await sizes();
+    // 先按当前内容量取基准尺寸：输入框高度已随内容自适应，发送过程不应再改变布局。
     const text = '固定聊天区测试 ' + width + '\n' + '消息较长时应在内部滚动。'.repeat(60);
     await input.fill(text);
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveCSS('background-color', 'rgb(113, 61, 153)');
+    const before = await sizes();
     await send.click();
     await expect(input).toBeDisabled();
     await expect(send).toBeDisabled();
@@ -394,11 +402,16 @@ test('sending keeps a grey disabled composer and a fixed chat size', async ({ pa
     releaseSend!();
     await expect(input).toBeEnabled();
     await expect(input).toHaveValue('');
-    await expect(send).toBeEnabled();
-    await expect(send).toHaveCSS('background-color', 'rgb(113, 61, 153)');
-    await expect(input).toHaveCSS('background-color', 'rgb(254, 252, 255)');
+    // 输入框清空后发送按钮回到不可用的灰色状态。
+    await expect(send).toBeDisabled();
+    await expect(send).toHaveCSS('background-color', 'rgb(229, 231, 235)');
+    await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(page.locator('.composer')).toHaveCSS('background-color', 'rgb(254, 252, 255)');
     await expect(page.locator('.message').last()).toHaveText(text);
-    expect(await sizes()).toEqual(before);
+    // 发送成功后输入框回到初始高度，聊天面板本身高度保持不变。
+    const cleared = await sizes();
+    expect(cleared.chat).toBe(before.chat);
+    expect(cleared.input).toBe(96);
     await expect(page.locator('.composer')).toHaveAttribute('aria-busy', 'false');
   }
 });
@@ -432,10 +445,12 @@ test('a successful send restores the composer while message refresh is delayed',
   await expect.poll(() => Boolean(releaseRefresh)).toBe(true);
   await expect(input).toBeEnabled();
   await expect(input).toHaveValue('');
+  await expect(send).toBeDisabled();
+  await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(page.locator('.composer')).toHaveCSS('background-color', 'rgb(254, 252, 255)');
+  await input.fill('刷新期间可以继续输入');
   await expect(send).toBeEnabled();
   await expect(send).toHaveCSS('background-color', 'rgb(113, 61, 153)');
-  await expect(input).toHaveCSS('background-color', 'rgb(254, 252, 255)');
-  await input.fill('刷新期间可以继续输入');
   holdRefresh = false;
   releaseRefresh!();
   await expect(page.locator('.message').last()).toHaveText('发送成功后立即恢复输入');
@@ -444,7 +459,7 @@ test('a successful send restores the composer while message refresh is delayed',
   await expect(input).toHaveValue('');
   await expect(page.locator('.message').last()).toHaveText('刷新期间可以继续输入');
   await expect(input).toBeEnabled();
-  await expect(send).toBeEnabled();
+  await expect(send).toBeDisabled();
 });
 
 test('admin and student views do not offer blacklisting an administrator', async ({ browser }) => {

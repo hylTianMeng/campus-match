@@ -308,7 +308,7 @@ export function GroupChatView({
             ref={inputRef}
             aria-label="群聊内容"
             maxLength={4000}
-            placeholder={data.can_send ? '输入文字，或粘贴链接…' : '群聊当前转为只读'}
+            placeholder={data.can_send ? 'Enter 发送，Shift + Enter 换行' : '群聊当前转为只读'}
             value={body}
             disabled={composerDisabled}
             onChange={(e) => setBody(e.target.value)}
@@ -366,7 +366,6 @@ export function GroupChatView({
                 }}
               />
             </div>
-            <span className="composer-hint">Enter 发送，Shift + Enter 换行</span>
             <button
               className="btn composer-send"
               disabled={composerDisabled || (!body.trim() && !attachment)}

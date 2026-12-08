@@ -723,7 +723,7 @@ export function Chats() {
                     ref={inputRef}
                     aria-label="私信内容"
                     maxLength={4000}
-                    placeholder="输入文字，或粘贴链接…"
+                    placeholder="Enter 发送，Shift + Enter 换行"
                     value={body}
                     disabled={busy || !canMessage}
                     onChange={(e) => editBody(e.target.value)}
@@ -843,8 +843,10 @@ export function Chats() {
                         </div>
                       )}
                     </div>
-                    <span className="composer-hint">Enter 发送，Shift + Enter 换行</span>
-                    <button className="btn composer-send" disabled={busy || !canMessage}>
+                    <button
+                      className="btn composer-send"
+                      disabled={busy || !canMessage || (!body.trim() && !attachment)}
+                    >
                       <span aria-hidden="true">➤</span> 发送
                     </button>
                   </div>

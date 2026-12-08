@@ -59,7 +59,7 @@ test('输入框空态紧凑、随内容增高、超过上限内部滚动', async
   await expect.poll(height).toBeCloseTo(MIN, 0);
 
   // 多行按内容增长，但不超过上限。
-  await box.fill(Array.from({ length: 4 }, (_, i) => `第 ${i + 1} 行`).join('\n'));
+  await box.fill(Array.from({ length: 6 }, (_, i) => `第 ${i + 1} 行`).join('\n'));
   const grown = await height();
   expect(grown).toBeGreaterThan(MIN);
   await expect(box).toHaveCSS('overflow-y', 'hidden');
