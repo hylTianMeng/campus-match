@@ -408,7 +408,9 @@ export function Chats() {
             最近联系
           </h2>
           <Link
-            className={'row pinned' + (showNotices ? ' active' : '')}
+            className={
+              'row pinned' + (showNotices ? ' active' : '') + (unread.data?.notices ? ' unread' : '')
+            }
             to="/chats?view=notices"
             aria-current={showNotices ? 'page' : undefined}
           >
@@ -448,7 +450,9 @@ export function Chats() {
               : undefined;
             return (
               <Link
-                className={'row' + (peerId === c.peer.id ? ' active' : '')}
+                className={
+                  'row' + (peerId === c.peer.id ? ' active' : '') + (c.unread_count > 0 ? ' unread' : '')
+                }
                 aria-current={peerId === c.peer.id ? 'page' : undefined}
                 key={c.peer.id}
                 to={'/chats?peer=' + c.peer.id}
@@ -502,7 +506,9 @@ export function Chats() {
                 return (
                   <Link
                     key={'chat-' + g.id}
-                    className={'row' + (chatId === g.id ? ' active' : '')}
+                    className={
+                      'row' + (chatId === g.id ? ' active' : '') + (g.unread_count > 0 ? ' unread' : '')
+                    }
                     to={'/chats?chat=' + g.id}
                     aria-current={chatId === g.id ? 'page' : undefined}
                   >

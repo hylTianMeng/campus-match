@@ -791,6 +791,7 @@ td .btn {
 }
 .conversation-list-title {
   font-size: 15px;
+  font-weight: 600;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
@@ -1606,6 +1607,16 @@ dialog .actions {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 字重层级：已读 400 < 选中 500 < 未读 600（未读优先于选中）。 */
+.conversations .row h3 {
+  font-weight: 400;
+}
+.conversations .row.active h3 {
+  font-weight: 500;
+}
+.conversations .row.unread h3 {
+  font-weight: 600;
 }
 .conversation-time {
   flex-shrink: 0;
