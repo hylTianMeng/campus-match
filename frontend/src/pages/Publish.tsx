@@ -4,6 +4,7 @@ import { api, useData, write } from '../api';
 import { useSession } from '../context';
 import type { Draft, Post, PostInput, RoleInput, InformationItem, TopicSummary } from '../types';
 import { Header, Field, ErrorNote, LoadState, Modal, tagsFrom } from '../components/ui';
+import { AttachmentFile } from '../components/AttachmentFile';
 import { RestrictionEditor } from '../components/RoleRestrictions';
 const blankRole = (): RoleInput => ({ name: '', capacity: 1, description: '', tags: [] });
 const blankPost = (): PostInput => ({
@@ -26,6 +27,15 @@ function localDate(iso: string) {
   if (!iso || Number.isNaN(d.getTime())) return '';
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
+
+function RecruitmentAttachment({ id, filename }: { id: number; filename?: string }) {
+  const path = `/attachments/${id}`;
+  const metadata = useData<{ filename: string }>(filename ? null : path + '/metadata');
+  const name = filename || metadata.data?.filename;
+  if (!name) return <LoadState loading={metadata.loading} error={metadata.error} />;
+  return <AttachmentFile filename={name} url={'/api' + path} />;
+}
+
 export function Publish() {
   const options = useData<{ grades: string[]; schools: string[] }>('/role-options');
   const { id } = useParams(),
@@ -779,15 +789,30 @@ export function Publish() {
                   ) : item.type === 'link' ? (
                     <Field label="网址 *" id={`pf-item-${index}-content`}><input required type="url" placeholder="https://" maxLength={5000} style={markErr(`item-${index}-content`)} value={item.content} onChange={(e) => setItem(index, { content: e.target.value })} />{fieldErr(`item-${index}-content`)}</Field>
                   ) : (
-                    <Field label="附件内容 *" id={`pf-item-${index}-content`}>
-                      <input type="file" required={!item.attachment_id} accept=".pdf,.docx,.png,.jpg,.jpeg,.txt" style={markErr(`item-${index}-content`)} disabled={uploading || busy} onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void uploadFile(file, index);
-                        e.target.value = '';
-                      }} />
-                      {item.attachment_id && <p className="small">已上传：{attachmentNames[item.attachment_id] || `附件 #${item.attachment_id}`}</p>}
-                      {fieldErr(`item-${index}-content`)}
-                    </Field>
+                    <>
+                      <Field label="附件内容 *" id={`pf-item-${index}-content`}>
+                        <input
+                          type="file"
+                          required={!item.attachment_id}
+                          accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                          style={markErr(`item-${index}-content`)}
+                          disabled={uploading || busy}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) void uploadFile(file, index);
+                            e.target.value = '';
+                          }}
+                        />
+                        {fieldErr(`item-${index}-content`)}
+                      </Field>
+                      {item.attachment_id && (
+                        <RecruitmentAttachment
+                          key={item.attachment_id}
+                          id={item.attachment_id}
+                          filename={attachmentNames[item.attachment_id]}
+                        />
+                      )}
+                    </>
                   )}
                 </div>
               ))}
@@ -849,10 +874,15 @@ export function Publish() {
               )}
               {form.attachment_id && (
                 <div className="actions">
-                  <span className="small">已选：{form.attachment_name || '附件'}</span>
+                  <RecruitmentAttachment
+                    key={form.attachment_id}
+                    id={form.attachment_id}
+                    filename={attachmentNames[form.attachment_id]}
+                  />
                   <button
                     type="button"
                     className="link"
+                    disabled={uploading || busy}
                     onClick={() => {
                       set('attachment_id', null);
                       setForm((current) => ({ ...current, attachment_name: '' }));
