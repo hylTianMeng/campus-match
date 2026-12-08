@@ -12,7 +12,7 @@ from ..auth import (
     verify_password,
     token_hash,
 )
-from ..academic import GRADES, display_grade, enrollment_year
+from ..academic import GRADES, PROFILE_GRADES, display_grade, enrollment_year
 from ..schemas import ROLE_OPTIONS
 from ..schemas import Login, Profile, ChangePassword, AttachmentUpload
 from ..attachments import attachment_response, decode_attachment
@@ -117,9 +117,9 @@ def update_profile(data: Profile, user=Depends(student), db=write_db):
     year = data.year if "year" in data.model_fields_set else display_grade(user["year"])
     if dept not in ROLE_OPTIONS["schools"]:
         raise HTTPException(422, "请选择配置中的院系")
-    if year not in GRADES:
-        raise HTTPException(422, "请选择大一至大四")
-    stored_year = enrollment_year(year)
+    if year not in PROFILE_GRADES:
+        raise HTTPException(422, "请选择大一至大四或研究生")
+    stored_year = enrollment_year(year) if year in GRADES else year
     if data.resources is not None:
         resources = []
         ids = set()

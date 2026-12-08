@@ -1495,8 +1495,16 @@ def test_profile_academic_choices_and_rollover(client, monkeypatch):
     monkeypatch.setattr(academic, "academic_year", lambda day=None: 2026)
     login(client, "chen")
     profile = {"name": "测试学生", "dept": "环境学院", "year": "大三"}
-    assert client.patch("/api/auth/me", json=profile).json()["year"] == "大三"
-    for key, invalid in (("year", "研究生"), ("dept", "自定义学院")):
+    for year in ("大一", "大二", "大三", "大四", "研究生"):
+        response = client.patch("/api/auth/me", json={**profile, "year": year})
+        assert response.status_code == 200, response.text
+        assert response.json()["year"] == year
+        saved = client.get("/api/auth/me").json()
+        assert saved["year"] == year
+        assert saved["profile_complete"]
+    assert client.get("/api/people").status_code == 200
+    assert client.patch("/api/auth/me", json={"name": profile["name"]}).json()["year"] == "研究生"
+    for key, invalid in (("year", "大五"), ("dept", "自定义学院")):
         assert client.patch("/api/auth/me", json={**profile, key: invalid}).status_code == 422
     uid = client.get("/api/auth/me").json()["id"]
     with connect() as db:

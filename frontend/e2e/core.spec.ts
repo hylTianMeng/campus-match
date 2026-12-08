@@ -142,7 +142,7 @@ test('profile privacy, real messages and empty results', async ({ browser }) => 
   await b.close();
 });
 
-test('profile offers configured schools and four undergraduate grades', async ({ page }) => {
+test('profile offers configured schools and saves undergraduate and graduate grades', async ({ page }) => {
   await login(page, 'zhou');
   await page.goto('/#/profile');
   const school = page.getByRole('combobox', { name: '院系', exact: true });
@@ -159,7 +159,7 @@ test('profile offers configured schools and four undergraduate grades', async ({
   await expect(school).toHaveText('环境学院');
   await grade.click();
   await expect(search).toHaveCount(0);
-  await expect(page.getByRole('option')).toHaveText(['大一', '大二', '大三', '大四']);
+  await expect(page.getByRole('option')).toHaveText(['大一', '大二', '大三', '大四', '研究生']);
   await page.getByRole('option', { name: '大二' }).click();
   await grade.click();
   await grade.press('ArrowDown');
@@ -169,6 +169,13 @@ test('profile offers configured schools and four undergraduate grades', async ({
   await page.reload();
   await expect(school).toHaveText('环境学院');
   await expect(grade).toHaveText('大三');
+
+  await grade.click();
+  await page.getByRole('option', { name: '研究生', exact: true }).click();
+  await page.getByRole('button', { name: '保存资料' }).click();
+  await expect(page.getByText('资料已保存')).toBeVisible();
+  await page.reload();
+  await expect(grade).toHaveText('研究生');
 
   await page.setViewportSize({ width: 390, height: 660 });
   await school.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 80));

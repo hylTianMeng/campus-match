@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 GRADES = ("大一", "大二", "大三", "大四")
+PROFILE_GRADES = (*GRADES, "研究生")
 
 
 def academic_year(day=None):

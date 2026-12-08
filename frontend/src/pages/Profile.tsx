@@ -6,6 +6,9 @@ import type { User, ResourceItem } from '../types';
 import { Combobox } from '../components/Combobox';
 import { ResourceEditor } from '../components/ResourceEditor';
 import { Header, Field, ErrorNote, Modal, Avatar, tagsFrom } from '../components/ui';
+
+const PROFILE_GRADES = ['大一', '大二', '大三', '大四', '研究生'];
+
 export function Profile({ settings = false }: { settings?: boolean }) {
   const { user, setUser, toast } = useSession();
   const options = useData<{ schools: string[] }>(settings ? null : '/role-options');
@@ -61,7 +64,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdError, setPwdError] = useState('');
-  const valid = settings || (!!form.name.trim() && !!options.data?.schools.includes(form.dept) && ['大一', '大二', '大三', '大四'].includes(form.year));
+  const valid = settings || (!!form.name.trim() && !!options.data?.schools.includes(form.dept) && PROFILE_GRADES.includes(form.year));
   return (
     <>
       {!user!.profile_complete && <p className="notice" role="status">请完善年级和院系信息，以继续使用平台功能。</p>}
@@ -200,7 +203,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               <Combobox required label="院系" value={form.dept} options={options.data?.schools ?? []}
                 searchPlaceholder="搜索院系名称" disabled={!options.data}
                 onChange={dept => setForm({ ...form, dept })} />
-              <Combobox required label="年级" value={form.year} options={['大一', '大二', '大三', '大四']}
+              <Combobox required label="年级" value={form.year} options={PROFILE_GRADES}
                 onChange={year => setForm({ ...form, year })} />
               {options.error && <ErrorNote error={options.error.message} />}
               <Field label="技能与兴趣标签">
