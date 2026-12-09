@@ -1004,10 +1004,19 @@ interface Action {
   target_type: string;
   target_id: number;
   admin_id: number;
+  admin_name?: string;
+  target_name?: string;
   action: string;
   reason: string;
   created_at: string;
 }
+const ACTION_LABELS: Record<string, string> = {
+  ban: '封禁',
+  unban: '解封',
+  'take-down': '下架',
+  takedown: '下架',
+  restore: '恢复上架',
+};
 export function ActionHistory({ access = false }: { access?: boolean }) {
   const [page, setPage] = useState(0),
     data = useData<(Action & Audit)[]>(
@@ -1020,14 +1029,25 @@ export function ActionHistory({ access = false }: { access?: boolean }) {
       {data.data?.length === 0 && <Empty />}
       {data.data?.map((a, i) => (
         <div className="panel" key={i}>
-          <h3>
-            {access
-              ? '访问会话 #' + a.first_user_id + ' ↔ #' + a.second_user_id
-              : a.target_type + ' #' + a.target_id + ' · ' + a.action}
-          </h3>
-          <p>
-            管理员 #{a.admin_id} {a.admin_name} · {date(a.created_at)}
-          </p>
+          {access ? (
+            <>
+              <h3>
+                访问会话 #{a.first_user_id} ↔ #{a.second_user_id}
+              </h3>
+              <p>
+                管理员 #{a.admin_id} {a.admin_name} · {date(a.created_at)}
+              </p>
+            </>
+          ) : (
+            <>
+              <h3>
+                {`${a.target_type === 'post' ? '招募' : '用户'}「${a.target_name ?? ('#' + a.target_id)}」 · ${ACTION_LABELS[a.action] ?? a.action}`}
+              </h3>
+              <p>
+                {`管理员「${a.admin_name ?? ('#' + a.admin_id)}」 · ${date(a.created_at)}`}
+              </p>
+            </>
+          )}
           <div className="bodycopy">{a.reason}</div>
         </div>
       ))}

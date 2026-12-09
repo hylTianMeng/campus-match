@@ -256,10 +256,25 @@ def moderation_history(
         dict(r)
         for r in db.execute(
             """SELECT * FROM (
-        SELECT id,'user' AS target_type,target_user_id AS target_id,admin_id,action,reason,created_at FROM admin_actions
-        UNION ALL SELECT id,'post',post_id,admin_id,action,reason,created_at FROM post_actions
-        UNION ALL SELECT id,'post',post_id,admin_id,action,reason,created_at FROM admin_post_actions
-    ) ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?""",
+               SELECT a.id,'user' AS target_type,a.target_user_id AS target_id,
+                      a.admin_id,au.name AS admin_name,tu.name AS target_name,
+                      a.action,a.reason,a.created_at
+               FROM admin_actions a
+               JOIN users au ON au.id=a.admin_id
+               JOIN users tu ON tu.id=a.target_user_id
+               UNION ALL
+               SELECT p.id,'post',p.post_id,p.admin_id,au.name AS admin_name,
+                      po.title AS target_name,p.action,p.reason,p.created_at
+               FROM post_actions p
+               JOIN users au ON au.id=p.admin_id
+               LEFT JOIN posts po ON po.id=p.post_id
+               UNION ALL
+               SELECT ap.id,'post',ap.post_id,ap.admin_id,au.name AS admin_name,
+                      po.title AS target_name,ap.action,ap.reason,ap.created_at
+               FROM admin_post_actions ap
+               JOIN users au ON au.id=ap.admin_id
+               LEFT JOIN posts po ON po.id=ap.post_id
+            ) ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?""",
             (limit, offset),
         )
     ]
