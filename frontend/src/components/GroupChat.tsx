@@ -66,7 +66,7 @@ export function GroupChatView({
   const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
-  const [confirm, setConfirm] = useState<'delete' | 'dissolve'>();
+  const [confirm, setConfirm] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const messageMenu = useMessageContextMenu<ChatMessage>();
@@ -129,7 +129,7 @@ export function GroupChatView({
       toast('由于该群聊对应招募还未结束，无法删除');
       return;
     }
-    setConfirm('delete');
+    setConfirm(true);
   }
 
   async function recallMessage(message: ChatMessage) {
@@ -433,24 +433,13 @@ export function GroupChatView({
                 ))}
               </ul>
             </div>
-            <div className="chat-drawer-actions">
-              {data.is_owner && !data.dissolved && !data.read_only && (
-                <button
-                  className="btn secondary"
-                  onClick={() => {
-                    setActionError('');
-                    setConfirm('dissolve');
-                  }}
-                >
-                  解散群聊
-                </button>
-              )}
-              {!data.is_owner && (
+            {!data.is_owner && (
+              <div className="chat-drawer-actions">
                 <button className="btn danger" onClick={requestDelete}>
                   删除群聊
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </aside>
         </div>
       )}
@@ -462,14 +451,10 @@ export function GroupChatView({
         onRecall={(message) => recallMessage(message)}
       />
       {confirm && (
-        <Modal
-          title={confirm === 'delete' ? '删除群聊' : '解散群聊'}
-          onClose={() => !actionBusy && setConfirm(undefined)}
-        >
+        <Modal title="删除群聊" onClose={() => !actionBusy && setConfirm(false)}>
           <p style={{ margin: '18px 0' }}>
-            {confirm === 'delete'
-              ? '删除后该群聊将从你的消息中心移除。当所有成员都删除后，群聊记录将在服务器保留 7 天供管理员核查，之后彻底清除。'
-              : '解散后群聊立即转为只读，并从你的消息中心移除（对发布者等效于删除）；其他成员将收到通知，可各自删除该群聊。'}
+            删除后该群聊将从你的消息中心移除。当所有成员都删除后，群聊记录将在服务器保留 7
+            天供管理员核查，之后彻底清除。
           </p>
           <ErrorNote error={actionError} />
           <button
@@ -478,18 +463,12 @@ export function GroupChatView({
             onClick={async () => {
               setActionBusy(true);
               try {
-                if (confirm === 'delete') {
-                  await write('/chats/' + chatId, 'DELETE');
-                  chatCache.invalidate('group', chatId);
-                  onClose();
-                } else if (confirm === 'dissolve') {
-                  await write('/chats/' + chatId + '/dissolve');
-                  chatCache.invalidate('group', chatId);
-                  info.refresh();
-                }
-                setConfirm(undefined);
+                await write('/chats/' + chatId, 'DELETE');
+                chatCache.invalidate('group', chatId);
+                onClose();
+                setConfirm(false);
                 refreshInbox();
-                toast(confirm === 'delete' ? '群聊已删除' : '群聊已解散');
+                toast('群聊已删除');
               } catch (e) {
                 setActionError((e as Error).message);
               } finally {
@@ -497,7 +476,7 @@ export function GroupChatView({
               }
             }}
           >
-            确认{confirm === 'delete' ? '删除' : '解散'}
+            确认删除
           </button>
         </Modal>
       )}

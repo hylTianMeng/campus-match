@@ -32,6 +32,7 @@ async function openGroup(page: Page, title: string, info: Partial<Info>) {
           { id: 4, name: '沈亦舟', is_owner: false, left: true },
         ],
         can_send: true,
+        is_owner: true,
         history_after_id: 0,
         ...info,
       };
@@ -89,6 +90,16 @@ test('只读等状态提示仍单独展示，成员数照常显示', async ({ pa
   await expect(page.locator('.chat-restriction')).toBeVisible();
   await expect(page.locator('.chat-restriction')).toContainText('只读');
   await expect(page.locator('.chathead .chat-members')).toHaveText('2 位成员');
+});
+
+test('群聊侧栏不再提供解散入口，普通成员仍可自行删除群聊', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openGroup(page, '周末读书会', { is_owner: false, can_delete: true });
+
+  await page.getByRole('button', { name: '群聊信息与操作' }).click();
+  await expect(page.getByRole('heading', { name: '群聊信息' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '解散群聊' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '删除群聊' })).toBeVisible();
 });
 
 test('群聊「⋯」默认无底色，悬停时与关闭按钮同样显示方正圆角底色', async ({ page }) => {
