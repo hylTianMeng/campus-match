@@ -434,7 +434,10 @@ export function Chats() {
   return (
     <>
       <Header title="消息中心" />
-      <LoadState {...conversations} retry={conversations.refresh} />
+      {/* 加载中不再插入整块占位，避免面板出现后被挤下的布局跳动；只在出错时提示。 */}
+      {conversations.error && (
+        <LoadState loading={false} error={conversations.error} retry={conversations.refresh} />
+      )}
       <div
         className={
           'panel chat ' +

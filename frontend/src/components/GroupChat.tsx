@@ -181,9 +181,10 @@ export function GroupChatView({
           <h3 title={data ? data.title : (title ?? '群聊')}>
             {data ? data.title : (title ?? '群聊')}
           </h3>
-          {data && (
-            <span className="chat-members">{activeMembers.length} 位成员</span>
-          )}
+          {/* 成员数行始终占位，避免信息加载完成后撑高标题栏造成布局跳动。 */}
+          <span className="chat-members">
+            {data ? `${activeMembers.length} 位成员` : '\u00a0'}
+          </span>
         </div>
         <div className="actions">
           {showCountdown && (
