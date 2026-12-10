@@ -32,10 +32,18 @@ test('organizer identity, direct theme publishing, information editing and revie
     await admin.goto('/#/admin/organizers');
     await admin.getByRole('button', { name: '通过', exact: true }).click();
     let dialog = admin.getByRole('dialog');
+    await dialog.getByLabel('身份有效天数（从本次操作起）').fill('30');
     await dialog.getByLabel('审核 / 操作原因').fill('已核实官方团队身份');
     await dialog.getByRole('button', { name: '确认', exact: true }).click();
     await expect(dialog).not.toBeVisible();
+    await admin.getByRole('button', { name: '调整有效期', exact: true }).click();
+    dialog = admin.getByRole('dialog');
+    await dialog.getByLabel('身份有效天数（从本次操作起）').fill('90');
+    await dialog.getByLabel('审核 / 操作原因').fill('调整本学期身份有效期');
+    await dialog.getByRole('button', { name: '确认', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
     await owner.reload();
+    await expect(owner.getByText(/有效期至：/).first()).toBeVisible();
     await owner.getByRole('button', { name: '创建官方主题' }).click();
     dialog = owner.getByRole('dialog');
     await dialog.getByRole('combobox', { name: '分类', exact: true }).selectOption('课程项目');
@@ -64,7 +72,9 @@ test('organizer identity, direct theme publishing, information editing and revie
     await dialog.getByRole('button', { name: '发布主题', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     const allTopics = await adminContext.request.get('/api/admin/topics');
-    const source = (await allTopics.json()).find((t: { name: string }) => t.name === '端到端同课程别称');
+    const source = (await allTopics.json()).find(
+      (t: { name: string }) => t.name === '端到端同课程别称',
+    );
     expect(source.manager).toBeNull();
     const post = await adminContext.request.post('/api/posts', {
       data: {

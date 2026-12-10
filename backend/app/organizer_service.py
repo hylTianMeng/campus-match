@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from .db import now
 
@@ -5,18 +6,26 @@ from .db import now
 def migrate_organizers(db):
     from pathlib import Path
     for table, columns in {
-        'users': {'is_organizer': 'INTEGER NOT NULL DEFAULT 0', 'organization': "TEXT NOT NULL DEFAULT ''", 'organizer_title': "TEXT NOT NULL DEFAULT ''"},
+        'users': {'is_organizer': 'INTEGER NOT NULL DEFAULT 0', 'organization': "TEXT NOT NULL DEFAULT ''", 'organizer_title': "TEXT NOT NULL DEFAULT ''", 'organizer_expires_at': 'TEXT'},
         'topics': {'description': "TEXT NOT NULL DEFAULT ''", 'official_url': "TEXT NOT NULL DEFAULT ''", 'manager_id': 'INTEGER REFERENCES users(id)', 'certification': "TEXT NOT NULL DEFAULT ''", 'certified_at': 'TEXT', 'certified_by': 'INTEGER REFERENCES users(id)'},
     }.items():
         existing = {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}
         for name, definition in columns.items():
             if name not in existing:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {name} {definition}')
+    db.execute('UPDATE users SET organizer_expires_at=? WHERE is_organizer=1 AND organizer_expires_at IS NULL',
+               ((datetime.now(timezone.utc) + timedelta(days=365)).isoformat(),))
     db.executescript((Path(__file__).parent / 'organizers.sql').read_text(encoding='utf-8'))
 
 
 def active_organizer(user):
-    return bool(user and user['is_organizer'] and not user['banned'] and not user['deleted_at'])
+    if not user or not user['is_organizer'] or user['banned'] or user['deleted_at'] or not user['organizer_expires_at']:
+        return False
+    try:
+        expires = datetime.fromisoformat(user['organizer_expires_at'])
+        return expires.tzinfo is not None and expires > datetime.now(timezone.utc)
+    except ValueError:
+        return False
 
 
 def require_organizer(user):

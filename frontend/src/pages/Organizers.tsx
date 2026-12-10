@@ -35,8 +35,10 @@ interface Organizer {
   name: string;
   organization: string;
   organizer_title: string;
+  organizer_expires_at: string;
 }
 interface OrganizerHome {
+  expires_at: string | null;
   active: boolean;
   organization: string;
   title: string;
@@ -111,9 +113,18 @@ export function Organizers() {
             {home.data.active ? (
               <p>
                 {home.data.organization} · {home.data.title}
+                <br />
+                有效期至：
+                {home.data.expires_at && new Date(home.data.expires_at).toLocaleString('zh-CN')}
               </p>
             ) : (
               <>
+                {home.data.expires_at && (
+                  <p>
+                    原身份已失效，有效期至：{new Date(home.data.expires_at).toLocaleString('zh-CN')}
+                    。可重新申请或联系管理员续期。
+                  </p>
+                )}
                 <p className="muted">
                   适用于赛事主办方、学生组织、课程助教和实验室等。证明链接和附件仅本人及管理员可查看。
                 </p>
@@ -211,7 +222,15 @@ export function Organizers() {
   );
 }
 
-export function CreateTopic({ onClose, onSaved, official = true }: { onClose: () => void; onSaved: () => void; official?: boolean }) {
+export function CreateTopic({
+  onClose,
+  onSaved,
+  official = true,
+}: {
+  onClose: () => void;
+  onSaved: () => void;
+  official?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -249,7 +268,9 @@ export function CreateTopic({ onClose, onSaved, official = true }: { onClose: ()
           <input name="official_url" type="url" maxLength={1000} />
         </Field>
         <p className="muted small">
-          {official ? '发布后直接显示组织方认证。若同名同届主题已存在，请使用可区分的官方名称，再申请合并。' : '无需发布招募或指定负责人。创建后可在主题详情中编辑资料，并设置平台认证。'}
+          {official
+            ? '发布后直接显示组织方认证。若同名同届主题已存在，请使用可区分的官方名称，再申请合并。'
+            : '无需发布招募或指定负责人。创建后可在主题详情中编辑资料，并设置平台认证。'}
         </p>
         <ErrorNote error={error} />
         <button className="btn" disabled={busy}>
@@ -523,10 +544,12 @@ export function OrganizerAdmin() {
   const data = useData<OrganizerAdminData>('/admin/organizers');
   const [operation, setOperation] = useState<{ path: string; label: string; approve?: boolean }>();
   const [reason, setReason] = useState('');
+  const [validDays, setValidDays] = useState(365);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   function choose(path: string, label: string, approve?: boolean) {
     setReason('');
+    setValidDays(365);
     setError('');
     setOperation({ path, label, approve });
   }
@@ -536,11 +559,14 @@ export function OrganizerAdmin() {
     setBusy(true);
     setError('');
     try {
-      await write(
-        operation.path,
-        'POST',
-        operation.approve === undefined ? { reason } : { reason, approve: operation.approve },
-      );
+      await write(operation.path, 'POST', {
+        reason,
+        ...(operation.approve !== undefined ? { approve: operation.approve } : {}),
+        ...((operation.path.includes('/organizer-requests/') && operation.approve) ||
+        operation.path.endsWith('/validity')
+          ? { valid_days: validDays }
+          : {}),
+      });
       setOperation(undefined);
       data.refresh();
     } catch (e) {
@@ -614,12 +640,23 @@ export function OrganizerAdmin() {
         ))}
       </section>
       <section className="panel">
-        <h2>有效组织者</h2>
+        <h2>组织者有效期管理</h2>
         {data.data?.organizers.map((o) => (
           <div className="between" key={o.id}>
             <p>
               {o.name} · {o.organization} · {o.organizer_title}
+              <br />
+              {new Date(o.organizer_expires_at).getTime() <= Date.now() ? '已到期' : '有效'} ·
+              有效期至：{new Date(o.organizer_expires_at).toLocaleString('zh-CN')}
             </p>
+            <button
+              className="btn secondary"
+              onClick={() =>
+                choose('/admin/organizers/' + o.id + '/validity', '调整组织者身份有效期')
+              }
+            >
+              调整有效期
+            </button>
             <button
               className="btn secondary"
               onClick={() =>
@@ -684,6 +721,21 @@ export function OrganizerAdmin() {
       {operation && (
         <Modal title={operation.label} onClose={() => !busy && setOperation(undefined)}>
           <form onSubmit={submit}>
+            {((operation.path.includes('/organizer-requests/') && operation.approve) ||
+              operation.path.endsWith('/validity')) && (
+              <Field label="身份有效天数（从本次操作起）">
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={3650}
+                  step={1}
+                  value={validDays}
+                  onChange={(e) => setValidDays(Number(e.target.value))}
+                />
+                <span className="muted">可设置 1–3650 天，到期自动失效。</span>
+              </Field>
+            )}
             <Field label="审核 / 操作原因">
               <textarea
                 required

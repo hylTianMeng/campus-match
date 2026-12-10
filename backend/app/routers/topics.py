@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import admin, optional_user
+from ..organizer_service import active_organizer
 from ..db import write_db, get_db_readonly, now
 from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge
 from ..services import post_view
@@ -177,7 +178,7 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
     return {
         "topic": topic_payload(topic, db),
         "can_edit": bool(user and not user['banned'] and (user['is_admin'] or (
-            user['is_organizer'] and topic['manager_id'] == user['id'] and topic['status'] == 'active'))),
+            active_organizer(user) and topic['manager_id'] == user['id'] and topic['status'] == 'active'))),
         "merged_into_id": None,
         "recruitment_count": len(rows),
         "posts": [post_view(db, post, user) for post in rows],

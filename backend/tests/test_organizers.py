@@ -14,7 +14,7 @@ def identity(client, name='chen'):
     assert r.status_code == 201, r.text
     request_id = r.json()['id']
     login(client, 'lin')
-    r = client.post(f'/api/admin/organizer-requests/{request_id}/review', json={'approve': True, 'reason': '已核实身份'})
+    r = client.post(f'/api/admin/organizer-requests/{request_id}/review', json={'approve': True, 'reason': '已核实身份', 'valid_days': 365})
     assert r.status_code == 200, r.text
     login(client, name)
     return request_id
@@ -24,6 +24,60 @@ def topic(client, name='软件工程官方主题', category='课程项目'):
     r = client.post('/api/topics', json={'category': category, 'name': name, 'period': '2026 秋'})
     assert r.status_code == 201, r.text
     return r.json()
+
+
+def test_organizer_validity_expiration_and_admin_renewal(client):
+    request_id = identity(client)
+    official = topic(client)
+    uid = official['manager']['id']
+    endpoint = f'/api/admin/organizers/{uid}/validity'
+    home = client.get('/api/organizer').json()
+    assert datetime.fromisoformat(home['expires_at']) > datetime.now(timezone.utc) + timedelta(days=364)
+    assert client.post(endpoint, json={'valid_days': 30, 'reason': '越权'}).status_code == 403
+    db = connect()
+    expired_at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    db.execute('UPDATE users SET organizer_expires_at=? WHERE id=?', (expired_at, uid))
+    db.commit()
+    db.close()
+    # No login or scheduled cleanup is needed for expiry to take effect.
+    assert not client.get('/api/organizer').json()['active']
+    detail = client.get(f"/api/topics/{official['id']}").json()
+    assert not detail['can_edit']
+    assert detail['topic']['certification'] == '' and detail['topic']['manager'] is None
+    assert client.patch(f"/api/topics/{official['id']}/info", json={'description': '到期后编辑'}).status_code == 403
+    assert client.post('/api/topic-merge-requests', json={'source_id': official['id'], 'target_id': official['id'], 'statement': '到期申请'}).status_code == 403
+    ordinary = topic(client, '到期后创建的普通主题')
+    assert ordinary['certification'] == '' and ordinary['manager'] is None
+    # Repeated startup must not extend an expired grant.
+    init_db()
+    assert client.get('/api/organizer').json()['expires_at'] == expired_at
+    login(client, 'lin')
+    entry = next(o for o in client.get('/api/admin/organizers').json()['organizers'] if o['id'] == uid)
+    assert entry['organizer_expires_at'] == expired_at
+    for invalid in [0, -1, 3651, 1.5, True, '30']:
+        assert client.post(endpoint, json={'valid_days': invalid, 'reason': '无效时长'}).status_code == 422
+    response = client.post(endpoint, json={'valid_days': 30, 'reason': '续期一个月'})
+    assert response.status_code == 200
+    expires_at = datetime.fromisoformat(response.json()['expires_at'])
+    assert timedelta(days=29) < expires_at - datetime.now(timezone.utc) <= timedelta(days=30)
+    shortened = client.post(endpoint, json={'valid_days': 1, 'reason': '缩短期限'}).json()
+    assert datetime.fromisoformat(shortened['expires_at']) < expires_at
+    assert any(e['action'] == 'organizer.validity' for e in client.get('/api/admin/organizers').json()['events'])
+    login(client, 'chen')
+    assert client.get('/api/organizer').json()['active']
+    assert client.get(f"/api/topics/{official['id']}").json()['can_edit']
+    assert client.get(f"/api/topics/{official['id']}").json()['topic']['certification'] == 'organizer'
+    login(client, 'lin')
+    assert client.post(f'/api/admin/organizers/{uid}/revoke', json={'reason': '撤销'}).status_code == 200
+    assert client.post(endpoint, json={'valid_days': 30, 'reason': '撤销后不可直接续期'}).status_code == 409
+    # New approval requires an explicit duration; rejection does not.
+    login(client, 'chen')
+    applied = client.post('/api/organizer/requests', json={'organization': '团队', 'title': '助教', 'statement': '重新申请', 'proof_url': 'https://example.test/proof'})
+    assert applied.status_code == 201
+    login(client, 'lin')
+    review_url = f"/api/admin/organizer-requests/{applied.json()['id']}/review"
+    assert client.post(review_url, json={'approve': True, 'reason': '缺少有效期'}).status_code == 422
+    assert client.post(review_url, json={'approve': False, 'reason': '材料需补充'}).status_code == 200
 
 
 def test_identity_proof_privacy_review_and_revocation(client):

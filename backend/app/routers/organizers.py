@@ -1,4 +1,5 @@
 """Organizer identity review, official topic editing, and reviewed topic merges."""
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
@@ -32,6 +33,15 @@ class OrganizerApplication(LinkInput):
 
 class Review(Input):
     approve: bool
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class OrganizerReview(Review):
+    valid_days: int | None = Field(default=None, ge=1, le=3650, strict=True)
+
+
+class Validity(Input):
+    valid_days: int = Field(ge=1, le=3650, strict=True)
     reason: str = Field(min_length=1, max_length=1000)
 
 
@@ -90,7 +100,7 @@ def merge_target(db, user, source_id, target_id):
 @router.get('/organizer')
 def organizer_home(user=Depends(current_user), db=Depends(get_db_readonly)):
     return {
-        'active': active_organizer(user), 'organization': user['organization'], 'title': user['organizer_title'],
+        'expires_at': user['organizer_expires_at'], 'active': active_organizer(user), 'organization': user['organization'], 'title': user['organizer_title'],
         'requests': [request_payload(r) for r in db.execute('SELECT * FROM organizer_requests WHERE user_id=? ORDER BY id DESC', (user['id'],))],
         'topics': [topic_payload(r, db) for r in db.execute("SELECT * FROM topics WHERE manager_id=? AND status<>'merged' ORDER BY id DESC", (user['id'],))],
         'merges': [dict(r) for r in db.execute('SELECT r.*,s.name AS source_name,t.name AS target_name FROM topic_merge_requests r JOIN topics s ON s.id=r.source_id JOIN topics t ON t.id=r.target_id WHERE applicant_id=? ORDER BY r.id DESC', (user['id'],))],
@@ -126,14 +136,14 @@ def proof(request_id: int, user=Depends(current_user), db=Depends(get_db_readonl
 def organizer_admin(user=Depends(admin), db=Depends(get_db_readonly)):
     return {
         'requests': [request_payload(r) for r in db.execute('SELECT r.*,u.name AS user_name,u.email FROM organizer_requests r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC')],
-        'organizers': [dict(r) for r in db.execute("SELECT id,name,organization,organizer_title FROM users WHERE is_organizer=1 AND deleted_at IS NULL AND banned=0")],
+        'organizers': [dict(r) for r in db.execute("SELECT id,name,organization,organizer_title,organizer_expires_at FROM users WHERE is_organizer=1 AND deleted_at IS NULL AND banned=0")],
         'merges': [dict(r) for r in db.execute('SELECT r.*,u.name AS user_name,s.name AS source_name,t.name AS target_name FROM topic_merge_requests r JOIN users u ON u.id=r.applicant_id JOIN topics s ON s.id=r.source_id JOIN topics t ON t.id=r.target_id ORDER BY r.id DESC')],
         'events': [dict(r) for r in db.execute('SELECT e.*,u.name AS actor_name FROM topic_identity_events e LEFT JOIN users u ON u.id=e.actor_id ORDER BY e.id DESC LIMIT 200')],
     }
 
 
 @router.post('/admin/organizer-requests/{request_id}/review')
-def review_organizer(request_id: int, data: Review, user=Depends(admin), db=write_db):
+def review_organizer(request_id: int, data: OrganizerReview, user=Depends(admin), db=write_db):
     row = db.execute('SELECT * FROM organizer_requests WHERE id=?', (request_id,)).fetchone()
     if not row:
         raise HTTPException(404, '申请不存在')
@@ -142,13 +152,32 @@ def review_organizer(request_id: int, data: Review, user=Depends(admin), db=writ
     applicant = db.execute('SELECT * FROM users WHERE id=?', (row['user_id'],)).fetchone()
     if data.approve and (applicant['banned'] or applicant['deleted_at'] or active_organizer(applicant)):
         raise HTTPException(409, '申请人状态已变化，无法通过')
+    expires_at = None
     if data.approve:
-        db.execute('UPDATE users SET is_organizer=1,organization=?,organizer_title=? WHERE id=?', (row['organization'], row['title'], row['user_id']))
+        if data.valid_days is None:
+            raise HTTPException(422, '通过身份审核时必须设置有效天数')
+        expires_at = (datetime.now(timezone.utc) + timedelta(days=data.valid_days)).isoformat()
+        db.execute('UPDATE users SET is_organizer=1,organization=?,organizer_title=?,organizer_expires_at=? WHERE id=?', (row['organization'], row['title'], expires_at, row['user_id']))
     status = 'approved' if data.approve else 'rejected'
     db.execute('UPDATE organizer_requests SET status=?,reviewer_id=?,reason=?,reviewed_at=? WHERE id=?', (status, user['id'], data.reason, now(), request_id))
-    record(db, user, 'organizer.' + status, f'{request_id}: {data.reason}', user_id=row['user_id'])
-    notify(db, row['user_id'], '组织者身份申请' + ('已通过' if data.approve else '未通过') + '：' + data.reason)
+    detail = data.reason + (f'；有效期至 {expires_at}' if expires_at else '')
+    record(db, user, 'organizer.' + status, f'{request_id}: {detail}', user_id=row['user_id'])
+    notify(db, row['user_id'], '组织者身份申请' + ('已通过' if data.approve else '未通过') + '：' + detail)
     return {'ok': True}
+
+
+@router.post('/admin/organizers/{user_id}/validity')
+def update_validity(user_id: int, data: Validity, user=Depends(admin), db=write_db):
+    target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
+    if not target:
+        raise HTTPException(404, '用户不存在')
+    if not target['is_organizer'] or target['banned'] or target['deleted_at']:
+        raise HTTPException(409, '该用户身份已撤销或账号不可用，请重新审核身份')
+    expires_at = (datetime.now(timezone.utc) + timedelta(days=data.valid_days)).isoformat()
+    db.execute('UPDATE users SET organizer_expires_at=? WHERE id=?', (expires_at, user_id))
+    record(db, user, 'organizer.validity', f'{target["organizer_expires_at"]} → {expires_at}；{data.reason}', user_id=user_id)
+    notify(db, user_id, f'组织者身份有效期已调整至 {expires_at}：{data.reason}')
+    return {'expires_at': expires_at}
 
 
 @router.post('/admin/organizers/{user_id}/revoke')
