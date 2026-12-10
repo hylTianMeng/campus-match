@@ -77,7 +77,7 @@ async function mockChats(page: Page, rows: Row[]) {
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
 }
 
 const rows = [
@@ -125,6 +125,7 @@ test('短消息按正文收缩，长消息不超过可用宽度的 70% 且不横
   expect(desktop.horizontalOverflow).toBe(false);
 
   // 群聊同样受 70% 上限约束，昵称不参与气泡宽度计算。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
   await expect(page.locator('.chat-body')).toContainText(longText);
   const group = await measure(page);

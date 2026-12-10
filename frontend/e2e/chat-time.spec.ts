@@ -66,7 +66,7 @@ async function mockChats(page: Page, rows: Row[], historyAfterId = 0) {
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
 }
 
 test('连续消息只显示一个时间分隔，满 5 分钟或跨日时重新显示', async ({ page }) => {
@@ -117,6 +117,7 @@ test('群聊按可见历史计算分隔，首条可见消息展示时间', async
     message(4, '可见消息二', 1, '当前用户', plus(22)),
   ];
   await mockChats(page, rows, 2);
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
   await expect(page.locator('.chat-body')).toContainText('可见消息二');
 

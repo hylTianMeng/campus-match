@@ -37,7 +37,7 @@ async function mockChats(page: Page, conversations: unknown[], chats: unknown[])
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
 }
 
 test('长会话名单行省略，不增高行、也不挤压时间与角标', async ({ page }) => {
@@ -71,20 +71,27 @@ test('长会话名单行省略，不增高行、也不挤压时间与角标', as
   const groupTitle = row('#/chats?chat=2').locator('h3');
   const peerTitle = row('#/chats?peer=2').locator('h3');
 
-  // 名称单行省略，display 仍是正常的标题元素。
-  for (const title of [groupTitle, peerTitle]) {
-    await expect(title).toHaveCSS('white-space', 'nowrap');
-    await expect(title).toHaveCSS('overflow', 'hidden');
-    await expect(title).toHaveCSS('text-overflow', 'ellipsis');
-  }
-  // 完整名称通过 title 可查看。
-  await expect(groupTitle).toHaveAttribute('title', LONG_GROUP);
+  // 联系人列表：私信名称单行省略，完整名称通过 title 查看。
+  await expect(peerTitle).toHaveCSS('white-space', 'nowrap');
+  await expect(peerTitle).toHaveCSS('overflow', 'hidden');
+  await expect(peerTitle).toHaveCSS('text-overflow', 'ellipsis');
   await expect(peerTitle).toHaveAttribute('title', LONG_PEER);
-
-  // 长名称不会撑高会话行：与短名单行高度基本一致。
-  const heights = await page.locator('.conversations a.row').evaluateAll((elements) =>
+  const peopleHeights = await page.locator('.conversations a.row').evaluateAll((elements) =>
     elements.map((element) => Math.round(element.getBoundingClientRect().height)),
   );
+
+  // 切到组队群聊列表检查群名。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
+  await expect(groupTitle).toHaveCSS('white-space', 'nowrap');
+  await expect(groupTitle).toHaveCSS('overflow', 'hidden');
+  await expect(groupTitle).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(groupTitle).toHaveAttribute('title', LONG_GROUP);
+
+  // 长名称不会撑高会话行：两个列表内的行高基本一致。
+  const groupHeights = await page.locator('.conversations a.row').evaluateAll((elements) =>
+    elements.map((element) => Math.round(element.getBoundingClientRect().height)),
+  );
+  const heights = [...peopleHeights, ...groupHeights];
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(4);
   // 长名称被截断，实际渲染宽度小于文字完整宽度。
   expect(
@@ -94,15 +101,21 @@ test('长会话名单行省略，不增高行、也不挤压时间与角标', as
   // 时间与未读角标仍完整显示，未被名称挤掉。
   await expect(row('#/chats?chat=2').locator('.conversation-time')).toHaveText('09:07');
   await expect(row('#/chats?chat=2').locator('.conversation-unread')).toHaveText('2');
-  await expect(row('#/chats?peer=2').locator('.conversation-unread')).toHaveText('5');
-  const rows = await page.locator('.conversations a.row').evaluateAll((elements) =>
+  const groupRows = await page.locator('.conversations a.row').evaluateAll((elements) =>
     elements.map((element) => ({
       scrollWidth: element.scrollWidth,
       clientWidth: element.clientWidth,
     })),
   );
-  for (const item of rows) expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
+  for (const item of groupRows) expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
 
-  // 分组标题与系统通知行保持原样，不参与省略规则。
-  await expect(page.getByRole('heading', { name: '组队群聊' })).toHaveCSS('white-space', 'normal');
+  await page.getByRole('button', { name: '联系人', exact: true }).click();
+  await expect(row('#/chats?peer=2').locator('.conversation-unread')).toHaveText('5');
+  const peopleRows = await page.locator('.conversations a.row').evaluateAll((elements) =>
+    elements.map((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    })),
+  );
+  for (const item of peopleRows) expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
 });

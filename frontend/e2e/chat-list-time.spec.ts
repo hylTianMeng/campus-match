@@ -51,7 +51,7 @@ async function mockChats(
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
 }
 
 test('会话列表显示最近消息时间：今天时限时分，昨天显示昨天，更早显示日期', async ({ page }) => {
@@ -130,6 +130,8 @@ test('会话列表显示最近消息时间：今天时限时分，昨天显示�
   );
   // 没有消息的会话不伪造时间，也不显示时间元素。
   await expect(timeOf('#/chats?peer=6')).toHaveCount(0);
+  // 群聊在另一个分组列表里，切换后检查时间。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await expect(timeOf('#/chats?chat=2')).toHaveText('昨天');
   // 群聊还没有消息时，显示建群时间。
   const three = new Date();
@@ -138,6 +140,7 @@ test('会话列表显示最近消息时间：今天时限时分，昨天显示�
     `${pad2(three.getMonth() + 1)}-${pad2(three.getDate())}`,
   );
   await expect(timeOf('#/chats?chat=3')).toHaveAttribute('title', '建群时间');
+  await page.getByRole('button', { name: '联系人', exact: true }).click();
   // 系统通知显示最新一条通知的时间。
   await expect(timeOf('#/chats?view=notices')).toHaveText('昨天');
 

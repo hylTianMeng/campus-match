@@ -850,6 +850,40 @@ td .btn {
   color: var(--muted);
   font-size: 13px;
 }
+/* 「联系人 / 组队群聊」两个列表的分组切换。 */
+.conversation-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f4eff8;
+}
+.conversation-tab {
+  flex: 1;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.conversation-tab:hover:not([aria-pressed='true']) {
+  background: #ece3f3;
+  color: #735181;
+}
+.conversation-tab[aria-pressed='true'] {
+  background: #fff;
+  color: var(--p);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(65 40 90 / 8%);
+}
+.conversation-tab:focus-visible {
+  outline: 2px solid #9860b2;
+  outline-offset: 1px;
+}
 .chat-placeholder {
   flex: 1;
   display: grid;

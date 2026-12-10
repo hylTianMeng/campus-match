@@ -98,7 +98,7 @@ async function mockChats(page: Page, rows: Row[]): Promise<Calls> {
 async function openDm(page: Page, data: Row[], expected = '对方十分钟前') {
   const calls = await mockChats(page, data);
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
   await page.locator('.conversations a[href="#/chats?peer=2"]').click();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
   return calls;
@@ -252,6 +252,7 @@ test('群聊消息删除不受招募状态限制，删除后本地移除', async
   const rows = [row(1, '别人的旧消息', 2, '联系人2', 30), row(2, '别人的新消息', 2, '联系人2', 20)];
   const calls = await mockChats(page, rows);
   await page.goto('/#/chats');
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
   await expect(page.locator('.chat-body')).toContainText('别人的新消息');
 
@@ -270,6 +271,7 @@ test('键盘 Shift+F10 与触屏长按同样打开菜单，群聊使用自己的
   const rows = [row(1, '群里的消息', 1, '林知夏', 0)];
   const calls = await mockChats(page, rows);
   await page.goto('/#/chats');
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
   await expect(page.locator('.chat-body')).toContainText('群里的消息');
 

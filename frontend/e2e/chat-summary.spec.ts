@@ -48,7 +48,7 @@ async function mockChats(page: Page, conversations: unknown[], chats: unknown[],
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
   return sockets;
 }
 
@@ -143,6 +143,7 @@ test('会话列表展示最新消息摘要，长内容单行省略', async ({ pa
     page.locator('.conversations a[href="#/chats?peer=4"] .conversation-summary'),
   ).toHaveCount(0);
   // 群聊摘要使用已有 last_body，撤回消息显示撤回提示；空群聊不显示摘要。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await expect(
     page.locator('.conversations a[href="#/chats?chat=2"] .conversation-summary'),
   ).toHaveText('联系人2 撤回了一条消息');
@@ -153,6 +154,7 @@ test('会话列表展示最新消息摘要，长内容单行省略', async ({ pa
     page.locator('.conversations a[href="#/chats?chat=3"] .conversation-summary'),
   ).toHaveCount(0);
   // 私信撤回摘要同样区分自己与他人。
+  await page.getByRole('button', { name: '联系人', exact: true }).click();
   await expect(
     page.locator('.conversations a[href="#/chats?peer=5"] .conversation-summary'),
   ).toHaveText('联系人5 撤回了一条消息');

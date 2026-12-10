@@ -79,7 +79,21 @@ test('按会话名称过滤私信与群聊，保留分组并隐藏空分组', as
   await page.goto('/#/chats?peer=2');
   const chatHead = page.locator('.chathead h3');
   await expect(chatHead).toHaveText('张伟');
-  await expect(rows(page)).toHaveCount(5);
+  // 默认「联系人」列表：系统通知 + 两个私信，群聊不在其中。
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.getByRole('button', { name: '联系人', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.conversations a[href="#/chats?chat=2"]')).toHaveCount(0);
+
+  // 切到「组队群聊」只显示群聊。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.locator('.conversations a[href="#/chats?chat=3"]')).toBeVisible();
+  await expect(page.locator('.conversations a[href="#/chats?peer=2"]')).toHaveCount(0);
+  // 切换列表不影响右侧聊天窗口。
+  await expect(chatHead).toHaveText('张伟');
 
   const search = page.getByLabel('搜索会话');
   // 等待首次加载的多轮请求结束，再取基准值。
@@ -89,7 +103,7 @@ test('按会话名称过滤私信与群聊，保留分组并隐藏空分组', as
   await page.waitForTimeout(400);
   // 搜索复用已加载的列表数据，不额外请求会话数据。
   expect(listRequests(calls)).toBe(requestsBefore);
-  // 只剩群聊分组，私信分组标题隐藏。
+  // 搜索时两个分组同时参与匹配，只保留有结果的分组标题。
   await expect(page.getByRole('heading', { name: '组队群聊' })).toBeVisible();
   await expect(page.locator('.conversations .conversation-list-title').first()).toHaveClass(/sr-only/);
   await expect(page.locator('.conversations a[href="#/chats?chat=2"]')).toBeVisible();
@@ -115,12 +129,19 @@ test('按会话名称过滤私信与群聊，保留分组并隐藏空分组', as
   await expect(page.getByText('没有匹配的会话')).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
 
-  // 清空搜索恢复完整列表。
+  // 清空搜索恢复完整列表，并回到之前选中的分组。
   await page.getByRole('button', { name: '清空搜索' }).click();
   await expect(search).toHaveValue('');
-  await expect(rows(page)).toHaveCount(5);
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '组队群聊' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.getByRole('button', { name: '组队群聊', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // 点击「联系人」切回私信列表。
+  await page.getByRole('button', { name: '联系人', exact: true }).click();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.locator('.conversations a[href="#/chats?peer=2"]')).toHaveClass(/active/);
 });
 
 test('搜索不改变草稿，当前会话不在结果中仍保留右侧窗口', async ({ page }) => {

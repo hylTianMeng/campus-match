@@ -84,13 +84,18 @@ async function setup(page: Page) {
     }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
   return model;
 }
 
-const open = (page: Page, id: number) =>
-  page.locator(`.conversations a[href="#/chats?peer=${id}"]`).click();
-const group = (page: Page) => page.locator('.conversations a[href="#/chats?chat=2"]').click();
+const open = async (page: Page, id: number) => {
+  await page.getByRole('button', { name: '联系人', exact: true }).click();
+  await page.locator(`.conversations a[href="#/chats?peer=${id}"]`).click();
+};
+const group = async (page: Page) => {
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
+  await page.locator('.conversations a[href="#/chats?chat=2"]').click();
+};
 
 test('fast response never flashes loading or false empty; slow response shows only body skeleton', async ({
   page,

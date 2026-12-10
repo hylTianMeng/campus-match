@@ -74,7 +74,7 @@ async function mockChats(page: Page, rows: Row[], ownerId = 2) {
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
 }
 
 test('私信每条消息各自显示头像，不做聚合', async ({ page }) => {
@@ -103,6 +103,7 @@ test('群聊每条消息都显示头像与昵称，群主标签只标注群主',
     message(4, '我的消息', 1, '林知夏', 3),
   ];
   await mockChats(page, rows);
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
   await expect(page.locator('.chat-body')).toContainText('我的消息');
 
@@ -123,6 +124,7 @@ test('长群昵称放在气泡上方，不再撑宽消息气泡', async ({ page 
   const longName = '用机器学习读懂城市的呼吸的同学';
   const rows = [message(1, '你好', 2, longName, 0), message(2, '世界', 3, '联系人3', 1)];
   await mockChats(page, rows);
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
   await expect(page.locator('.chat-body')).toContainText('世界');
 

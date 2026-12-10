@@ -60,15 +60,19 @@ test('左栏标题字重：分组标题 600，已读 400，选中 500，未读 6
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockChats(page, conversations, chats);
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
 
   const row = (href: string) => page.locator(`.conversations a[href="${href}"]`);
 
-  await expect(page.getByRole('heading', { name: '最近联系' })).toHaveCSS('font-weight', '600');
-  await expect(page.getByRole('heading', { name: '组队群聊' })).toHaveCSS('font-weight', '600');
+  await expect(page.getByRole('heading', { name: '联系人' })).toHaveCSS('font-weight', '600');
   await expect(row('#/chats?peer=3').locator('h3')).toHaveCSS('font-weight', '400');
   await expect(row('#/chats?peer=2').locator('h3')).toHaveCSS('font-weight', '600');
+
+  // 群聊在另一个分组列表里，分组标题与未读群聊同样为 600。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '组队群聊' })).toHaveCSS('font-weight', '600');
   await expect(row('#/chats?chat=2').locator('h3')).toHaveCSS('font-weight', '600');
+  await page.getByRole('button', { name: '联系人', exact: true }).click();
 
   // 选中但已读：500。
   await page.goto('/#/chats?peer=4');

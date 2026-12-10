@@ -27,7 +27,7 @@ async function mockChats(page: Page, conversations: unknown[], chats: unknown[])
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '最近联系' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
 }
 
 test('未读角标位于会话行右侧并与时间对齐，无未读时不显示', async ({ page }) => {
@@ -57,10 +57,13 @@ test('未读角标位于会话行右侧并与时间对齐，无未读时不显�
   await expect(badge('#/chats?peer=2')).toHaveAttribute('aria-label', '120 条未读消息');
   // 没有未读时不显示角标。
   await expect(badge('#/chats?peer=3')).toHaveCount(0);
+  // 群聊在另一个分组列表里，切换后可见。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await expect(badge('#/chats?chat=2')).toHaveText('3');
   await expect(badge('#/chats?chat=2')).toHaveAttribute('aria-label', '3 条未读群聊消息');
   // 系统通知没有未读通知时不显示角标。
   await expect(badge('#/chats?view=notices')).toHaveCount(0);
+  await page.getByRole('button', { name: '联系人', exact: true }).click();
 
   // 角标与摘要同一行，右侧与上方时间右对齐。
   const boxes = await row('#/chats?peer=2').evaluate((element) => {

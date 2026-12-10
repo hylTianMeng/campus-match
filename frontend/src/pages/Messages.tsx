@@ -251,6 +251,14 @@ export function Chats() {
   const recentCount =
     (visibleNotices ? 1 : 0) + visibleConversations.length + visibleDraftPeers.length;
   const noMatch = !!keyword && !recentCount && !visibleGroups.length;
+  // 「联系人 / 组队群聊」两个列表切换；搜索时同时展示两组结果。
+  const [tab, setTab] = useState<'people' | 'groups'>('people');
+  useEffect(() => {
+    if (chatId) setTab('groups');
+    else if (peerId) setTab('people');
+  }, [chatId, peerId]);
+  const showPeople = !!keyword || tab === 'people';
+  const showGroups = !!keyword || tab === 'groups';
   const share = useData<Post>(canMessage && shareId ? '/posts/' + shareId : null);
   const myPosts = useData<Post[]>(canMessage ? '/me/posts' : null);
   const {
@@ -422,7 +430,7 @@ export function Chats() {
           (showNotices ? 'notice-view' : peerId || chatId ? 'mobile-thread' : 'mobile-list')
         }
       >
-        <aside className="conversations" aria-labelledby="conversation-list-title">
+        <aside className="conversations" aria-label="会话列表">
           <div className="conversation-search">
             <input
               type="search"
@@ -443,12 +451,6 @@ export function Chats() {
               </button>
             )}
           </div>
-          <h2
-            id="conversation-list-title"
-            className={'conversation-list-title' + (recentCount ? '' : ' sr-only')}
-          >
-            最近联系
-          </h2>
           {visibleNotices && (
           <Link
             className={
@@ -486,7 +488,35 @@ export function Chats() {
             </div>
           </Link>
           )}
-          {visibleConversations.map((c) => {
+          {!keyword && (
+            <div className="conversation-tabs" role="group" aria-label="会话分组">
+              <button
+                type="button"
+                className="conversation-tab"
+                aria-pressed={tab === 'people'}
+                onClick={() => setTab('people')}
+              >
+                联系人
+              </button>
+              <button
+                type="button"
+                className="conversation-tab"
+                aria-pressed={tab === 'groups'}
+                onClick={() => setTab('groups')}
+              >
+                组队群聊
+              </button>
+            </div>
+          )}
+          {showPeople && (
+            <>
+              <h2
+                id="conversation-list-title"
+                className={'conversation-list-title' + (keyword && recentCount ? '' : ' sr-only')}
+              >
+                联系人
+              </h2>
+              {visibleConversations.map((c) => {
             const summary = c.last
               ? c.last.recalled_at
                 ? recallSummary(c.peer.name, c.last.sender_id === user!.id)
@@ -540,9 +570,16 @@ export function Chats() {
               </div>
             </Link>
           ))}
-          {visibleGroups.length > 0 && (
+              {!recentCount && !keyword && (
+                <p className="conversation-empty">还没有联系人会话</p>
+              )}
+            </>
+          )}
+          {showGroups && (visibleGroups.length > 0 || !keyword) && (
             <>
-              <h2 className="conversation-list-title">组队群聊</h2>
+              <h2 className={'conversation-list-title' + (keyword ? '' : ' sr-only')}>
+                组队群聊
+              </h2>
               {visibleGroups.map((g) => {
                 const summary = g.last_recalled_at
                   ? recallSummary(g.last_sender_name, g.last_sender_id === user!.id)
@@ -588,6 +625,7 @@ export function Chats() {
                   </Link>
                 );
               })}
+              {!visibleGroups.length && <p className="conversation-empty">还没有组队群聊</p>}
             </>
           )}
           {noMatch && <p className="conversation-empty">没有匹配的会话</p>}
