@@ -2021,13 +2021,6 @@ button:disabled {
 .composer textarea:focus-visible {
   outline: none;
 }
-/* 输入区加载占位：与真实输入框等高，避免它出现时压缩聊天记录。 */
-.composer-placeholder-input {
-  height: 96px;
-}
-.composer-placeholder .composer-footer {
-  min-height: 38px;
-}
 .composer-icon {
   display: grid;
   place-items: center;

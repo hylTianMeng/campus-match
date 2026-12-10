@@ -787,14 +787,8 @@ export function Chats() {
                   刷新会话
                 </button>
               )}
-              {/* 对方信息返回前先占住输入区高度，避免它出现时压缩聊天记录。 */}
-              {!selectedPeer && !denied && user!.verified && !user!.banned && (
-                <div className="composer composer-placeholder" aria-hidden="true">
-                  <div className="composer-placeholder-input" />
-                  <div className="composer-footer" />
-                </div>
-              )}
-              {selectedPeer && user!.verified && (!user!.banned || canMessage) && (
+              {/* 输入区始终挂载，信息加载中仅禁用，避免文字与按钮闪烁。 */}
+              {!denied && user!.verified && (!user!.banned || canMessage) && (
                 <form
                   className="composer"
                   aria-busy={busy}

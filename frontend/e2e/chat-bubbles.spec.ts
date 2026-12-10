@@ -127,6 +127,9 @@ test('短消息按正文收缩，长消息不超过可用宽度的 70% 且不横
   // 群聊同样受 70% 上限约束，昵称不参与气泡宽度计算。
   await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
+  // 等群聊视图真正渲染出来（私信里也有同样的文本，不能只看聊天区文本）。
+  await expect(page.locator('.chathead h3')).toHaveText('测试群');
+  await expect(page.locator('.chat-message .message-sender').first()).toBeVisible();
   await expect(page.locator('.chat-body')).toContainText(longText);
   const group = await measure(page);
   for (const bubble of group.bubbles.slice(2)) {

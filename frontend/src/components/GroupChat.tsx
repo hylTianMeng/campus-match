@@ -298,14 +298,8 @@ export function GroupChatView({
           刷新会话
         </button>
       )}
-      {/* 群聊信息返回前先占住输入区高度，避免它出现时压缩聊天记录。 */}
-      {!data && !error && user!.verified && !user!.banned && (
-        <div className="composer composer-placeholder" aria-hidden="true">
-          <div className="composer-placeholder-input" />
-          <div className="composer-footer" />
-        </div>
-      )}
-      {data && user!.verified && !user!.banned && (
+      {/* 输入区始终挂载，群聊信息加载中仅禁用，避免文字与按钮闪烁。 */}
+      {user!.verified && !user!.banned && (
         <form
           className="composer"
           aria-busy={busy}
@@ -318,7 +312,9 @@ export function GroupChatView({
             ref={inputRef}
             aria-label="群聊内容"
             maxLength={4000}
-            placeholder={data.can_send ? 'Enter 发送，Shift + Enter 换行' : '群聊当前转为只读'}
+            placeholder={
+              !data || data.can_send ? 'Enter 发送，Shift + Enter 换行' : '群聊当前转为只读'
+            }
             value={body}
             disabled={composerDisabled}
             onChange={(e) => setBody(e.target.value)}

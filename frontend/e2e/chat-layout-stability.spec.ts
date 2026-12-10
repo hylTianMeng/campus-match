@@ -26,6 +26,11 @@ async function mockSlowChats(page: Page) {
           unread_count: 1,
           last: { body: '你好', created_at: '2026-12-10T09:00:00', sender_id: 2 },
         },
+        {
+          peer: { id: 3, name: '李娜' },
+          unread_count: 0,
+          last: { body: '收到', created_at: '2026-12-10T09:05:00', sender_id: 3 },
+        },
       ];
     } else if (path === '/chats') {
       await wait(600);
@@ -124,28 +129,52 @@ test('私信与群聊标题栏等高，切换会话时消息区不上下移动',
   expect(Math.abs(dm - group)).toBeLessThanOrEqual(1);
 });
 
-test('会话信息返回前输入区已占位，聊天区高度不变', async ({ page }) => {
+test('会话信息返回前后输入区保持挂载，聊天区高度不变', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 880 });
   await mockSlowChats(page);
   await page.goto('/#/chats');
   await expect(page.getByRole('button', { name: '联系人', exact: true })).toBeVisible();
 
   const bodyHeight = async () => (await page.locator('.chat-body').boundingBox())!.height;
+  const input = page.getByLabel('私信内容');
 
-  // 私信：对方信息未返回时先占住输入区高度。
+  // 私信：对方信息未返回时输入区已挂载并禁用，返回后直接可用（不重新挂载）。
   await page.locator('.conversations a[href="#/chats?peer=2"]').click();
-  await expect(page.locator('.composer-placeholder')).toBeVisible();
+  await expect(input).toBeVisible();
+  await expect(input).toBeDisabled();
   const dmBefore = await bodyHeight();
-  await expect(page.getByLabel('私信内容')).toBeVisible();
+  await expect(input).toBeEnabled();
   expect(Math.abs((await bodyHeight()) - dmBefore)).toBeLessThanOrEqual(1);
+  // 输入区始终是同一个 DOM 节点，文字与按钮不会闪烁。
+  const dmHandle = await input.elementHandle();
+  await expect(input).toBeEnabled();
+  expect(await input.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await dmHandle!.evaluate((el) => el.isConnected)).toBe(true);
 
-  // 群聊：同样先占位。
+  // 群聊：同样常驻，加载中禁用。
   await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
-  await expect(page.locator('.composer-placeholder')).toBeVisible();
+  const groupInput = page.getByLabel('群聊内容');
+  await expect(groupInput).toBeVisible();
   const groupBefore = await bodyHeight();
-  await expect(page.getByLabel('群聊内容')).toBeVisible();
+  await expect(groupInput).toBeEnabled();
   expect(Math.abs((await bodyHeight()) - groupBefore)).toBeLessThanOrEqual(1);
+});
+
+test('切换私信时输入区不重建，文字与按钮不会闪烁', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await mockSlowChats(page);
+  await page.goto('/#/chats?peer=2');
+  const input = page.getByLabel('私信内容');
+  await expect(input).toBeEnabled();
+  await input.fill('未发送的草稿');
+
+  const handle = await input.elementHandle();
+  await page.locator('.conversations a[href="#/chats?peer=3"]').click();
+  // 输入框与发送按钮始终是同一批 DOM 节点，草稿随会话切换。
+  await expect(input).toHaveValue('');
+  expect(await handle!.evaluate((element) => element.isConnected)).toBe(true);
+  await expect(page.locator('.composer-send')).toHaveCount(1);
 });
 
 /** 记录页面加载期间的布局偏移。 */
