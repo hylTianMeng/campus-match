@@ -293,6 +293,10 @@ img.avatar {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* 加载中占位：保留与真实按钮一致的宽度但不显示。 */
+.link-placeholder {
+  visibility: hidden;
+}
 .panel,
 .card {
   background: white;
@@ -3155,6 +3159,7 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   background: #fbf9fd;
 }
 .chat .chathead {
+  min-height: 83px;
   background: white;
 }
 

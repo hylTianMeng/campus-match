@@ -43,7 +43,7 @@ function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) 
 
 function Notices() {
   const [page, setPage] = useState(0);
-  const data = useData<Notice[]>('/notices?limit=50&offset=' + page * 50, MESSAGE_POLL_MS);
+  const data = useData<Notice[]>('/notices?limit=50&offset=' + page * 50, MESSAGE_POLL_MS, true);
   const [busy, setBusy] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
   const { toast } = useSession();
@@ -104,7 +104,8 @@ function Notices() {
           </div>
         )}
       </div>
-      <LoadState {...data} retry={data.refresh} />
+      {/* 加载中不插入整块占位，避免通知列表随占位消失而上移。 */}
+      {data.error && <LoadState loading={false} error={data.error} retry={data.refresh} />}
       {data.data?.length === 0 && <Empty title="暂无通知" />}
       {confirmAll && (
         <Modal title="一键已读" onClose={() => !busy && setConfirmAll(false)}>

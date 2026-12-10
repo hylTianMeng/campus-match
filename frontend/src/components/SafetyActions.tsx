@@ -89,6 +89,14 @@ export function BlockButton({ personId, onChange }: { personId: number; onChange
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (!user?.verified || user.banned || user.is_admin || personId === user.id) return null;
+  // 权限信息返回前先占住按钮宽度，避免标题栏按钮在加载完成后左右跳动。
+  if (!info.data && !info.error) {
+    return (
+      <span className="link link-placeholder" aria-hidden="true">
+        拉黑
+      </span>
+    );
+  }
   if (!info.data?.can_block) return <ErrorNote error={info.error} />;
   const blocked = !!info.data?.blocked_by_me;
   return (
