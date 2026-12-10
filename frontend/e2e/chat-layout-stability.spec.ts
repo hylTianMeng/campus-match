@@ -67,8 +67,10 @@ async function mockSlowChats(page: Page) {
         },
       ];
     } else if (/^\/messages\/\d+$/.test(path) || /^\/chats\/\d+\/messages$/.test(path)) json = [];
-    else if (/^\/conversations\/\d+$/.test(path))
+    else if (/^\/conversations\/\d+$/.test(path)) {
+      await wait(900);
       json = { id: 2, name: '张伟', can_message: true, blocked_by_me: false };
+    }
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
 }
@@ -120,6 +122,30 @@ test('私信与群聊标题栏等高，切换会话时消息区不上下移动',
   const dm = await headHeight('/#/chats?peer=2');
   const group = await headHeight('/#/chats?chat=2');
   expect(Math.abs(dm - group)).toBeLessThanOrEqual(1);
+});
+
+test('会话信息返回前输入区已占位，聊天区高度不变', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await mockSlowChats(page);
+  await page.goto('/#/chats');
+  await expect(page.getByRole('button', { name: '联系人', exact: true })).toBeVisible();
+
+  const bodyHeight = async () => (await page.locator('.chat-body').boundingBox())!.height;
+
+  // 私信：对方信息未返回时先占住输入区高度。
+  await page.locator('.conversations a[href="#/chats?peer=2"]').click();
+  await expect(page.locator('.composer-placeholder')).toBeVisible();
+  const dmBefore = await bodyHeight();
+  await expect(page.getByLabel('私信内容')).toBeVisible();
+  expect(Math.abs((await bodyHeight()) - dmBefore)).toBeLessThanOrEqual(1);
+
+  // 群聊：同样先占位。
+  await page.getByRole('button', { name: '组队群聊', exact: true }).click();
+  await page.locator('.conversations a[href="#/chats?chat=2"]').click();
+  await expect(page.locator('.composer-placeholder')).toBeVisible();
+  const groupBefore = await bodyHeight();
+  await expect(page.getByLabel('群聊内容')).toBeVisible();
+  expect(Math.abs((await bodyHeight()) - groupBefore)).toBeLessThanOrEqual(1);
 });
 
 /** 记录页面加载期间的布局偏移。 */

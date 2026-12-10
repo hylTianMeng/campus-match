@@ -298,6 +298,13 @@ export function GroupChatView({
           刷新会话
         </button>
       )}
+      {/* 群聊信息返回前先占住输入区高度，避免它出现时压缩聊天记录。 */}
+      {!data && !error && user!.verified && !user!.banned && (
+        <div className="composer composer-placeholder" aria-hidden="true">
+          <div className="composer-placeholder-input" />
+          <div className="composer-footer" />
+        </div>
+      )}
       {data && user!.verified && !user!.banned && (
         <form
           className="composer"
