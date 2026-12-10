@@ -80,7 +80,11 @@ def avatar_url(user):
 
 
 def public_user(user):
+    from .organizer_service import active_organizer
     return {
+        'is_organizer': active_organizer(user),
+        'organization': user['organization'] if active_organizer(user) else '',
+        'organizer_title': user['organizer_title'] if active_organizer(user) else '',
         **{k: user[k] for k in ("id", "name", "dept", "bio")},
         "year": display_grade(user["year"]),
         "tags": json.loads(user["tags"]),

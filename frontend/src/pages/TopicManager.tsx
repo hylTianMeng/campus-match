@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { CreateTopic, TopicBadge } from './Organizers';
 import { useData, write } from '../api';
 import { useSession } from '../context';
 import type { TopicSummary } from '../types';
@@ -19,6 +21,7 @@ export function TopicManager() {
   const [pendingMerge, setPendingMerge] = useState<{ source: ManagedTopic; target: ManagedTopic } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
 
   async function archive(topic: ManagedTopic) {
     setBusy(true);
@@ -73,7 +76,8 @@ export function TopicManager() {
 
   return (
     <>
-      <Header title="主题管理" sub="人工整理相似主题。合并会迁移招募关联，归档会保留历史记录。" />
+      <Header title="主题管理" sub="人工整理相似主题。合并会迁移招募关联，归档会保留历史记录。"><button className="btn" onClick={() => setCreating(true)}>创建主题</button><Link className="btn secondary" to="/admin/organizers">组织者与合并审核</Link></Header>
+      {creating && <CreateTopic official={false} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); topics.refresh(); toast('主题已创建'); }} />}
       <ErrorNote error={error} />
       <LoadState {...topics} retry={topics.refresh} />
       {!topics.loading && !topics.error && !topics.data?.length && <Empty title="目前还没有主题" />}
@@ -84,6 +88,7 @@ export function TopicManager() {
               <div>
                 <div className="eyebrow">{topic.category} · {topic.period} · #{topic.id}</div>
                 <h2>{topic.name}</h2>
+                <TopicBadge topic={topic} /> <Link to={'/topic/' + topic.id}>查看 / 编辑主题资料</Link>
               </div>
               <Badge color={topic.status === 'active' ? 'green' : topic.status === 'archived' ? 'amber' : 'gray'}>
                 {topic.status === 'active' ? '使用中' : topic.status === 'archived' ? '已归档' : '已合并'}

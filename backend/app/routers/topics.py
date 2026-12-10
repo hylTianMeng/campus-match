@@ -125,13 +125,14 @@ def list_topics(
     for topic in topics:
         summary = summaries.get(topic["id"], {})
         hot = heat.get(topic["id"], {})
+        payload = topic_payload(topic, db)
         if not for_posting:
             if use_heat and not hot.get("recruitment_count"):
                 continue
-            if not use_heat and not summary.get("recruitment_count"):
+            if not use_heat and not summary.get("recruitment_count") and not payload['certification']:
                 continue
         result.append({
-            **topic_payload(topic),
+            **payload,
             "recruitment_count": hot.get("recruitment_count", summary.get("recruitment_count", 0)),
             "open_positions": hot.get("open_positions", summary.get("open_positions", 0)),
             "favorite_count": hot.get("favorite_count", 0),
@@ -165,7 +166,7 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         raise HTTPException(404, "主题不存在")
     if topic["status"] == "merged":
         target = canonical_topic(db, topic)
-        return {"topic": topic_payload(topic), "merged_into_id": target["id"] if target else None, "posts": []}
+        return {"topic": topic_payload(topic, db), "merged_into_id": target["id"] if target else None, "posts": []}
     is_admin = bool(user and user["is_admin"])
     visibility, parameters = _visible_posts_sql(is_admin)
     rows = db.execute(
@@ -174,7 +175,9 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         [topic_id, *parameters],
     ).fetchall()
     return {
-        "topic": topic_payload(topic),
+        "topic": topic_payload(topic, db),
+        "can_edit": bool(user and not user['banned'] and (user['is_admin'] or (
+            user['is_organizer'] and topic['manager_id'] == user['id'] and topic['status'] == 'active'))),
         "merged_into_id": None,
         "recruitment_count": len(rows),
         "posts": [post_view(db, post, user) for post in rows],
@@ -190,7 +193,7 @@ def admin_topics(user=Depends(admin), db=write_db):
     ).fetchall()
     result = []
     for topic in rows:
-        item = {**topic_payload(topic), "post_count": topic["post_count"]}
+        item = {**topic_payload(topic, db), "post_count": topic["post_count"]}
         item["aliases"] = [dict(alias) for alias in db.execute(
             "SELECT id,name,period FROM topic_aliases WHERE topic_id=? ORDER BY name,period", (topic["id"],)
         )]
@@ -270,4 +273,6 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
     db.execute("UPDATE posts SET topic_id=? WHERE topic_id=?", (target["id"], source["id"]))
     db.execute("UPDATE topics SET status='merged',merged_into_id=?,updated_at=? WHERE id=?", (target["id"], now(), source["id"]))
     db.execute("UPDATE topics SET updated_at=? WHERE id=?", (now(), target["id"]))
+    from ..organizer_service import record
+    record(db, user, 'topic.merged', f'来源主题 #{source["id"]}；目标主题 #{target["id"]}', topic_id=target['id'])
     return {"ok": True, "topic_id": target["id"]}

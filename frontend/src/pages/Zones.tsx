@@ -4,6 +4,7 @@ import { useData } from '../api';
 import type { Post, TopicPageData, TopicSummary } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Empty, Header, LoadState } from '../components/ui';
+import { TopicBadge, TopicInfo } from './Organizers';
 
 const zones = {
   'course-projects': {
@@ -163,7 +164,7 @@ export function Zone() {
   );
   const demandReady = !postData.loading && !postData.error;
   const rankedIds = new Set((topics.data ?? []).map((topic) => topic.id));
-  const otherTopics = (allTopics.data ?? []).filter((topic) => topic.recruitment_count > 0 && !rankedIds.has(topic.id));
+  const otherTopics = (allTopics.data ?? []).filter((topic) => (topic.recruitment_count > 0 || topic.certification) && !rankedIds.has(topic.id));
   const zoneIsEmpty = demandReady && !visiblePosts.length && !topics.loading && !topics.error && !topics.data?.length
     && (!isCompetition || (!allTopics.loading && !allTopics.error && !otherTopics.length));
 
@@ -248,6 +249,7 @@ export function Zone() {
                     <span className="topic-rank">{String(index + 1).padStart(2, '0')}</span>
                     <span className="eyebrow">{topic.period}</span>
                     <h2>{topic.name}</h2>
+                    <TopicBadge topic={topic} />
                     <div className="topic-stats">
                       <span>{topic.recruitment_count} 条近期招募</span>
                       <span>{topic.open_positions} 个可招岗位</span>
@@ -263,12 +265,13 @@ export function Zone() {
           </section>
           {!!otherTopics.length && (
             <section>
-              <div className="sectionline"><h2>其他正在招募的主题 <small className="muted">/ {otherTopics.length} 个</small></h2></div>
+              <div className="sectionline"><h2>其他招募与认证主题 <small className="muted">/ {otherTopics.length} 个</small></h2></div>
               <div className="topic-grid" aria-label="其他进行中的竞赛主题">
                 {otherTopics.map((topic) => (
                   <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
                     <span className="eyebrow">{topic.period}</span>
                     <h2>{topic.name}</h2>
+                    <TopicBadge topic={topic} />
                     <div className="topic-stats">
                       <span>{topic.recruitment_count} 条正在招募</span>
                       <span>{topic.open_positions} 个可招岗位</span>
@@ -286,6 +289,7 @@ export function Zone() {
             <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
               <span className="eyebrow">{topic.period}</span>
               <h2>{topic.name}</h2>
+              <TopicBadge topic={topic} />
               <div className="topic-stats">
                 <span>{topic.recruitment_count} 条正在招募</span>
                 <span>{topic.open_positions} 个可招岗位</span>
@@ -336,6 +340,7 @@ export function TopicPage() {
             )}
           </Header>
           {detail.topic.status === 'archived' && <div className="notice">该主题已归档，原有招募记录仍保留。</div>}
+          <TopicInfo key={detail.topic.id} detail={detail} refresh={topic.refresh} />
           <div className="sectionline">
             <h2>正在招募 <small className="muted">/ {detail.posts.length} 条</small></h2>
             <Link className="btn secondary" to={back}>返回{detail.topic.category}专区</Link>

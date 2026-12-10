@@ -433,6 +433,7 @@ export function Publish() {
                         topic_id: form.topic_id ?? null,
                         topic_name: topicMode === 'new' ? form.topic_name?.trim() || null : null,
                         topic_period: topicMode === 'new' ? form.topic_period?.trim() || null : null,
+                        topic_description: topicMode === 'new' ? form.topic_description ?? '' : '',
                         event_time: form.event_time === localDate(originalEventTime.current) ? originalEventTime.current : (form.event_time ? new Date(form.event_time).toISOString() : ''),
                         deadline: form.deadline === localDate(originalDeadline.current) ? originalDeadline.current : new Date(form.deadline).toISOString(),
                         roles: form.roles.map(({ id, name, capacity, description, tags, grades, schools, accepting }) => ({ id, name, capacity, description, tags, grades, schools, accepting: accepting ?? true })),
@@ -535,7 +536,7 @@ export function Publish() {
                         <option value={form.topic_id}>{form.topic_name} · {form.topic_period}（已归档）</option>
                       )}
                       {topicOptions.data?.map((item) => (
-                        <option key={item.id} value={item.id}>{item.name} · {item.period}</option>
+                        <option key={item.id} value={item.id}>{item.name} · {item.period}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 组织方认证' : ''}</option>
                       ))}
                       <option value="new">＋ 创建新主题</option>
                     </select>
@@ -567,6 +568,9 @@ export function Publish() {
                           placeholder={topicCategory === '课程项目' ? '例如：2026 秋季学期' : '例如：2027 届'}
                         />
                         {fieldErr('topic_period')}
+                      </Field>
+                      <Field label="主题介绍（选填）">
+                        <textarea value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} placeholder="可以暂不填写，主题无需设置负责人。" />
                       </Field>
                     </div>
                   )}

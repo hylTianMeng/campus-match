@@ -155,6 +155,7 @@ class PostEdit(Input):
     topic_id: Optional[int] = None
     topic_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     topic_period: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    topic_description: str = Field(default='', max_length=10000)
     deadline: Optional[datetime] = None
     event_time: Optional[str] = Field(default=None, max_length=80)
     roles: Optional[List[RoleEdit]] = Field(default=None, max_length=20)

@@ -90,6 +90,8 @@ def init_db():
                 db.execute("UPDATE posts SET updated_at=created_at WHERE updated_at=''")
             # A 模块（账号）迁移：is_admin / avatar_path / deleted_at + schema_version=2。
             migrate(db)
+            from .organizer_service import migrate_organizers
+            migrate_organizers(db)
             # 群聊历史：旧库 chat_members 无 history_after_id 列时补齐（D 模块，issue #10）。
             if "history_after_id" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_members)")}:
                 with db:

@@ -17,6 +17,7 @@ from .recruitment_embeddings import run_embedding_index
 from .routers import auth, recruitment, community, account, admin, governance
 from .routers import groupchat as groupchat_router
 from .routers import topics as topics_router
+from .routers import organizers
 
 
 def sweep():
@@ -103,6 +104,7 @@ app.include_router(recruitment.router, dependencies=business)
 app.include_router(community.router, dependencies=business)
 app.include_router(groupchat_router.router, dependencies=business)
 app.include_router(topics_router.router)
+app.include_router(organizers.router)
 app.include_router(account.router)
 app.include_router(admin.router, dependencies=business)
 

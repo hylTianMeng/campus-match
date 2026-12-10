@@ -1,6 +1,7 @@
 """Shared topic identity and lifecycle helpers."""
 
 import unicodedata
+import sqlite3
 
 from fastapi import HTTPException
 
@@ -42,6 +43,7 @@ def resolve_post_topic(
     creator_id: int,
     required: bool = False,
     allow_archived: bool = False,
+    description: str = '',
 ):
     """Resolve an existing topic or create the user's new topic in the post transaction."""
     name = (name or "").strip()
@@ -87,12 +89,19 @@ def resolve_post_topic(
 
     created = now()
     try:
-        return db.execute(
+        topic_id = db.execute(
             "INSERT INTO topics(category,name,period,normalized_name,normalized_period,created_by,created_at,updated_at) "
             "VALUES(?,?,?,?,?,?,?,?)",
             (category, name, period, normalized_name, normalized_period, creator_id, created, created),
         ).lastrowid
-    except Exception as exc:
+        db.execute('UPDATE topics SET description=? WHERE id=?', (description, topic_id))
+        from .organizer_service import active_organizer, record
+        creator = db.execute('SELECT * FROM users WHERE id=?', (creator_id,)).fetchone()
+        if active_organizer(creator):
+            db.execute("UPDATE topics SET manager_id=?,certification='organizer',certified_at=?,certified_by=? WHERE id=?", (creator_id, created, creator_id, topic_id))
+            record(db, creator, 'topic.certification', '组织者创建官方主题', topic_id=topic_id)
+        return topic_id
+    except sqlite3.IntegrityError as exc:
         # A concurrent request may have created the same topic after the lookup.
         topic = db.execute(
             "SELECT id,status FROM topics WHERE category=? AND normalized_name=? AND normalized_period=?",
@@ -103,8 +112,10 @@ def resolve_post_topic(
         raise HTTPException(409, "创建主题失败，请刷新后重试") from exc
 
 
-def topic_payload(topic):
+def topic_payload(topic, db=None):
+    from .organizer_service import topic_identity
     return {
+        **(topic_identity(db, topic) if db is not None else {}),
         "id": topic["id"],
         "category": topic["category"],
         "name": topic["name"],

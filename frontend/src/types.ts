@@ -1,4 +1,7 @@
 export interface Person {
+  is_organizer?: boolean;
+  organization?: string;
+  organizer_title?: string;
   id: number;
   name: string;
   dept?: string;
@@ -130,6 +133,7 @@ export interface PostInput {
   topic_id?: number | null;
   topic_name?: string | null;
   topic_period?: string | null;
+  topic_description?: string;
   description: string;
   place: string;
   deadline: string;
@@ -141,6 +145,11 @@ export interface PostInput {
   roles: RoleInput[];
 }
 export interface TopicSummary {
+  description: string;
+  official_url: string;
+  certification: '' | 'platform' | 'organizer';
+  certified_at: string | null;
+  manager: { id: number; name: string; organization: string; title: string } | null;
   id: number;
   category: string;
   name: string;
@@ -154,6 +163,7 @@ export interface TopicSummary {
   heat_score?: number;
 }
 export interface TopicPageData {
+  can_edit: boolean;
   topic: TopicSummary;
   merged_into_id: number | null;
   recruitment_count: number;
