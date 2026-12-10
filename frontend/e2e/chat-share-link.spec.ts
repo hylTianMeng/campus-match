@@ -80,7 +80,7 @@ test('分享招募插入「名称 + 链接」超链接，且不额外换行', as
   await page.getByRole('button', { name: '分享招募链接', exact: true }).click();
   await page.getByLabel('分享我的招募').selectOption('5');
 
-  const value = await input.inputValue();
+  const value = await input.getAttribute('data-value');
   expect(value.startsWith('看这个：[')).toBe(true);
   expect(value).not.toContain('看这个：\n');
   expect(value).toContain(`[${TITLE}](`);

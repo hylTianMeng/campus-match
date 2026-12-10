@@ -136,3 +136,18 @@ export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh 
 
 export const MESSAGE_POLL_MS = 10000;
 export const refreshInbox = () => window.dispatchEvent(new Event('inbox-changed'));
+
+const staleData = new Map<string, unknown>();
+
+/**
+ * 与 useData 相同，但先用上次成功加载的数据渲染，
+ * 用于离开再回到列表页时避免「空状态 → 列表」的闪烁。缓存按用户区分。
+ */
+export function useStaleData<T>(path: string | null, cacheKey: string, poll = 0) {
+  const result = useData<T>(path, poll, true);
+  useEffect(() => {
+    if (result.data !== undefined) staleData.set(cacheKey, result.data);
+  }, [cacheKey, result.data]);
+  const cached = staleData.get(cacheKey) as T | undefined;
+  return { ...result, data: result.data ?? cached };
+}

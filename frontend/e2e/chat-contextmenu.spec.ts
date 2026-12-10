@@ -191,7 +191,7 @@ test('撤回提示居中、无头像，重新编辑把原文填回输入框', as
   );
 
   await edit.click();
-  await expect(page.getByRole('textbox', { name: '私信内容' })).toHaveValue('我刚发的一条');
+  await expect(page.getByRole('textbox', { name: '私信内容' })).toHaveAttribute('data-value', '我刚发的一条');
 });
 
 test('只有最新的一条撤回消息提供重新编辑', async ({ page }) => {
@@ -221,7 +221,7 @@ test('只有最新的一条撤回消息提供重新编辑', async ({ page }) => 
   await expect(page.locator('.chat-recalled-edit')).toHaveCount(1);
   await expect(messages.last().locator('.chat-recalled-edit')).toHaveText('重新编辑');
   await messages.last().locator('.chat-recalled-edit').click();
-  await expect(page.getByRole('textbox', { name: '私信内容' })).toHaveValue('第三条');
+  await expect(page.getByRole('textbox', { name: '私信内容' })).toHaveAttribute('data-value', '第三条');
 });
 
 test('聊天区滚动到底部时右键仍能打开菜单', async ({ page }) => {

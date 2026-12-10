@@ -153,7 +153,7 @@ test('rapid switches cancel obsolete responses, errors, drafts and read receipts
   await open(page, 2);
   await page.getByLabel('私信内容').fill('A草稿');
   await open(page, 3);
-  await expect(page.getByLabel('私信内容')).toHaveValue('');
+  await expect(page.getByLabel('私信内容')).toHaveAttribute('data-value', '');
   await open(page, 4);
   await expect(page.getByRole('heading', { name: '还没有消息' })).toBeVisible();
   await page.waitForTimeout(1000);
@@ -170,7 +170,7 @@ test('rapid switches cancel obsolete responses, errors, drafts and read receipts
   ).toBe(false);
   model.delay.set('dm:2', 50);
   await open(page, 2);
-  await expect(page.getByLabel('私信内容')).toHaveValue('A草稿');
+  await expect(page.getByLabel('私信内容')).toHaveAttribute('data-value', 'A草稿');
 });
 
 test('background events reconcile deletions, retain snapshots on network failure and drop forbidden data', async ({

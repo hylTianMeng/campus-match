@@ -176,7 +176,7 @@ test('切换私信时输入区不重建，文字与按钮不会闪烁', async ({
   const handle = await input.elementHandle();
   await page.locator('.conversations a[href="#/chats?peer=3"]').click();
   // 输入框与发送按钮始终是同一批 DOM 节点，草稿随会话切换。
-  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('data-value', '');
   expect(await handle!.evaluate((element) => element.isConnected)).toBe(true);
   await expect(page.locator('.composer-send')).toHaveCount(1);
 });

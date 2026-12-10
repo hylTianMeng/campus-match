@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useData, write } from '../api';
 import { useSession } from '../context';
 import { ErrorNote, Field, Modal } from './ui';
+
+type BlockInfo = { blocked_by_me: boolean; can_block: boolean };
+/** 按用户缓存的拉黑权限，切换会话时直接复用，避免按钮闪现。 */
+const blockInfoCache = new Map<number, BlockInfo>();
 
 export function ReportButton({
   type,
@@ -88,22 +92,27 @@ export function BlockButton({ personId, onChange }: { personId: number; onChange
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 切换会话时先用上次结果占位，避免按钮先隐藏再出现的闪烁。
+  const cached = blockInfoCache.get(personId);
+  useEffect(() => {
+    if (info.data) blockInfoCache.set(personId, info.data);
+  }, [personId, info.data]);
+  const known = info.data ?? cached;
   if (!user?.verified || user.banned || user.is_admin || personId === user.id) return null;
-  // 权限信息返回前先占住按钮宽度，避免标题栏按钮在加载完成后左右跳动。
-  if (!info.data && !info.error) {
+  // 权限信息返回前先用与按钮完全一致的占位文本，切换会话时不会出现按钮隐藏再出现的闪烁。
+  if (!known && !info.error) {
     return (
-      <span className="link link-placeholder" aria-hidden="true">
+      <span className="link" aria-hidden="true">
         拉黑
       </span>
     );
   }
-  if (!info.data?.can_block) return <ErrorNote error={info.error} />;
-  const blocked = !!info.data?.blocked_by_me;
+  if (!known?.can_block) return <ErrorNote error={info.error} />;
+  const blocked = !!known.blocked_by_me;
   return (
     <>
       <button
         className="link"
-        disabled={!info.data}
         onClick={() => {
           setError('');
           setOpen(true);

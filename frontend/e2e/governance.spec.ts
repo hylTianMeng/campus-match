@@ -202,10 +202,10 @@ test('retry after a committed response is lost keeps the draft and sends one cop
   });
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
-  await expect(page.getByLabel('私信内容')).toHaveValue(text);
+  await expect(page.getByLabel('私信内容')).toHaveAttribute('data-value', text);
   await page.unroute('**/api/messages/2');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByLabel('私信内容')).toHaveValue('');
+  await expect(page.getByLabel('私信内容')).toHaveAttribute('data-value', '');
   const messages = await (await page.request.get('/api/messages/2')).json();
   expect(messages.filter((message: { body: string }) => message.body === text)).toHaveLength(1);
   await page.getByLabel('私信内容').fill('刷新时保留的草稿');
@@ -214,7 +214,7 @@ test('retry after a committed response is lost keeps the draft and sends one cop
     .locator('.conversations')
     .getByRole('link', { name: /陈书宁/ })
     .click();
-  await expect(page.getByLabel('私信内容')).toHaveValue('刷新时保留的草稿');
+  await expect(page.getByLabel('私信内容')).toHaveAttribute('data-value', '刷新时保留的草稿');
 });
 
 test('reference chat composer supports keyboard, IME, emoji and mobile layout', async ({
@@ -234,15 +234,15 @@ test('reference chat composer supports keyboard, IME, emoji and mobile layout', 
   await input.press('Shift+Enter');
   await input.press('End');
   await input.press('a');
-  await expect(input).toHaveValue('键盘发送第一行\na');
+  await expect(input).toHaveAttribute('data-value', '键盘发送第一行\na');
   await input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true });
-  await expect(input).toHaveValue('键盘发送第一行\na');
+  await expect(input).toHaveAttribute('data-value', '键盘发送第一行\na');
   await input.press('Enter');
-  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('data-value', '');
   await expect(page.locator('.message').last()).toHaveText('键盘发送第一行\na');
   await page.getByRole('button', { name: '插入表情', exact: true }).click();
   await page.getByRole('button', { name: '插入 👋', exact: true }).click();
-  await expect(input).toHaveValue('👋');
+  await expect(input).toHaveAttribute('data-value', '👋');
   await input.fill('   ');
   const send = page.getByRole('button', { name: '发送', exact: true });
   await expect(send).toBeDisabled();
@@ -351,7 +351,9 @@ test('settings and empty management pages omit redundant sections', async ({ pag
   await expect(page.locator('main .panel')).toHaveCount(0);
 });
 
-test('sending keeps a grey disabled composer and a fixed chat size', async ({ page }) => {
+test('sending clears the composer for the next message and keeps a fixed chat size', async ({
+  page,
+}) => {
   await login(page, 'chen');
   let releaseSend: (() => void) | undefined;
   let showEmptyHistory = true;
@@ -377,7 +379,7 @@ test('sending keeps a grey disabled composer and a fixed chat size', async ({ pa
     page.locator('.chat').evaluate((element) => ({
       chat: element.getBoundingClientRect().height,
       history: element.querySelector('.chat-body')!.getBoundingClientRect().height,
-      input: element.querySelector('textarea')!.getBoundingClientRect().height,
+      input: element.querySelector('.composer-input')!.getBoundingClientRect().height,
     }));
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -388,27 +390,29 @@ test('sending keeps a grey disabled composer and a fixed chat size', async ({ pa
     await expect(send).toHaveCSS('background-color', 'rgb(113, 61, 153)');
     const before = await sizes();
     await send.click();
-    await expect(input).toBeDisabled();
+    // 点击发送后输入框立即清空，可以继续写下一句；只禁用发送按钮。
+    await expect(input).toBeEnabled();
     await expect(send).toBeDisabled();
     await expect(send).toHaveText('➤ 发送');
     await expect(page.getByText('发送中', { exact: false })).toHaveCount(0);
-    await expect(input).toHaveCSS('background-color', 'rgb(240, 240, 242)');
+    await expect(input).toHaveAttribute('data-value', '');
+    await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(send).toHaveCSS('background-color', 'rgb(229, 231, 235)');
-    expect(await sizes()).toEqual(before);
+    // 输入框回到初始高度，聊天面板本身高度不变。
+    const sending = await sizes();
+    expect(sending.chat).toBe(before.chat);
+    expect(sending.input).toBe(96);
     await page.screenshot({ path: 'test-results/chat-sending-' + width + '.png', fullPage: true });
     releaseSend!();
     await expect(input).toBeEnabled();
-    await expect(input).toHaveValue('');
+    await expect(input).toHaveAttribute('data-value', '');
     // 输入框清空后发送按钮回到不可用的灰色状态。
     await expect(send).toBeDisabled();
     await expect(send).toHaveCSS('background-color', 'rgb(229, 231, 235)');
     await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.composer')).toHaveCSS('background-color', 'rgb(254, 252, 255)');
     await expect(page.locator('.message').last()).toHaveText(text);
-    // 发送成功后输入框回到初始高度，聊天面板本身高度保持不变。
-    const cleared = await sizes();
-    expect(cleared.chat).toBe(before.chat);
-    expect(cleared.input).toBe(96);
+    expect(await sizes()).toEqual(sending);
     await expect(page.locator('.composer')).toHaveAttribute('aria-busy', 'false');
   }
 });
@@ -441,7 +445,7 @@ test('a successful send restores the composer while message refresh is delayed',
   await send.click();
   await expect.poll(() => Boolean(releaseRefresh)).toBe(true);
   await expect(input).toBeEnabled();
-  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('data-value', '');
   await expect(send).toBeDisabled();
   await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(page.locator('.composer')).toHaveCSS('background-color', 'rgb(254, 252, 255)');
@@ -451,12 +455,39 @@ test('a successful send restores the composer while message refresh is delayed',
   holdRefresh = false;
   releaseRefresh!();
   await expect(page.locator('.message').last()).toHaveText('发送成功后立即恢复输入');
-  await expect(input).toHaveValue('刷新期间可以继续输入');
+  await expect(input).toHaveAttribute('data-value', '刷新期间可以继续输入');
   await send.click();
-  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('data-value', '');
   await expect(page.locator('.message').last()).toHaveText('刷新期间可以继续输入');
   await expect(input).toBeEnabled();
   await expect(send).toBeDisabled();
+});
+
+test('typing during a pending send keeps the new draft', async ({ page }) => {
+  await login(page, 'chen');
+  let releaseSend: (() => void) | undefined;
+  await page.route('**/api/messages/3', async (route) => {
+    if (route.request().method() === 'POST') {
+      await new Promise<void>((resolve) => {
+        releaseSend = resolve;
+      });
+    }
+    await route.continue();
+  });
+  await page.goto('/#/chats?peer=3');
+  const input = page.getByLabel('私信内容');
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  await input.fill('正在发送的第一条');
+  await send.click();
+  await expect.poll(() => Boolean(releaseSend)).toBe(true);
+  // 发送请求进行中仍可继续输入下一条，且不会被发送成功后的清空覆盖。
+  await expect(input).toBeEnabled();
+  await input.fill('发送期间写的第二条');
+  await expect(send).toBeDisabled();
+  releaseSend!();
+  await expect(page.locator('.message').last()).toHaveText('正在发送的第一条');
+  await expect(input).toHaveAttribute('data-value', '发送期间写的第二条');
+  await expect(send).toBeEnabled();
 });
 
 test('admin and student views do not offer blacklisting an administrator', async ({ browser }) => {

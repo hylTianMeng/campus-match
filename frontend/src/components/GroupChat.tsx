@@ -1,18 +1,18 @@
 import { useChatMessages } from '../useChatMessages';
-import { useAutoGrowTextarea } from '../useAutoGrowTextarea';
 import { chatTimeLabel, needsTimeSeparator } from '../chatTime';
 import { ChatSkeleton } from './ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
+import { ApiError, useStaleData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
 import type { ChatInfo, ChatMessage } from '../types';
 import { Avatar, ErrorNote, Modal, date } from './ui';
 import { MessageBody } from './MessageBody';
-import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
+import { ChatEmojiPicker } from './ChatEmojiPicker';
 import { MessageContextMenu, useMessageContextMenu } from './MessageContextMenu';
 import { AttachmentFile } from './AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from './ChatFilePicker';
 import { CloseChatButton } from './ChatCloseButton';
+import { ChatComposerInput, type ChatComposerHandle } from './ChatComposerInput';
 
 /** 满员（招募结束）后距自动遣散的剩余时间，格式 XdXh / XhXm。 */
 function countdownText(scatterAt: string, nowMs: number): string | null {
@@ -39,10 +39,11 @@ export function GroupChatView({
   onClose: () => void;
 }) {
   const { user, toast, chatCache } = useSession();
-  const info = useData<ChatInfo>(
+  // 群聊信息先复用上次结果渲染，避免切换群聊时群主标识与成员数闪现。
+  const info = useStaleData<ChatInfo>(
     chatId ? '/chats/' + chatId + '/info' : null,
+    (user?.id ?? 0) + ':/chats/' + chatId + '/info',
     MESSAGE_POLL_MS,
-    true,
   );
   const denied =
     unavailable || (info.error instanceof ApiError && [401, 403, 404].includes(info.error.status));
@@ -58,11 +59,12 @@ export function GroupChatView({
   } = useChatMessages<ChatMessage>('group', chatId, undefined, denied);
   const [body, setBody] = useState('');
   const [attachment, setAttachment] = useState<File>();
+  // 发送期间是否又有编辑，用于决定发送成功后是否清空草稿。
+  const editSeq = useRef(0);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState('');
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  useAutoGrowTextarea(inputRef, body, chatId);
+  const composerRef = useRef<ChatComposerHandle>(null);
   const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -90,6 +92,11 @@ export function GroupChatView({
     }
   }, [messages, loading]);
 
+  function editBody(value: string) {
+    editSeq.current++;
+    setBody(value);
+  }
+
   async function send() {
     if (!info.data?.can_send || busy || (!body.trim() && !attachment)) return;
     if (
@@ -102,19 +109,25 @@ export function GroupChatView({
       pending.current = { body, attachment, id };
     }
     const client_id = pending.current.id;
+    const sentBody = body,
+      sentAttachment = attachment,
+      seq = editSeq.current;
     setBusy(true);
     setEmojiOpen(false);
     setSendError('');
+    // 点击发送后立即清空输入框，便于连续输入下一句；发送失败时再恢复原文。
+    setBody('');
     try {
       const filePayload = attachment ? await readChatAttachment(attachment) : undefined;
-      await write('/chats/' + chatId, 'POST', { body, client_id, attachment: filePayload });
+      await write('/chats/' + chatId, 'POST', { body: sentBody, client_id, attachment: filePayload });
       pending.current = undefined;
-      setBody('');
-      setAttachment(undefined);
+      setAttachment((current) => (current === sentAttachment ? undefined : current));
       followLatest.current = true;
       await loadMessages.current();
       refreshInbox();
     } catch (e) {
+      // 发送期间没有新的输入时才把原文放回输入框，避免覆盖用户已写的新内容。
+      if (editSeq.current === seq) setBody(sentBody);
       setSendError((e as Error).message);
       if (e instanceof Error && /遣散|禁言|暂停/.test(e.message)) info.refresh();
     } finally {
@@ -162,9 +175,12 @@ export function GroupChatView({
   }
 
   const data = denied ? undefined : info.data;
+  // 群聊信息返回前先显示骨架，避免消息里的群主标签与成员数后续补上造成闪烁。
+  const infoReady = Boolean(data) || Boolean(info.error) || denied;
   const visibleMessages = messages.filter((m) => m.id > (data?.history_after_id ?? 0));
   // 群聊信息加载中不禁用工具，避免按钮在加载前后变灰闪烁。
-  const composerDisabled = busy || (!!data && !data.can_send);
+  // 发送请求进行中仍可继续输入，只有不可发送时才禁用。
+  const composerDisabled = !!data && !data.can_send;
   const activeMembers = data?.members.filter((m) => !m.left) ?? [];
   const showCountdown = Boolean(
     data && data.scatter_at && !data.dissolved && !data.read_only && countdown,
@@ -224,8 +240,9 @@ export function GroupChatView({
             container.scrollHeight - container.scrollTop - container.clientHeight < 80;
         }}
       >
-        <ChatSkeleton visible={showLoading} />
-        {visibleMessages.map((m, index) => {
+        <ChatSkeleton visible={showLoading || !infoReady} />
+        {infoReady &&
+          visibleMessages.map((m, index) => {
           const isOwn = m.sender_id === user!.id;
           const showTime = needsTimeSeparator(m.created_at, visibleMessages[index - 1]?.created_at);
           return (
@@ -251,7 +268,7 @@ export function GroupChatView({
                       className="chat-recalled-edit"
                       onClick={() => {
                         setBody(m.body);
-                        inputRef.current?.focus();
+                        composerRef.current?.focus();
                       }}
                     >
                       重新编辑
@@ -309,27 +326,17 @@ export function GroupChatView({
             void send();
           }}
         >
-          <textarea
-            ref={inputRef}
-            aria-label="群聊内容"
+          <ChatComposerInput
+            ref={composerRef}
+            ariaLabel="群聊内容"
             maxLength={4000}
             placeholder={
               !data || data.can_send ? 'Enter 发送，Shift + Enter 换行' : '群聊当前转为只读'
             }
             value={body}
             disabled={composerDisabled}
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === 'Enter' &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing &&
-                e.keyCode !== 229
-              ) {
-                e.preventDefault();
-                void send();
-              }
-            }}
+            onChange={editBody}
+            onSubmit={() => void send()}
           />
           <SelectedChatFile
             file={attachment}
@@ -346,7 +353,7 @@ export function GroupChatView({
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && emojiOpen) {
                   setEmojiOpen(false);
-                  inputRef.current?.focus();
+                  composerRef.current?.focus();
                 }
               }}
             >
@@ -365,7 +372,7 @@ export function GroupChatView({
                 onToggle={() => setEmojiOpen(!emojiOpen)}
                 onClose={() => setEmojiOpen(false)}
                 onSelect={(emoji) => {
-                  if (insertComposerText(inputRef.current, body, emoji, setBody)) {
+                  if (composerRef.current?.insertText(emoji)) {
                     setEmojiOpen(false);
                   } else {
                     toast('消息最多 4000 字，请缩短后再插入');

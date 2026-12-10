@@ -107,7 +107,7 @@ test('附件与表情按钮默认无边框无填充，悬停或展开才出现�
   await expect(emoji).toHaveAttribute('aria-expanded', 'true');
   await expect(emoji).toHaveCSS('background-color', HOVER);
   await page.getByRole('button', { name: '插入 😀', exact: true }).click();
-  await expect(page.getByLabel('私信内容')).toHaveValue('😀');
+  await expect(page.getByLabel('私信内容')).toHaveAttribute('data-value', '😀');
   await expect(emoji).toHaveAttribute('aria-expanded', 'false');
   await expect(emoji).toHaveCSS('background-color', TRANSPARENT);
 
@@ -231,7 +231,7 @@ test('输入区是一个整框：文字与工具栏同框，占位文字就是�
   const input = page.getByLabel('私信内容');
   await expect(input).toHaveCSS('border-top-width', '0px');
   await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(input).toHaveAttribute('placeholder', 'Enter 发送，Shift + Enter 换行');
+  await expect(input).toHaveAttribute('data-placeholder', 'Enter 发送，Shift + Enter 换行');
   await expect(page.locator('.composer-hint')).toHaveCount(0);
 
   // 整框覆盖工具栏：发送按钮与工具按钮都落在同一个框内。

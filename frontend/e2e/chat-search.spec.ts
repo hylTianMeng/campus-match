@@ -155,10 +155,10 @@ test('搜索不改变草稿，当前会话不在结果中仍保留右侧窗口',
   await expect(page.locator('.conversations a[href="#/chats?peer=2"]')).toHaveCount(0);
   // 当前会话不在筛选结果里，右侧聊天窗口与草稿保持不变。
   await expect(page.locator('.chathead h3')).toHaveText('张伟');
-  await expect(input).toHaveValue('尚未发送的草稿');
+  await expect(input).toHaveAttribute('data-value', '尚未发送的草稿');
   await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   await page.getByLabel('搜索会话').fill('');
   await expect(page.locator('.conversations a[href="#/chats?peer=2"]')).toHaveClass(/active/);
-  await expect(input).toHaveValue('尚未发送的草稿');
+  await expect(input).toHaveAttribute('data-value', '尚未发送的草稿');
 });

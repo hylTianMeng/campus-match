@@ -1,23 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
 
-export function insertComposerText(
-  input: HTMLTextAreaElement | null,
-  body: string,
-  text: string,
-  updateBody: (body: string) => void,
-) {
-  const start = input?.selectionStart ?? body.length;
-  const end = input?.selectionEnd ?? body.length;
-  const nextBody = body.slice(0, start) + text + body.slice(end);
-  if (nextBody.length > 4000) return false;
-  updateBody(nextBody);
-  requestAnimationFrame(() => {
-    input?.focus();
-    input?.setSelectionRange(start + text.length, start + text.length);
-  });
-  return true;
-}
-
 export function ChatEmojiPicker({
   open,
   disabled,

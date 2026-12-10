@@ -1,10 +1,9 @@
 import { useChatMessages } from '../useChatMessages';
-import { useAutoGrowTextarea } from '../useAutoGrowTextarea';
 import { chatListTimeLabel, chatTimeLabel, needsTimeSeparator } from '../chatTime';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
+import { ApiError, useData, useStaleData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
 import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
@@ -12,10 +11,11 @@ import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, date } from '../com
 import { GroupChatView } from '../components/GroupChat';
 import { MessageBody } from '../components/MessageBody';
 import { MessageContextMenu, useMessageContextMenu } from '../components/MessageContextMenu';
-import { ChatEmojiPicker, insertComposerText } from '../components/ChatEmojiPicker';
+import { ChatEmojiPicker } from '../components/ChatEmojiPicker';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from '../components/ChatFilePicker';
 import { CloseChatButton } from '../components/ChatCloseButton';
+import { ChatComposerInput, type ChatComposerHandle } from '../components/ChatComposerInput';
 
 function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) {
   if (
@@ -201,14 +201,22 @@ export function Chats() {
   const chatId = showNotices ? 0 : Number(params.get('chat')) || 0;
   const shareId = Number(params.get('share')) || 0;
   const { user, toast, openedPeers, setOpenedPeers, chatCache } = useSession();
-  const conversations = useData<Conversation[]>('/conversations', MESSAGE_POLL_MS, true);
-  const groups = useData<ChatSummary[]>('/chats', MESSAGE_POLL_MS, true);
-  const unread = useData<{ messages: number; notices: number; chats: number }>(
-    '/unread',
+  const conversations = useStaleData<Conversation[]>(
+    '/conversations',
+    user!.id + ':/conversations',
     MESSAGE_POLL_MS,
-    true,
   );
-  const latestNotice = useData<Notice[]>('/notices?limit=1', MESSAGE_POLL_MS, true);
+  const groups = useStaleData<ChatSummary[]>('/chats', user!.id + ':/chats', MESSAGE_POLL_MS);
+  const unread = useStaleData<{ messages: number; notices: number; chats: number }>(
+    '/unread',
+    user!.id + ':/unread',
+    MESSAGE_POLL_MS,
+  );
+  const latestNotice = useStaleData<Notice[]>(
+    '/notices?limit=1',
+    user!.id + ':/notices?limit=1',
+    MESSAGE_POLL_MS,
+  );
   const lastNoticeAt = latestNotice.data?.[0]?.created_at;
   useEffect(() => {
     const listener = () => {
@@ -218,10 +226,10 @@ export function Chats() {
     window.addEventListener('inbox-changed', listener);
     return () => window.removeEventListener('inbox-changed', listener);
   }, [unread.refresh, latestNotice.refresh]);
-  const peer = useData<ConversationInfo>(
+  const peer = useStaleData<ConversationInfo>(
     peerId ? '/conversations/' + peerId : null,
+    user!.id + ':/conversations/' + peerId,
     MESSAGE_POLL_MS,
-    true,
   );
   const denied = peer.error instanceof ApiError && [401, 403, 404].includes(peer.error.status);
   const selectedPeer = !denied && peer.data?.id === peerId ? peer.data : undefined;
@@ -292,8 +300,9 @@ export function Chats() {
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [composerMenu]);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [busyKey, setBusyKey] = useState<string>();  const [sendError, setSendError] = useState('');
+  const composerRef = useRef<ChatComposerHandle>(null);
+  const [busyKey, setBusyKey] = useState<string>();
+  const [sendError, setSendError] = useState('');
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const [confirm, setConfirm] = useState<{
@@ -306,6 +315,10 @@ export function Chats() {
   const [actionError, setActionError] = useState('');
   const messageMenu = useMessageContextMenu<Message>();
   const drafts = useRef<Record<string, string>>({});
+  const attachmentDraftsRef = useRef(attachmentDrafts);
+  attachmentDraftsRef.current = attachmentDrafts;
+  // 发送期间是否又有编辑，用于决定发送成功后是否清空草稿。
+  const editSeq = useRef(0);
   const requests = useRef<Record<string, { body: string; attachment?: File; id: string }>>({});
   const userId = user!.id;
   const draftKey = userId + ':' + peerId;
@@ -313,9 +326,8 @@ export function Chats() {
   const setBusy = (value: boolean) =>
     setBusyKey((previous) => (value ? draftKey : previous === draftKey ? undefined : previous));
   const attachment = attachmentDrafts[draftKey];
-  // 对方信息加载中不禁用输入与工具按钮，避免加载前后按钮忽明忽暗。
-  const composerDisabled = busy || (!!selectedPeer && !canMessage);
-  useAutoGrowTextarea(inputRef, body, draftKey);
+  // 对方信息加载中、发送请求进行中都不禁用输入，方便连续输入；仅不可发送时禁用。
+  const composerDisabled = !!selectedPeer && !canMessage;
   const currentKey = useRef(draftKey);
   currentKey.current = draftKey;
   const currentUserId = useRef<number | undefined>(userId);
@@ -333,6 +345,7 @@ export function Chats() {
     setActionError('');
   }, [draftKey]);
   function editBody(value: string) {
+    editSeq.current++;
     drafts.current[draftKey] = value;
     setBody(value);
   }
@@ -364,8 +377,8 @@ export function Chats() {
     if (container) container.scrollTop = container.scrollHeight;
   }, [peerId]);
   function insertText(text: string) {
-    if (busy || !canMessage) return;
-    if (!insertComposerText(inputRef.current, body, text, editBody)) {
+    if (!canMessage) return;
+    if (!composerRef.current?.insertText(text)) {
       toast('消息最多 4000 字，请缩短后再插入');
       return;
     }
@@ -394,7 +407,8 @@ export function Chats() {
   async function send() {
     if (!canMessage || busy || (!body.trim() && !attachment)) return;
     const key = draftKey,
-      text = body;
+      text = body,
+      seq = editSeq.current;
     const pending = requests.current[key];
     if (!pending || pending.body !== text || pending.attachment !== attachment) {
       const requestBytes = crypto.getRandomValues(new Uint8Array(16));
@@ -406,6 +420,9 @@ export function Chats() {
     setBusy(true);
     setSendError('');
     setComposerMenu(undefined);
+    // 点击发送后立即清空输入框，便于连续输入下一句；发送失败时再恢复原文。
+    drafts.current[key] = '';
+    if (currentKey.current === key) setBody('');
     try {
       const filePayload = attachment ? await readChatAttachment(attachment) : undefined;
       if (currentUserId.current !== userId) return;
@@ -415,10 +432,10 @@ export function Chats() {
         attachment: filePayload,
       });
       delete requests.current[key];
-      drafts.current[key] = '';
-      if (attachment) removeAttachment(key);
+      if (attachment) {
+        if (attachmentDraftsRef.current[key] === attachment) removeAttachment(key);
+      }
       if (currentKey.current === key) {
-        setBody('');
         followLatest.current = true;
         void loadMessages.current().then(() => {
           if (currentKey.current === key && followLatest.current && chatBodyRef.current) {
@@ -429,6 +446,11 @@ export function Chats() {
       conversations.refresh();
       refreshInbox();
     } catch (e) {
+      // 发送期间没有新的输入时才把原文放回输入框，避免覆盖用户已写的新内容。
+      if (editSeq.current === seq) {
+        drafts.current[key] = text;
+        if (currentKey.current === key) setBody(text);
+      }
       if (currentKey.current === key) {
         setSendError((e as Error).message);
         if (e instanceof ApiError && e.status === 403) peer.refresh();
@@ -590,7 +612,7 @@ export function Chats() {
               </div>
             </Link>
           ))}
-              {!recentCount && !keyword && (
+              {!recentCount && !keyword && conversations.data && (
                 <p className="conversation-empty">还没有联系人会话</p>
               )}
             </>
@@ -645,7 +667,9 @@ export function Chats() {
                   </Link>
                 );
               })}
-              {!visibleGroups.length && <p className="conversation-empty">还没有组队群聊</p>}
+              {!visibleGroups.length && groups.data && (
+                <p className="conversation-empty">还没有组队群聊</p>
+              )}
             </>
           )}
           {noMatch && <p className="conversation-empty">没有匹配的会话</p>}
@@ -751,7 +775,7 @@ export function Chats() {
                               className="chat-recalled-edit"
                               onClick={() => {
                                 editBody(m.body);
-                                inputRef.current?.focus();
+                                composerRef.current?.focus();
                               }}
                             >
                               重新编辑
@@ -802,25 +826,15 @@ export function Chats() {
                     void send();
                   }}
                 >
-                  <textarea
-                    ref={inputRef}
-                    aria-label="私信内容"
+                  <ChatComposerInput
+                    ref={composerRef}
+                    ariaLabel="私信内容"
                     maxLength={4000}
                     placeholder="Enter 发送，Shift + Enter 换行"
                     value={body}
                     disabled={composerDisabled}
-                    onChange={(e) => editBody(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (
-                        e.key === 'Enter' &&
-                        !e.shiftKey &&
-                        !e.nativeEvent.isComposing &&
-                        e.keyCode !== 229
-                      ) {
-                        e.preventDefault();
-                        void send();
-                      }
-                    }}
+                    onChange={editBody}
+                    onSubmit={() => void send()}
                   />
                   <SelectedChatFile
                     file={attachment}
@@ -838,7 +852,7 @@ export function Chats() {
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') {
                           setComposerMenu(undefined);
-                          inputRef.current?.focus();
+                          composerRef.current?.focus();
                         }
                       }}
                     >
@@ -898,13 +912,14 @@ export function Chats() {
                                 (item) => String(item.id) === e.target.value,
                               );
                               if (!post) return;
-                              // 插入「招募名称」作为可点击链接，不再先换行。
+                              // 插入以招募名称显示的超链接，不再先换行；插入后收起浮窗。
                               const url =
-                                window.location.origin +
-                                window.location.pathname +
-                                '#/detail/' +
-                                post.id;
-                              insertText(`[${post.title}](${url})`);
+                                window.location.origin + window.location.pathname + '#/detail/' + post.id;
+                              if (!composerRef.current?.insertLink(post.title, url)) {
+                                toast('消息最多 4000 字，请缩短后再插入');
+                                return;
+                              }
+                              setComposerMenu(undefined);
                             }}
                           >
                             <option value="">选择招募并插入链接</option>

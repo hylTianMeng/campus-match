@@ -90,14 +90,14 @@ test('发送清空后恢复高度，切换会话按各自草稿重新测量', as
     await box.type(line);
   }
   expect(posts).toEqual([]);
-  expect(await box.inputValue()).toBe('第一行\n第二行\n第三行\n第四行\n第五行\n第六行');
+  expect(await box.getAttribute('data-value')).toBe('第一行\n第二行\n第三行\n第四行\n第五行\n第六行');
   const multiline = await height();
   expect(multiline).toBeGreaterThan(MIN);
 
   // Enter 发送后清空并恢复初始高度。
   await page.keyboard.press('Enter');
   await expect.poll(() => posts.length).toBe(1);
-  await expect(box).toHaveValue('');
+  await expect(box).toHaveAttribute('data-value', '');
   await expect.poll(height).toBeCloseTo(MIN, 0);
 
   // 草稿在会话间各自保留，切换后按目标草稿高度重新测量。
@@ -106,9 +106,9 @@ test('发送清空后恢复高度，切换会话按各自草稿重新测量', as
   const draftHeight = await height();
   expect(draftHeight).toBeGreaterThan(MIN);
   await page.locator('.conversations a[href="#/chats?peer=3"]').click();
-  await expect(box).toHaveValue('');
+  await expect(box).toHaveAttribute('data-value', '');
   await expect.poll(height).toBeCloseTo(MIN, 0);
   await page.locator('.conversations a[href="#/chats?peer=2"]').click();
-  await expect(box).toHaveValue(draft);
+  await expect(box).toHaveAttribute('data-value', draft);
   await expect.poll(height).toBeCloseTo(draftHeight, 0);
 });
