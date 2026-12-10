@@ -12,6 +12,7 @@ import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
 import { MessageContextMenu, useMessageContextMenu } from './MessageContextMenu';
 import { AttachmentFile } from './AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from './ChatFilePicker';
+import { CloseChatButton } from './ChatCloseButton';
 
 /** 满员（招募结束）后距自动遣散的剩余时间，格式 XdXh / XhXm。 */
 function countdownText(scatterAt: string, nowMs: number): string | null {
@@ -190,9 +191,7 @@ export function GroupChatView({
               ⏳ {countdown}后自动解散
             </span>
           )}
-          <button className="link" onClick={onClose}>
-            关闭会话
-          </button>
+          <CloseChatButton onClose={onClose} />
           <button
             className="msg-dot-btn head-dots"
             aria-label="群聊信息与操作"

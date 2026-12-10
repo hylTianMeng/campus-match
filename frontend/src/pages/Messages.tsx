@@ -15,6 +15,7 @@ import { MessageContextMenu, useMessageContextMenu } from '../components/Message
 import { ChatEmojiPicker, insertComposerText } from '../components/ChatEmojiPicker';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from '../components/ChatFilePicker';
+import { CloseChatButton } from '../components/ChatCloseButton';
 
 function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) {
   if (
@@ -574,9 +575,7 @@ export function Chats() {
                     '私信'}
                 </h3>
                 <div className="actions">
-                  <button className="link" onClick={() => setParams({})}>
-                    关闭会话
-                  </button>
+                  <CloseChatButton onClose={() => setParams({})} />
                   {!user!.banned && (
                     <>
                       {savedConversation && (

@@ -90,3 +90,32 @@ test('只读等状态提示仍单独展示，成员数照常显示', async ({ pa
   await expect(page.locator('.chat-restriction')).toContainText('只读');
   await expect(page.locator('.chathead .chat-members')).toHaveText('2 位成员');
 });
+
+test('关闭会话是图标按钮，保留可访问名称与点击热区', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openGroup(page, '周末读书会', {});
+
+  const close = page.getByRole('button', { name: '关闭会话', exact: true });
+  await expect(close).toHaveAttribute('title', '关闭会话');
+  // 按钮只有图标，不再显示文字。
+  await expect(close).toHaveText('');
+  await expect(close.locator('svg')).toHaveCount(1);
+  const size = (await close.boundingBox())!;
+  expect(size.width).toBeGreaterThanOrEqual(32);
+  expect(size.height).toBeGreaterThanOrEqual(32);
+
+  // 与右侧菜单按钮保持间距，不重叠。
+  const menu = page.getByRole('button', { name: '群聊信息与操作' });
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.x - (size.x + size.width)).toBeGreaterThanOrEqual(6);
+
+  // 键盘可聚焦并显示焦点轮廓。
+  await close.focus();
+  await expect(close).toBeFocused();
+  await expect(close).toHaveCSS('outline-style', 'solid');
+
+  // 点击后关闭会话，回到没有选中会话的状态。
+  await close.click();
+  await expect(page.locator('.chathead')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/chats$/);
+});
