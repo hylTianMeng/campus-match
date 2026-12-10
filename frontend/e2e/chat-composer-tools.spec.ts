@@ -149,6 +149,32 @@ test('表情与分享菜单点击外部或再次点按钮时关闭，且没有�
   await expect(page.getByLabel('分享我的招募')).toHaveCount(0);
 });
 
+test('已选附件显示为浅紫胶囊，用叉号移除', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockDm(page);
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: '第十一次作业 (1).pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4 test'),
+  });
+  const chip = page.locator('.composer-attachment');
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveCSS('background-color', 'rgb(248, 242, 252)');
+  await expect(chip).toHaveCSS('border-top-color', 'rgb(221, 201, 236)');
+  await expect(chip).toHaveCSS('border-radius', '8px');
+  await expect(chip.locator('.composer-attachment-name')).toHaveText('第十一次作业 (1).pdf');
+
+  // 移除用叉号图标，不再显示「移除附件」文字。
+  const remove = page.getByRole('button', { name: '移除附件', exact: true });
+  await expect(remove).toHaveAttribute('title', '移除附件');
+  await expect(remove).toHaveText('');
+  await expect(remove.locator('svg')).toHaveCount(1);
+
+  await remove.click();
+  await expect(chip).toHaveCount(0);
+});
+
 test('只读群聊保留工具按钮的禁用状态', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockReadOnlyGroup(page);

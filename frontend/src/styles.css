@@ -946,19 +946,50 @@ td .btn {
 .chat-restriction {
   margin: 12px 20px;
 }
+/* 已选附件：浅紫底 + 紫色描边的胶囊，右侧用叉号移除。 */
 .composer-attachment {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   margin-top: 8px;
-  font-size: 14px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid #ddc9ec;
+  border-radius: 8px;
+  background: #f8f2fc;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
 }
-.composer-attachment span,
-.attachment-file {
-  overflow-wrap: anywhere;
+.composer-attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.composer-attachment button {
+.composer-attachment-remove {
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #7b5b91;
+  cursor: pointer;
+}
+.composer-attachment-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.composer-attachment-remove:hover:not(:disabled) {
+  background: #ede0f7;
+  color: #5b3572;
+}
+.composer-attachment-remove:focus-visible {
+  outline: 2px solid #9860b2;
+  outline-offset: 1px;
 }
 .attachment-file {
   display: grid;

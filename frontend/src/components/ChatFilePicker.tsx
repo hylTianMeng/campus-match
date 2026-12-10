@@ -87,9 +87,20 @@ export function SelectedChatFile({
   if (!file) return null;
   return (
     <div className="composer-attachment">
-      <span>{file.name}</span>
-      <button type="button" className="link" disabled={disabled} onClick={onRemove}>
-        移除附件
+      <span className="composer-attachment-name" title={file.name}>
+        {file.name}
+      </span>
+      <button
+        type="button"
+        className="composer-attachment-remove"
+        aria-label="移除附件"
+        title="移除附件"
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
       </button>
     </div>
   );
