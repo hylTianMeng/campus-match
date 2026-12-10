@@ -234,6 +234,23 @@ export function Chats() {
   const draftPeers = openedPeers.filter(
     (person) => !conversations.data?.some((conversation) => conversation.peer.id === person.id),
   );
+  // 会话搜索只过滤已加载的会话名称，不额外请求，也不改变会话权限。
+  const [search, setSearch] = useState('');
+  const keyword = search.trim().toLowerCase();
+  const matchKeyword = (text: string) => text.toLowerCase().includes(keyword);
+  const visibleNotices = !keyword || matchKeyword('系统通知');
+  const visibleConversations = keyword
+    ? (conversations.data ?? []).filter((conversation) => matchKeyword(conversation.peer.name))
+    : (conversations.data ?? []);
+  const visibleDraftPeers = keyword
+    ? draftPeers.filter((person) => matchKeyword(person.name))
+    : draftPeers;
+  const visibleGroups = keyword
+    ? (groups.data ?? []).filter((group) => matchKeyword(group.title))
+    : (groups.data ?? []);
+  const recentCount =
+    (visibleNotices ? 1 : 0) + visibleConversations.length + visibleDraftPeers.length;
+  const noMatch = !!keyword && !recentCount && !visibleGroups.length;
   const share = useData<Post>(canMessage && shareId ? '/posts/' + shareId : null);
   const myPosts = useData<Post[]>(canMessage ? '/me/posts' : null);
   const {
@@ -406,9 +423,33 @@ export function Chats() {
         }
       >
         <aside className="conversations" aria-labelledby="conversation-list-title">
-          <h2 id="conversation-list-title" className="conversation-list-title">
+          <div className="conversation-search">
+            <input
+              type="search"
+              aria-label="搜索会话"
+              placeholder="搜索会话"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {search && (
+              <button
+                type="button"
+                className="conversation-search-clear"
+                aria-label="清空搜索"
+                title="清空搜索"
+                onClick={() => setSearch('')}
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <h2
+            id="conversation-list-title"
+            className={'conversation-list-title' + (recentCount ? '' : ' sr-only')}
+          >
             最近联系
           </h2>
+          {visibleNotices && (
           <Link
             className={
               'row pinned' + (showNotices ? ' active' : '') + (unread.data?.notices ? ' unread' : '')
@@ -444,7 +485,8 @@ export function Chats() {
               </div>
             </div>
           </Link>
-          {conversations.data?.map((c) => {
+          )}
+          {visibleConversations.map((c) => {
             const summary = c.last
               ? c.last.recalled_at
                 ? recallSummary(c.peer.name, c.last.sender_id === user!.id)
@@ -485,7 +527,7 @@ export function Chats() {
               </Link>
             );
           })}
-          {draftPeers.map((person) => (
+          {visibleDraftPeers.map((person) => (
             <Link
               key={person.id}
               className={'row' + (peerId === person.id ? ' active' : '')}
@@ -498,10 +540,10 @@ export function Chats() {
               </div>
             </Link>
           ))}
-          {groups.data && groups.data.length > 0 && (
+          {visibleGroups.length > 0 && (
             <>
               <h2 className="conversation-list-title">组队群聊</h2>
-              {groups.data.map((g) => {
+              {visibleGroups.map((g) => {
                 const summary = g.last_recalled_at
                   ? recallSummary(g.last_sender_name, g.last_sender_id === user!.id)
                   : messageSummary(g.last_body);
@@ -548,6 +590,7 @@ export function Chats() {
               })}
             </>
           )}
+          {noMatch && <p className="conversation-empty">没有匹配的会话</p>}
         </aside>
         <section className="chatmain">
           {showNotices ? (

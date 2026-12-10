@@ -795,6 +795,61 @@ td .btn {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
+/* 会话搜索：轻量输入框 + 清空按钮，仅在左侧会话列表顶部。 */
+.conversation-search {
+  position: relative;
+  margin: 0 0 4px;
+}
+.conversation-search input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 30px 6px 12px;
+  border: 1px solid #ece6f2;
+  border-radius: 8px;
+  background: #faf8fc;
+  font-size: 13px;
+  color: var(--ink);
+}
+.conversation-search input::placeholder {
+  color: #a9a0b4;
+}
+/* 隐藏浏览器自带的清除按钮，避免与我们自己的清空按钮重复。 */
+.conversation-search input::-webkit-search-cancel-button,
+.conversation-search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.conversation-search input:focus-visible {
+  outline: 2px solid #a371b8;
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.conversation-search-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.conversation-search-clear:hover {
+  background: #f2eaf8;
+  color: #735181;
+}
+.conversation-empty {
+  margin: 12px 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .chat-placeholder {
   flex: 1;
   display: grid;
