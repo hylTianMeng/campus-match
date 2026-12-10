@@ -181,6 +181,7 @@ export interface Message {
   body: string;
   attachment_filename: string | null;
   created_at: string;
+  recalled_at?: string | null;
 }
 export interface ChatSummary {
   id: number;
@@ -190,9 +191,13 @@ export interface ChatSummary {
   read_only: boolean;
   dissolved_at: string | null;
   retention_until: string | null;
+  created_at: string | null;
   last_id: number | null;
   last_body: string | null;
   last_at: string | null;
+  last_sender_id: number | null;
+  last_sender_name: string | null;
+  last_recalled_at: string | null;
   unread_count: number;
 }
 export interface ChatMember {
@@ -233,6 +238,7 @@ export interface ChatMessage {
   body: string;
   attachment_filename: string | null;
   created_at: string;
+  recalled_at?: string | null;
 }
 export interface AuditedDirectMessage extends Message {
   sender_name?: string;

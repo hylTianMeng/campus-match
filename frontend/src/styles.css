@@ -196,7 +196,7 @@ img.avatar {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 50%;
+  border-radius: 10px;
   color: #82778a;
   flex-shrink: 0;
   transition:
@@ -207,9 +207,13 @@ img.avatar {
   width: 21px;
   height: 21px;
 }
-.bell:hover,
+/* 与主导航项保持一致的悬停/选中浮窗：悬停浅紫，处于消息中心时加深。 */
+.bell:hover {
+  background: var(--light);
+  color: var(--p);
+}
 .bell.active {
-  background: #f6eff8;
+  background: #e9d9f5;
   color: var(--p);
 }
 .bell .num {
@@ -292,6 +296,10 @@ img.avatar {
 .link:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* 加载中占位：保留与真实按钮一致的宽度但不显示。 */
+.link-placeholder {
+  visibility: hidden;
 }
 .panel,
 .card {
@@ -781,11 +789,108 @@ td .btn {
   overflow-y: auto;
   border-right: 1px solid var(--line);
   padding: 12px;
+  container-type: inline-size;
+}
+/* 侧栏变窄时隐藏最近消息时间，优先保留名称与摘要（容器查询按内容宽度计算）。 */
+@container (max-width: 200px) {
+  .conversation-time {
+    display: none;
+  }
 }
 .conversation-list-title {
   font-size: 15px;
+  font-weight: 600;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
+}
+/* 会话搜索：轻量输入框 + 清空按钮，仅在左侧会话列表顶部。 */
+.conversation-search {
+  position: relative;
+  margin: 0 0 4px;
+}
+.conversation-search input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 30px 6px 12px;
+  border: 1px solid #ece6f2;
+  border-radius: 8px;
+  background: #faf8fc;
+  font-size: 13px;
+  color: var(--ink);
+}
+.conversation-search input::placeholder {
+  color: #a9a0b4;
+}
+/* 隐藏浏览器自带的清除按钮，避免与我们自己的清空按钮重复。 */
+.conversation-search input::-webkit-search-cancel-button,
+.conversation-search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.conversation-search input:focus-visible {
+  outline: 2px solid #a371b8;
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.conversation-search-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.conversation-search-clear:hover {
+  background: #f2eaf8;
+  color: #735181;
+}
+.conversation-empty {
+  margin: 12px 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* 「联系人 / 组队群聊」两个列表的分组切换。 */
+.conversation-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f4eff8;
+}
+.conversation-tab {
+  flex: 1;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.conversation-tab:hover:not([aria-pressed='true']) {
+  background: #ece3f3;
+  color: #735181;
+}
+.conversation-tab[aria-pressed='true'] {
+  background: #fff;
+  color: var(--p);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(65 40 90 / 8%);
+}
+.conversation-tab:focus-visible {
+  outline: 2px solid #9860b2;
+  outline-offset: 1px;
 }
 .chat-placeholder {
   flex: 1;
@@ -820,8 +925,15 @@ td .btn {
 }
 .composer {
   flex-shrink: 0;
-  padding: 18px 22px;
-  border-top: 1px solid var(--line);
+  margin: 10px 16px 12px;
+  padding: 10px 12px 8px;
+  border: 1px solid #dacbe5;
+  border-radius: 12px;
+  background: #fefcff;
+}
+.composer:focus-within {
+  border-color: #a371b8;
+  box-shadow: 0 0 0 2px rgb(163 113 184 / 12%);
 }
 .composer-tools {
   display: flex;
@@ -831,28 +943,57 @@ td .btn {
 .composer-footer {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 10px;
+  gap: 8px;
+  min-height: 36px;
+  margin-top: 6px;
 }
 .chat-restriction {
   margin: 12px 20px;
 }
-.composer textarea {
-  min-height: 94px;
-}
+/* 已选附件：浅紫底 + 紫色描边的胶囊，右侧用叉号移除。 */
 .composer-attachment {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   margin-top: 8px;
-  font-size: 14px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid #ddc9ec;
+  border-radius: 8px;
+  background: #f8f2fc;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
 }
-.composer-attachment span,
-.attachment-file {
-  overflow-wrap: anywhere;
+.composer-attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.composer-attachment button {
+.composer-attachment-remove {
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #7b5b91;
+  cursor: pointer;
+}
+.composer-attachment-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.composer-attachment-remove:hover:not(:disabled) {
+  background: #ede0f7;
+  color: #5b3572;
+}
+.composer-attachment-remove:focus-visible {
+  outline: 2px solid #9860b2;
+  outline-offset: 1px;
 }
 .attachment-file {
   display: grid;
@@ -1545,8 +1686,8 @@ dialog .actions {
   width: 100%;
 }
 .conversations .pinned {
-  background: #faf7fc;
-  border-radius: 5px;
+  background: transparent;
+  border-radius: 8px;
 }
 /* 抽屉下拉动画与只读会话 */
 @keyframes drawerDrop {
@@ -1569,10 +1710,9 @@ dialog .actions {
   margin-top: 12px;
   background: #fbf9fc;
 }
+/* 选中态用浅紫填充，不再整圈描边；键盘焦点由全局 :focus-visible 负责。 */
 .conversations .row.active {
-  background: #f1e9f7;
-  outline: 1px solid #a371b8;
-  outline-offset: -1px;
+  background: var(--light);
   border-radius: 8px;
 }
 .conversations a.row {
@@ -1580,6 +1720,79 @@ dialog .actions {
   gap: 12px;
   text-decoration: none;
   color: inherit;
+  border-radius: 8px;
+  border-bottom-color: #f1edf5;
+}
+.conversations a.row:hover:not(.active) {
+  background: #f8f4fb;
+}
+.conversations .row .grow {
+  min-width: 0;
+}
+.conversation-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.conversation-head h3 {
+  flex: 1;
+  min-width: 0;
+}
+/* 会话名称单行省略，完整名称通过 title 查看。 */
+.conversation-head h3,
+.conversations .row h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 字重层级：已读 400 < 选中 500 < 未读 600（未读优先于选中）。 */
+.conversations .row h3 {
+  font-weight: 400;
+}
+.conversations .row.active h3 {
+  font-weight: 500;
+}
+.conversations .row.unread h3 {
+  font-weight: 600;
+}
+.conversation-time {
+  flex-shrink: 0;
+  min-width: 46px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.conversation-summary {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversation-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.conversation-foot .conversation-summary {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.conversations .conversation-unread {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1050px) {
   .person-grid {
@@ -1661,6 +1874,56 @@ button:disabled {
   align-items: flex-start;
   gap: 8px;
 }
+.chat-message .message-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 70%;
+}
+.chat-message.own .message-main {
+  align-items: flex-end;
+}
+.chat-message .message-main .message {
+  max-width: 100%;
+}
+/* 撤回提示：居中显示，不带头像与昵称，可在原文基础上重新编辑。 */
+.chat-recalled {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-recalled-edit {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #2563eb;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chat-recalled-edit:hover {
+  text-decoration: underline;
+}
+.chat-message .message-sender {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.chat-message .message-sender-owner {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
 .chat-message.own .chat-message-content {
   flex-direction: row-reverse;
 }
@@ -1668,7 +1931,7 @@ button:disabled {
   justify-content: flex-end;
 }
 .chat-message .message {
-  max-width: 80%;
+  max-width: 70%;
   padding: 9px 12px;
   border-radius: 8px;
   background: #eeedf0;
@@ -1679,7 +1942,15 @@ button:disabled {
   background: #eee5f3;
 }
 .chat-message .message a {
+  color: var(--p);
   text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 740px) {
+  .chat-message .message-main,
+  .chat-message .message {
+    max-width: 82%;
+  }
 }
 .notice-list,
 .notice-pagination {
@@ -1706,6 +1977,21 @@ button:disabled {
 }
 .chat .chathead h3 {
   margin: 0;
+}
+.chathead-title {
+  min-width: 0;
+}
+.chathead-title h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-members {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 .chat .conversations .row {
   flex-wrap: nowrap;
@@ -1755,34 +2041,46 @@ button:disabled {
   bottom: 10px;
   border: 2px solid #f8f3fc;
 }
-.composer {
-  background: #fff;
-  padding: 12px 18px 18px;
-}
-.composer textarea {
-  display: block;
+/* 富文本输入区：链接以紫色下划线呈现，退格可整条删除。 */
+.composer-input {
+  box-sizing: border-box;
   width: 100%;
-  height: 96px;
   min-height: 96px;
-  max-height: 96px;
-  border: 1px solid #dacbe5;
-  border-radius: 10px;
-  padding: 12px 14px;
-  resize: none;
-  background: #fefcff;
+  max-height: 160px;
+  overflow-y: hidden;
+  padding: 4px 4px 2px;
+  border: 0;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  cursor: text;
 }
-.composer textarea:focus-visible {
-  outline: 2px solid #a371b8;
-  outline-offset: 2px;
+.composer-input:empty::before {
+  content: attr(data-placeholder);
+  color: #a9a0b4;
+  pointer-events: none;
+}
+.composer-input a {
+  color: var(--p);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: text;
+}
+.composer-input.disabled {
+  background: #f0f0f2;
+  color: #909097;
+  cursor: not-allowed;
 }
 .composer-icon {
   display: grid;
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid #eee7f3;
-  border-radius: 9px;
-  background: #f8f4fb;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: #735181;
   font-size: 23px;
   cursor: pointer;
@@ -1791,23 +2089,28 @@ button:disabled {
   width: 21px;
   height: 21px;
 }
+/* 文件夹图标在 24 网格里偏小，单独放大到与表情图标视觉一致。 */
+.composer-icon svg.composer-file-icon {
+  width: 24px;
+  height: 24px;
+}
+.composer-icon:hover:not(:disabled),
 .composer-icon[aria-expanded='true'] {
-  background: #eee1f5;
+  background: #f2eaf8;
 }
 .composer-icon:focus-visible {
   outline: 2px solid #9860b2;
   outline-offset: 2px;
 }
-.composer-hint {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
-}
 .composer-send {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
-  border-radius: 9px;
+  min-height: 32px;
+  padding: 5px 14px;
+  margin-left: auto;
+  border-radius: 8px;
+  font-size: 12px;
 }
 .composer-popover {
   position: absolute;
@@ -1852,10 +2155,8 @@ button:disabled {
 }
 @media (max-width: 740px) {
   .composer {
-    padding: 12px;
-  }
-  .composer-hint {
-    display: none;
+    margin: 8px 10px 10px;
+    padding: 8px 10px 6px;
   }
   .composer-send {
     margin-left: auto;
@@ -1899,13 +2200,6 @@ button:disabled {
   text-align: center;
 }
 
-.composer textarea:disabled {
-  background: #f0f0f2;
-  border-color: #d7d7dc;
-  color: #909097;
-  opacity: 1;
-  outline: none;
-}
 .composer-send:disabled {
   background: #e5e7eb;
   border-color: #e5e7eb;
@@ -2023,12 +2317,8 @@ button:disabled {
 }
 
 /* ---------------------------------------------------------------------------
- * 消息"⋯"操作菜单（微信式小浮窗）与群聊侧栏、解散倒计时（第 8 轮）。
+ * 消息右键操作菜单与群聊侧栏、解散倒计时（第 8 轮）。
  * ------------------------------------------------------------------------- */
-.msg-dot-root {
-  position: relative;
-  align-self: flex-start;
-}
 .msg-dot-btn {
   display: grid;
   place-items: center;
@@ -2049,38 +2339,77 @@ button:disabled {
   background: #eee1f5;
   color: #735181;
 }
+/* 群聊头部的「⋯」默认无底色，悬停/展开时与关闭按钮一致显示方正圆角底色。 */
 .msg-dot-btn.head-dots {
   width: 32px;
   height: 32px;
+  margin-top: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
   font-size: 22px;
-  border: 1px solid #eee7f3;
-  background: #f8f4fb;
 }
-.msg-dot-menu {
-  position: absolute;
-  top: 30px;
-  left: 0;
-  z-index: 30;
+.msg-dot-btn.head-dots:hover,
+.msg-dot-btn.head-dots.active,
+.msg-dot-btn.head-dots[aria-expanded='true'] {
+  background: #f2eaf8;
+  color: #735181;
+}
+/* 关闭会话的图标按钮，与原文字按钮行为一致。 */
+.chat-close-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chat-close-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.chat-close-btn:hover {
+  background: #f2eaf8;
+  color: #735181;
+}
+.chat-close-btn:focus-visible {
+  outline: 2px solid #9860b2;
+  outline-offset: 2px;
+}
+/* 右键消息弹出的操作菜单（删除 / 举报 / 撤回）。 */
+.msg-context-menu {
+  position: fixed;
+  z-index: 60;
   min-width: 108px;
   background: #fff;
-  border: 1px solid #eee7f3;
-  border-radius: 10px;
+  border: 1px solid #f0ebf5;
+  border-radius: 12px;
   box-shadow: 0 8px 22px rgba(80, 50, 100, 0.14);
   padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
-.chat-message.own .msg-dot-menu {
-  left: auto;
-  right: 0;
+.msg-dot-item:disabled {
+  color: #b3a9bd;
+  cursor: not-allowed;
+  background: transparent;
+}
+.chat-message:focus-visible {
+  outline: 2px solid #b98ad0;
+  outline-offset: 2px;
+  border-radius: 8px;
 }
 .msg-dot-item {
   display: block;
   width: 100%;
   border: none;
   background: transparent;
-  border-radius: 7px;
+  border-radius: 8px;
   padding: 7px 12px;
   text-align: left;
   font-size: 14px;
@@ -2875,7 +3204,58 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   background: #fbf9fd;
 }
 .chat .chathead {
+  min-height: 83px;
   background: white;
+}
+
+/* 消息中心局部统一：更低对比度的边框、少量圆角规格与轻量滚动条。 */
+.panel.chat {
+  border-color: #ece6f2;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgb(65 40 90 / 4%);
+}
+.chat .conversations {
+  border-right-color: #f0ecf5;
+}
+.chat .conversation-list-title,
+.chat .chathead {
+  border-bottom-color: #f0ecf5;
+}
+.chat .chat-body {
+  background: #f8f6fb;
+}
+.chat .composer {
+  border-color: #e7ddf0;
+}
+.chat .composer:focus-within {
+  border-color: #a371b8;
+}
+/* 滚动条只弱化不隐藏，仍然提示可滚动。 */
+.chat .chat-body,
+.chat .conversations {
+  scrollbar-width: thin;
+  scrollbar-color: #ded5e8 transparent;
+}
+.chat .chat-body::-webkit-scrollbar,
+.chat .conversations::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.chat .chat-body::-webkit-scrollbar-track,
+.chat .conversations::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat .chat-body::-webkit-scrollbar-thumb,
+.chat .conversations::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #e2dae9;
+  background-clip: content-box;
+}
+.chat .chat-body::-webkit-scrollbar-thumb:hover,
+.chat .conversations::-webkit-scrollbar-thumb:hover {
+  background: #cfc3da;
+  background-clip: content-box;
 }
 
 @media (max-width: 740px) {
@@ -2895,3 +3275,9 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     gap: 5px 12px;
   }
 }
+
+/* Scoped to the message body; no animation or minimum display duration. */
+.chat-skeleton { display: flex; flex-direction: column; gap: 24px; padding: 24px 8px; }
+.chat-skeleton span { display: block; width: 42%; max-width: 280px; height: 58px; border-radius: 12px; background: #eeebf3; }
+.chat-skeleton span:nth-child(2) { align-self: flex-end; width: 34%; }
+.chat-skeleton span:nth-child(3) { width: 28%; }
