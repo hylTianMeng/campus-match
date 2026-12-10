@@ -3,6 +3,13 @@ import { test, expect, type Page } from '@playwright/test';
 const LONG_GROUP = '用机器学习读懂城市的呼吸';
 const LONG_PEER = '信息科学技术学院智能系统实验室联系同学';
 
+const pad2 = (value: number) => String(value).padStart(2, '0');
+/** 生成「今天」的固定时刻，避免测试依赖具体日期。 */
+const todayAt = (hour: number, minute: number) => {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}T${pad2(hour)}:${pad2(minute)}:00`;
+};
+
 async function mockChats(page: Page, conversations: unknown[], chats: unknown[]) {
   await page.routeWebSocket('**/api/ws', () => {});
   await page.route('**/api/**', async (route) => {
@@ -41,12 +48,12 @@ test('长会话名单行省略，不增高行、也不挤压时间与角标', as
       {
         peer: { id: 2, name: LONG_PEER },
         unread_count: 5,
-        last: { body: '你好', created_at: '2026-12-08T09:05:00', sender_id: 2 },
+        last: { body: '你好', created_at: todayAt(9, 5), sender_id: 2 },
       },
       {
         peer: { id: 3, name: '短名' },
         unread_count: 0,
-        last: { body: '你好', created_at: '2026-12-08T09:06:00', sender_id: 2 },
+        last: { body: '你好', created_at: todayAt(9, 6), sender_id: 2 },
       },
     ],
     [
@@ -55,7 +62,7 @@ test('长会话名单行省略，不增高行、也不挤压时间与角标', as
         title: LONG_GROUP,
         unread_count: 2,
         last_body: '你好',
-        last_at: '2026-12-08T09:07:00',
+        last_at: todayAt(9, 7),
       },
     ],
   );

@@ -194,6 +194,36 @@ test('撤回提示居中、无头像，重新编辑把原文填回输入框', as
   await expect(page.getByRole('textbox', { name: '私信内容' })).toHaveValue('我刚发的一条');
 });
 
+test('只有最新的一条撤回消息提供重新编辑', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // 三条自己的消息：先撤回前两条，再撤回最后一条。
+  const rows = [
+    row(1, '第一条', 1, '林知夏', 0),
+    row(2, '第二条', 1, '林知夏', 0),
+    row(3, '第三条', 1, '林知夏', 0),
+  ];
+  await openDm(page, rows, '第一条');
+  const messages = page.locator('.chat-message');
+
+  // 撤回非最新的一条：提示出现，但没有重新编辑入口。
+  const first = messages.nth(0);
+  await first.click({ button: 'right' });
+  await page.locator('.msg-context-menu').getByRole('menuitem', { name: '撤回' }).click();
+  await expect(page.locator('.chat-recalled')).toHaveCount(1);
+  await expect(page.locator('.chat-recalled').first()).toHaveText('你撤回了一条消息');
+  await expect(page.locator('.chat-recalled-edit')).toHaveCount(0);
+
+  // 撤回最新的一条：此时才有且只有一处重新编辑。
+  const last = messages.last();
+  await last.click({ button: 'right' });
+  await page.locator('.msg-context-menu').getByRole('menuitem', { name: '撤回' }).click();
+  await expect(page.locator('.chat-recalled')).toHaveCount(2);
+  await expect(page.locator('.chat-recalled-edit')).toHaveCount(1);
+  await expect(messages.last().locator('.chat-recalled-edit')).toHaveText('重新编辑');
+  await messages.last().locator('.chat-recalled-edit').click();
+  await expect(page.getByRole('textbox', { name: '私信内容' })).toHaveValue('第三条');
+});
+
 test('聊天区滚动到底部时右键仍能打开菜单', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 640 });
   const data = Array.from({ length: 30 }, (_, index) =>

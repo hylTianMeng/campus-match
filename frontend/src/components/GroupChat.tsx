@@ -243,7 +243,8 @@ export function GroupChatView({
               {m.recalled_at ? (
                 <div className="chat-recalled">
                   <span>{isOwn ? '你撤回了一条消息' : `${m.sender_name} 撤回了一条消息`}</span>
-                  {isOwn && m.body && (
+                  {/* 只有最新的一条撤回消息可以重新编辑。 */}
+                  {isOwn && m.body && index === visibleMessages.length - 1 && (
                     <button
                       type="button"
                       className="chat-recalled-edit"
