@@ -1938,7 +1938,9 @@ button:disabled {
   background: #eee5f3;
 }
 .chat-message .message a {
+  color: var(--p);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 @media (max-width: 740px) {
   .chat-message .message-main,

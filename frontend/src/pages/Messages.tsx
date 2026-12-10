@@ -174,7 +174,10 @@ interface Conversation {
 
 /** 会话列表摘要：折叠换行与连续空白，只保留单行纯文本。 */
 function messageSummary(body?: string | null): string | undefined {
-  const text = body?.replace(/\s+/g, ' ').trim();
+  const text = body
+    ?.replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
   return text || undefined;
 }
 
@@ -891,14 +894,17 @@ export function Chats() {
                             disabled={composerDisabled}
                             value=""
                             onChange={(e) => {
-                              if (e.target.value)
-                                insertText(
-                                  (body ? '\n' : '') +
-                                    window.location.origin +
-                                    window.location.pathname +
-                                    '#/detail/' +
-                                    e.target.value,
-                                );
+                              const post = myPosts.data?.find(
+                                (item) => String(item.id) === e.target.value,
+                              );
+                              if (!post) return;
+                              // 插入「招募名称」作为可点击链接，不再先换行。
+                              const url =
+                                window.location.origin +
+                                window.location.pathname +
+                                '#/detail/' +
+                                post.id;
+                              insertText(`[${post.title}](${url})`);
                             }}
                           >
                             <option value="">选择招募并插入链接</option>
