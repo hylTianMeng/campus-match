@@ -2238,8 +2238,8 @@ button:disabled {
   z-index: 60;
   min-width: 108px;
   background: #fff;
-  border: 1px solid #eee7f3;
-  border-radius: 10px;
+  border: 1px solid #f0ebf5;
+  border-radius: 12px;
   box-shadow: 0 8px 22px rgba(80, 50, 100, 0.14);
   padding: 6px;
   display: flex;
@@ -2261,7 +2261,7 @@ button:disabled {
   width: 100%;
   border: none;
   background: transparent;
-  border-radius: 7px;
+  border-radius: 8px;
   padding: 7px 12px;
   text-align: left;
   font-size: 14px;
@@ -3057,6 +3057,56 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 }
 .chat .chathead {
   background: white;
+}
+
+/* 消息中心局部统一：更低对比度的边框、少量圆角规格与轻量滚动条。 */
+.panel.chat {
+  border-color: #ece6f2;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgb(65 40 90 / 4%);
+}
+.chat .conversations {
+  border-right-color: #f0ecf5;
+}
+.chat .conversation-list-title,
+.chat .chathead {
+  border-bottom-color: #f0ecf5;
+}
+.chat .chat-body {
+  background: #f8f6fb;
+}
+.chat .composer {
+  border-color: #e7ddf0;
+}
+.chat .composer:focus-within {
+  border-color: #a371b8;
+}
+/* 滚动条只弱化不隐藏，仍然提示可滚动。 */
+.chat .chat-body,
+.chat .conversations {
+  scrollbar-width: thin;
+  scrollbar-color: #ded5e8 transparent;
+}
+.chat .chat-body::-webkit-scrollbar,
+.chat .conversations::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.chat .chat-body::-webkit-scrollbar-track,
+.chat .conversations::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat .chat-body::-webkit-scrollbar-thumb,
+.chat .conversations::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #e2dae9;
+  background-clip: content-box;
+}
+.chat .chat-body::-webkit-scrollbar-thumb:hover,
+.chat .conversations::-webkit-scrollbar-thumb:hover {
+  background: #cfc3da;
+  background-clip: content-box;
 }
 
 @media (max-width: 740px) {
