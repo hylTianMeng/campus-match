@@ -176,16 +176,18 @@ export function GroupChatView({
   return (
     <>
       <div className="chathead between">
-        <h3>{data ? data.title : (title ?? '群聊')}</h3>
+        <div className="chathead-title">
+          <h3 title={data ? data.title : (title ?? '群聊')}>
+            {data ? data.title : (title ?? '群聊')}
+          </h3>
+          {data && (
+            <span className="chat-members">{activeMembers.length} 位成员</span>
+          )}
+        </div>
         <div className="actions">
           {showCountdown && (
             <span className="chat-countdown" title="招募结束满 7 天后群聊自动解散转为只读">
               ⏳ {countdown}后自动解散
-            </span>
-          )}
-          {data && (
-            <span className="conversation-unread" aria-label={'群聊成员数'}>
-              {activeMembers.length} 人
             </span>
           )}
           <button className="link" onClick={onClose}>

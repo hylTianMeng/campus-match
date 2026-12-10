@@ -1848,6 +1848,21 @@ button:disabled {
 .chat .chathead h3 {
   margin: 0;
 }
+.chathead-title {
+  min-width: 0;
+}
+.chathead-title h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-members {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
 .chat .conversations .row {
   flex-wrap: nowrap;
   margin-bottom: 6px;
