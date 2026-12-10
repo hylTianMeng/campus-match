@@ -575,7 +575,6 @@ export function Chats() {
                     '私信'}
                 </h3>
                 <div className="actions">
-                  <CloseChatButton onClose={() => setParams({})} />
                   {!user!.banned && (
                     <>
                       {savedConversation && (
@@ -596,6 +595,7 @@ export function Chats() {
                       <BlockButton personId={peerId} onChange={peer.refresh} />
                     </>
                   )}
+                  <CloseChatButton onClose={() => setParams({})} />
                 </div>
               </div>
               <ErrorNote error={peer.error} />

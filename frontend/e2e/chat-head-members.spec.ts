@@ -75,7 +75,7 @@ test('长群名单行截断且不挤占右侧操作区', async ({ page }) => {
   expect(height).toBeLessThan(32);
 
   // 操作区仍然完整可见，没有被标题挤出可视范围。
-  for (const name of ['关闭会话', '群聊信息与操作']) {
+  for (const name of ['群聊信息与操作', '关闭会话']) {
     const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(820);
     expect(box.width).toBeGreaterThan(0);
@@ -104,10 +104,12 @@ test('关闭会话是图标按钮，保留可访问名称与点击热区', async
   expect(size.width).toBeGreaterThanOrEqual(32);
   expect(size.height).toBeGreaterThanOrEqual(32);
 
-  // 与右侧菜单按钮保持间距，不重叠。
+  // 与左侧菜单按钮保持间距，不重叠，且位于操作区最右侧。
   const menu = page.getByRole('button', { name: '群聊信息与操作' });
   const menuBox = (await menu.boundingBox())!;
-  expect(menuBox.x - (size.x + size.width)).toBeGreaterThanOrEqual(6);
+  expect(size.x - (menuBox.x + menuBox.width)).toBeGreaterThanOrEqual(6);
+  const actionsBox = (await page.locator('.chathead .actions').boundingBox())!;
+  expect(actionsBox.x + actionsBox.width - (size.x + size.width)).toBeLessThanOrEqual(1);
 
   // 键盘可聚焦并显示焦点轮廓。
   await close.focus();

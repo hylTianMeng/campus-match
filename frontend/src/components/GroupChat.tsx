@@ -191,7 +191,6 @@ export function GroupChatView({
               ⏳ {countdown}后自动解散
             </span>
           )}
-          <CloseChatButton onClose={onClose} />
           <button
             className="msg-dot-btn head-dots"
             aria-label="群聊信息与操作"
@@ -200,6 +199,7 @@ export function GroupChatView({
           >
             ⋯
           </button>
+          <CloseChatButton onClose={onClose} />
         </div>
       </div>
       <ErrorNote error={unavailable ? new Error('当前群聊已不可访问') : info.error} />
