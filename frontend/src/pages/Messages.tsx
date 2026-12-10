@@ -656,26 +656,7 @@ export function Chats() {
                     '私信'}
                 </h3>
                 <div className="actions">
-                  {!user!.banned && (
-                    <>
-                      {savedConversation && (
-                        <button
-                          className="link"
-                          onClick={() => {
-                            setActionError('');
-                            setConfirm({
-                              title: '隐藏会话',
-                              path: '/conversations/' + peerId + '/hide',
-                              method: 'POST',
-                            });
-                          }}
-                        >
-                          隐藏会话
-                        </button>
-                      )}
-                      <BlockButton personId={peerId} onChange={peer.refresh} />
-                    </>
-                  )}
+                  {!user!.banned && <BlockButton personId={peerId} onChange={peer.refresh} />}
                   <CloseChatButton onClose={() => setParams({})} />
                 </div>
               </div>

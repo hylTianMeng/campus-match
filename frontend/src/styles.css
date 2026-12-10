@@ -2290,12 +2290,22 @@ button:disabled {
   background: #eee1f5;
   color: #735181;
 }
+/* 群聊头部的「⋯」默认无底色，悬停/展开时与关闭按钮一致显示方正圆角底色。 */
 .msg-dot-btn.head-dots {
   width: 32px;
   height: 32px;
+  margin-top: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
   font-size: 22px;
-  border: 1px solid #eee7f3;
-  background: #f8f4fb;
+}
+.msg-dot-btn.head-dots:hover,
+.msg-dot-btn.head-dots.active,
+.msg-dot-btn.head-dots[aria-expanded='true'] {
+  background: #f2eaf8;
+  color: #735181;
 }
 /* 关闭会话的图标按钮，与原文字按钮行为一致。 */
 .chat-close-btn {

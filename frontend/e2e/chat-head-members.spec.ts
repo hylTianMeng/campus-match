@@ -91,6 +91,37 @@ test('只读等状态提示仍单独展示，成员数照常显示', async ({ pa
   await expect(page.locator('.chathead .chat-members')).toHaveText('2 位成员');
 });
 
+test('群聊「⋯」默认无底色，悬停时与关闭按钮同样显示方正圆角底色', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openGroup(page, '周末读书会', {});
+
+  const menu = page.getByRole('button', { name: '群聊信息与操作' });
+  const close = page.getByRole('button', { name: '关闭会话', exact: true });
+
+  // 默认两者都是透明、8px 圆角、32×32。
+  for (const button of [menu, close]) {
+    await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(button).toHaveCSS('border-radius', '8px');
+    const size = (await button.boundingBox())!;
+    expect(Math.round(size.width)).toBe(32);
+    expect(Math.round(size.height)).toBe(32);
+    await expect(button).toHaveCSS('border-top-width', '0px');
+  }
+
+  // 悬停「⋯」出现与关闭按钮相同的浅紫底色。
+  await menu.hover();
+  await expect(menu).toHaveCSS('background-color', 'rgb(242, 234, 248)');
+  await page.mouse.move(0, 0);
+  await expect(menu).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await close.hover();
+  await expect(close).toHaveCSS('background-color', 'rgb(242, 234, 248)');
+
+  // 展开侧栏时保持底色，关闭后恢复。
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu).toHaveCSS('background-color', 'rgb(242, 234, 248)');
+});
+
 test('关闭会话是图标按钮，保留可访问名称与点击热区', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openGroup(page, '周末读书会', {});

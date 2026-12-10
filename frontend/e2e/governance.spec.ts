@@ -22,7 +22,7 @@ async function createPost(page: Page, title: string) {
   return result.json();
 }
 
-test('personal message deletion, hiding, sharing and bilateral messaging restrictions', async ({
+test('personal message deletion, sharing and bilateral messaging restrictions', async ({
   browser,
 }) => {
   const first = await browser.newContext(),
@@ -46,13 +46,10 @@ test('personal message deletion, hiding, sharing and bilateral messaging restric
   await chen.locator('.msg-context-menu').getByRole('menuitem', { name: '撤回' }).click();
   await expect(chen.locator('.chat-recalled')).toContainText('你撤回了一条消息');
   await shen.goto('/#/chats?peer=2');
-  await shen.getByRole('button', { name: '隐藏会话', exact: true }).click();
-  await shen.getByRole('button', { name: '确认隐藏会话' }).click();
-  await expect(shen.getByRole('heading', { name: '暂无私信消息', exact: true })).toBeVisible();
-  await chen.getByLabel('私信内容').fill('隐藏后的新消息');
-  await chen.getByRole('button', { name: '发送', exact: true }).click();
-  await shen.reload();
-  await expect(shen.locator('.conversations')).toContainText('陈书宁');
+  // 隐藏会话入口已移除，普通用户不再能隐藏会话。
+  await expect(shen.getByRole('button', { name: '隐藏会话', exact: true })).toHaveCount(0);
+  await shen.getByLabel('私信内容').fill('隐藏功能下线后的新消息');
+  await shen.getByRole('button', { name: '发送', exact: true }).click();
   await chen.getByRole('button', { name: '拉黑', exact: true }).click();
   await chen.getByRole('button', { name: '确认拉黑', exact: true }).click();
   await expect(chen.getByLabel('私信内容')).toBeDisabled();
