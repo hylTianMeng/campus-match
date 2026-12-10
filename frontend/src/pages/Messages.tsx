@@ -277,6 +277,17 @@ export function Chats() {
   const [body, setBody] = useState('');
   const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, File>>({});
   const [composerMenu, setComposerMenu] = useState<'share' | 'emoji'>();
+  const composerToolsRef = useRef<HTMLDivElement>(null);
+  // 分享菜单点击按钮以外的位置时自动收起，不再提供「关闭菜单」按钮。
+  useEffect(() => {
+    if (!composerMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (composerToolsRef.current?.contains(event.target as Node)) return;
+      setComposerMenu(undefined);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [composerMenu]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [busyKey, setBusyKey] = useState<string>();  const [sendError, setSendError] = useState('');
   const chatBodyRef = useRef<HTMLDivElement>(null);
@@ -813,6 +824,7 @@ export function Chats() {
                   <div className="composer-footer">
                     <div
                       className="composer-tools"
+                      ref={composerToolsRef}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') {
                           setComposerMenu(undefined);
@@ -895,13 +907,6 @@ export function Chats() {
                             !myPosts.data.some((p) => !p.unavailable && !p.interaction_paused) && (
                               <p>暂无可分享的招募</p>
                             )}
-                          <button
-                            type="button"
-                            className="link"
-                            onClick={() => setComposerMenu(undefined)}
-                          >
-                            关闭菜单
-                          </button>
                         </div>
                       )}
                     </div>

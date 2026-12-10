@@ -119,6 +119,36 @@ test('附件与表情按钮默认无边框无填充，悬停或展开才出现�
   expect(Math.abs(box.y + box.height / 2 - (toolsBox.y + toolsBox.height / 2))).toBeLessThan(4);
 });
 
+test('表情与分享菜单点击外部或再次点按钮时关闭，且没有关闭菜单按钮', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockDm(page);
+
+  const emoji = page.getByRole('button', { name: '插入表情', exact: true });
+  const emojiCell = page.getByRole('button', { name: '插入 😀', exact: true });
+  await emoji.click();
+  await expect(emojiCell).toBeVisible();
+  await expect(page.getByRole('button', { name: '关闭菜单' })).toHaveCount(0);
+  // 点击页面其他位置自动关闭。
+  await page.locator('.chat-body').click();
+  await expect(emojiCell).toHaveCount(0);
+  // 再次点击表情按钮同样关闭。
+  await emoji.click();
+  await expect(emojiCell).toBeVisible();
+  await emoji.click();
+  await expect(emojiCell).toHaveCount(0);
+
+  const share = page.getByRole('button', { name: '分享招募链接', exact: true });
+  await share.click();
+  await expect(page.getByLabel('分享我的招募')).toBeVisible();
+  await expect(page.getByRole('button', { name: '关闭菜单' })).toHaveCount(0);
+  await page.locator('.chat-body').click();
+  await expect(page.getByLabel('分享我的招募')).toHaveCount(0);
+  await share.click();
+  await expect(page.getByLabel('分享我的招募')).toBeVisible();
+  await share.click();
+  await expect(page.getByLabel('分享我的招募')).toHaveCount(0);
+});
+
 test('只读群聊保留工具按钮的禁用状态', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockReadOnlyGroup(page);
