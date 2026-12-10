@@ -310,6 +310,8 @@ export function Chats() {
   const setBusy = (value: boolean) =>
     setBusyKey((previous) => (value ? draftKey : previous === draftKey ? undefined : previous));
   const attachment = attachmentDrafts[draftKey];
+  // 对方信息加载中不禁用输入与工具按钮，避免加载前后按钮忽明忽暗。
+  const composerDisabled = busy || (!!selectedPeer && !canMessage);
   useAutoGrowTextarea(inputRef, body, draftKey);
   const currentKey = useRef(draftKey);
   currentKey.current = draftKey;
@@ -803,7 +805,7 @@ export function Chats() {
                     maxLength={4000}
                     placeholder="Enter 发送，Shift + Enter 换行"
                     value={body}
-                    disabled={busy || !canMessage}
+                    disabled={composerDisabled}
                     onChange={(e) => editBody(e.target.value)}
                     onKeyDown={(e) => {
                       if (
@@ -839,7 +841,7 @@ export function Chats() {
                     >
                       <ChatFilePicker
                         key={draftKey}
-                        disabled={busy || !canMessage}
+                        disabled={composerDisabled}
                         onOpen={() => setComposerMenu(undefined)}
                         onSelect={(file) => {
                           setAttachmentDrafts((previous) => ({ ...previous, [draftKey]: file }));
@@ -853,7 +855,7 @@ export function Chats() {
                         aria-label="分享招募链接"
                         aria-expanded={composerMenu === 'share'}
                         aria-controls="composer-share-menu"
-                        disabled={busy || !canMessage}
+                        disabled={composerDisabled}
                         onClick={() =>
                           setComposerMenu(composerMenu === 'share' ? undefined : 'share')
                         }
@@ -872,7 +874,7 @@ export function Chats() {
                       </button>
                       <ChatEmojiPicker
                         open={composerMenu === 'emoji'}
-                        disabled={busy || !canMessage}
+                        disabled={composerDisabled}
                         onToggle={() =>
                           setComposerMenu(composerMenu === 'emoji' ? undefined : 'emoji')
                         }
@@ -886,7 +888,7 @@ export function Chats() {
                           <select
                             id="share-post"
                             aria-label="分享我的招募"
-                            disabled={busy || !canMessage}
+                            disabled={composerDisabled}
                             value=""
                             onChange={(e) => {
                               if (e.target.value)

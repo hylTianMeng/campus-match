@@ -138,26 +138,30 @@ test('会话信息返回前后输入区保持挂载，聊天区高度不变', as
   const bodyHeight = async () => (await page.locator('.chat-body').boundingBox())!.height;
   const input = page.getByLabel('私信内容');
 
-  // 私信：对方信息未返回时输入区已挂载并禁用，返回后直接可用（不重新挂载）。
+  // 私信：对方信息未返回时输入区已挂载且可编辑，工具按钮也不会先变灰再恢复。
   await page.locator('.conversations a[href="#/chats?peer=2"]').click();
   await expect(input).toBeVisible();
-  await expect(input).toBeDisabled();
-  const dmBefore = await bodyHeight();
   await expect(input).toBeEnabled();
+  // 加载完成前发送按钮不可用（避免提前点击）。
+  await expect(page.locator('.composer-send')).toBeDisabled();
+  const dmBefore = await bodyHeight();
+  await expect(page.locator('.composer-send')).toBeDisabled();
+  expect(await input.evaluate((el) => el.isConnected)).toBe(true);
   expect(Math.abs((await bodyHeight()) - dmBefore)).toBeLessThanOrEqual(1);
   // 输入区始终是同一个 DOM 节点，文字与按钮不会闪烁。
   const dmHandle = await input.elementHandle();
-  await expect(input).toBeEnabled();
-  expect(await input.evaluate((el) => el.isConnected)).toBe(true);
+  await input.fill('草稿');
   expect(await dmHandle!.evaluate((el) => el.isConnected)).toBe(true);
+  await expect(page.locator('.composer-send')).toBeEnabled();
 
-  // 群聊：同样常驻，加载中禁用。
+  // 群聊：同样常驻，输入与工具可用，发送按钮等信息返回后才可用。
   await page.getByRole('button', { name: '组队群聊', exact: true }).click();
   await page.locator('.conversations a[href="#/chats?chat=2"]').click();
   const groupInput = page.getByLabel('群聊内容');
   await expect(groupInput).toBeVisible();
-  const groupBefore = await bodyHeight();
   await expect(groupInput).toBeEnabled();
+  const groupBefore = await bodyHeight();
+  await expect(page.locator('.composer-send')).toBeDisabled();
   expect(Math.abs((await bodyHeight()) - groupBefore)).toBeLessThanOrEqual(1);
 });
 

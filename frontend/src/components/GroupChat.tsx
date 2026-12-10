@@ -163,7 +163,8 @@ export function GroupChatView({
 
   const data = denied ? undefined : info.data;
   const visibleMessages = messages.filter((m) => m.id > (data?.history_after_id ?? 0));
-  const composerDisabled = busy || !data?.can_send;
+  // 群聊信息加载中不禁用工具，避免按钮在加载前后变灰闪烁。
+  const composerDisabled = busy || (!!data && !data.can_send);
   const activeMembers = data?.members.filter((m) => !m.left) ?? [];
   const showCountdown = Boolean(
     data && data.scatter_at && !data.dissolved && !data.read_only && countdown,
@@ -374,7 +375,7 @@ export function GroupChatView({
             </div>
             <button
               className="btn composer-send"
-              disabled={composerDisabled || (!body.trim() && !attachment)}
+              disabled={composerDisabled || !data?.can_send || (!body.trim() && !attachment)}
             >
               <span aria-hidden="true">➤</span> 发送
             </button>
