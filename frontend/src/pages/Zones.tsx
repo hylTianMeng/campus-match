@@ -4,6 +4,7 @@ import { useData } from '../api';
 import type { Post, TopicPageData, TopicSummary } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Empty, Header, LoadState } from '../components/ui';
+import { CATEGORY_ORDER } from '../categoryOrder';
 
 const zones = {
   'course-projects': {
@@ -38,13 +39,19 @@ const zones = {
   },
 } as const;
 
-const zoneNavigation = [
-  { kind: 'course-projects', label: '课程项目', to: '/zone/course-projects' },
-  { kind: 'competitions', label: '学科竞赛', to: '/zone/competitions' },
-  { kind: 'academic-research', label: '学术科研', to: '/zone/academic-research' },
-  { kind: 'interest-activities', label: '兴趣活动', to: '/zone/interest-activities' },
-  { kind: 'public-service', label: '公益实践', to: '/zone/public-service' },
-] as const;
+const zoneKindByCategory: Record<(typeof CATEGORY_ORDER)[number], string> = {
+  课程项目: 'course-projects',
+  学科竞赛: 'competitions',
+  学术科研: 'academic-research',
+  兴趣活动: 'interest-activities',
+  公益实践: 'public-service',
+};
+
+const zoneNavigation = CATEGORY_ORDER.map((category) => ({
+  kind: zoneKindByCategory[category],
+  label: category,
+  to: '/zone/' + zoneKindByCategory[category],
+}));
 
 function ZoneNavigation({ activeKind }: { activeKind: string }) {
   const activeZone = zones[activeKind as keyof typeof zones];

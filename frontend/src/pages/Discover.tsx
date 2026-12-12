@@ -5,6 +5,7 @@ import { api, useData } from '../api';
 import type { Post } from '../types';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState } from '../components/ui';
+import { orderCategories } from '../categoryOrder';
 
 const zonePathByCategory: Record<string, string> = {
   课程项目: '/zone/course-projects',
@@ -33,6 +34,7 @@ export function Discover() {
   const requestedCategory = searchParams.get('category') ?? '';
   const category = requestedCategory || '全部';
   const categories = useData<string[]>('/categories');
+  const displayCategories = orderCategories(categories.data);
   const resultsPath = '/posts?' + new URLSearchParams({
     q, tag, sort, category: category === '全部' ? '' : category, public_only: 'true',
     include_total: 'true', limit: '20', fuzzy: 'true',
@@ -130,7 +132,7 @@ export function Discover() {
           </div>
         )}
         <div className="cattabs" role="group" aria-label="招募分区">
-          {['全部', ...(categories.data ?? [])].map((c) => (
+          {['全部', ...displayCategories].map((c) => (
             <button
               type="button"
               className={'chip' + (c === category ? ' active' : '')}
@@ -147,7 +149,7 @@ export function Discover() {
       <DiscoverResults
         key={resultsPath}
         path={resultsPath}
-        categories={categories.data}
+        categories={displayCategories}
         groupByCategory={!searching && !requestedSort}
         filtering={filtering}
         clear={clear}
