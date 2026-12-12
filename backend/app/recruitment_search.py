@@ -69,9 +69,16 @@ def matching_posts(visibility, terms, category="", tag="", semantic=None, *, unt
         params.append(category)
     if unthemed_only:
         filters.append("p.topic_id IS NULL")
-    if tag:
-        filters.append("EXISTS (SELECT 1 FROM json_each(p.tags) WHERE search_text(value)=?)")
-        params.append(normalize_topic_part(tag))
+    tag_values = tag if isinstance(tag, (list, tuple, set)) else [tag]
+    tag_values = list(dict.fromkeys(
+        normalize_topic_part(value) for value in tag_values if isinstance(value, str) and value.strip()
+    ))
+    if tag_values:
+        placeholders = ",".join("?" for _ in tag_values)
+        filters.append(
+            f"EXISTS (SELECT 1 FROM json_each(p.tags) WHERE search_text(value) IN ({placeholders}))"
+        )
+        params.extend(tag_values)
     topic_join = "LEFT JOIN topics t ON t.id=p.topic_id" if terms else ""
     score = POST_SCORE if terms else "0"
     if semantic:
