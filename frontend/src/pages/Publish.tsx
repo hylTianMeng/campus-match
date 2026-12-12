@@ -6,6 +6,7 @@ import type { Draft, Post, PostInput, RoleInput, InformationItem, TopicSummary }
 import { Header, Field, ErrorNote, LoadState, Modal, tagsFrom } from '../components/ui';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { RestrictionEditor } from '../components/RoleRestrictions';
+import { topicPeriodPattern, TopicPeriodInput } from '../components/TopicPeriodInput';
 const blankRole = (): RoleInput => ({ name: '', capacity: 1, description: '', tags: [] });
 const TOPIC_CATEGORIES = ['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践'];
 const TOPIC_NAME_LABELS: Record<string, string> = {
@@ -303,9 +304,8 @@ export function Publish() {
     if (baseEditable && !form.category) errs.category = '请选择一级分类';
     if (baseEditable && TOPIC_CATEGORIES.includes(form.category)) {
       if (topicMode === 'new' && !form.topic_name?.trim()) errs.topic_name = '请填写主题名称';
-      if (topicMode === 'new' && PERIOD_REQUIRED_CATEGORIES.includes(form.category) && !form.topic_period?.trim()) {
-        errs.topic_period = '请填写学期或届次';
-      }
+      if (topicMode === 'new' && topicRequiresPeriod && !new RegExp('^' + topicPeriodPattern + '$').test(form.topic_period?.trim() ?? ''))
+        errs.topic_period = '请填写年份和时段，例如 2026年秋季学期';
     }
     if (!form.description.trim()) errs.description = '请填写招募说明';
     if (rolesEditable)
@@ -452,6 +452,7 @@ export function Publish() {
                         topic_id: form.topic_id ?? null,
                         topic_name: topicMode === 'new' ? form.topic_name?.trim() || null : null,
                         topic_period: topicMode === 'new' ? form.topic_period?.trim() || null : null,
+                        topic_description: topicMode === 'new' ? form.topic_description ?? '' : '',
                         event_time: form.event_time === localDate(originalEventTime.current) ? originalEventTime.current : (form.event_time ? new Date(form.event_time).toISOString() : ''),
                         deadline: form.deadline === localDate(originalDeadline.current) ? originalDeadline.current : new Date(form.deadline).toISOString(),
                         roles: form.roles.map(({ id, name, capacity, description, tags, grades, schools, accepting }) => ({ id, name, capacity, description, tags, grades, schools, accepting: accepting ?? true })),
@@ -471,6 +472,7 @@ export function Publish() {
                   topic_id: form.topic_id ?? null,
                   topic_name: topicMode === 'new' ? form.topic_name?.trim() || null : null,
                   topic_period: topicMode === 'new' ? form.topic_period?.trim() || null : null,
+                  topic_description: topicMode === 'new' ? form.topic_description ?? '' : '',
                   deadline: new Date(form.deadline).toISOString(),
                   event_time: form.event_time ? new Date(form.event_time).toISOString() : '',
                   draft_id: draftIdRef.current,
@@ -554,7 +556,7 @@ export function Publish() {
                       <option value={form.topic_id}>{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}（已归档）</option>
                       )}
                       {topicOptions.data?.map((item) => (
-                        <option key={item.id} value={item.id}>{item.name}{item.period ? ` · ${item.period}` : ''}</option>
+                        <option key={item.id} value={item.id}>{item.name}{item.period ? ' · ' + item.period : ''}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 组织方认证' : ''}</option>
                       ))}
                       <option value="new">＋ 创建新主题</option>
                     </select>
@@ -577,18 +579,19 @@ export function Publish() {
                       </Field>
                       {topicRequiresPeriod && (
                         <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
-                          <input
-                            maxLength={60}
+                          <TopicPeriodInput
                             value={form.topic_period ?? ''}
                             onChange={(e) => {
                               setTopicMode('new');
                               set('topic_period', e.target.value);
                             }}
-                            placeholder={topicCategory === '课程项目' ? '例如：2026 秋季学期' : '例如：2027 届'}
                           />
                           {fieldErr('topic_period')}
                         </Field>
                       )}
+                      <Field label="主题介绍（选填）">
+                        <textarea value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} placeholder="可以暂不填写，主题无需设置负责人。" />
+                      </Field>
                     </div>
                   )}
                   <p className="small muted">

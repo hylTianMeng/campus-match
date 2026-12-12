@@ -67,7 +67,7 @@ def login(data: Login, response: Response, db=write_db):
         raise HTTPException(401, "邮箱或密码错误")
     db.execute("DELETE FROM login_attempts WHERE email=?", (email,))
     start_session(db, response, user)
-    return own_user(user)
+    return own_user(user, db)
 
 
 @router.post("/logout")
@@ -81,8 +81,8 @@ def logout(request: Request, response: Response, db=write_db):
 
 
 @router.get("/me")
-def me(user=Depends(current_user)):
-    return own_user(user)
+def me(user=Depends(current_user), db=Depends(get_db_readonly)):
+    return own_user(user, db)
 
 
 @router.post("/password")
@@ -157,7 +157,7 @@ def update_profile(data: Profile, user=Depends(student), db=write_db):
         ),
     )
     return own_user(
-        db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+        db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone(), db
     )
 
 

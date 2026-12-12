@@ -125,7 +125,7 @@ def register_confirm(data: RegisterConfirm, response: Response, db=write_db):
         raise HTTPException(409, "该邮箱已注册")
     user = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     start_session(db, response, user)
-    return own_user(user)
+    return own_user(user, db)
 
 
 @router.post("/auth/reset/request")
@@ -183,7 +183,7 @@ def upload_avatar(file: UploadFile = File(...), user=Depends(student), db=write_
     if old and old != filename:
         (AVATAR_DIR / old).unlink(missing_ok=True)
     db.execute("UPDATE users SET avatar_path=? WHERE id=?", (filename, user["id"]))
-    return own_user(db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone())
+    return own_user(db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone(), db)
 
 
 @router.delete("/auth/avatar")
@@ -192,7 +192,7 @@ def remove_avatar(user=Depends(student), db=write_db):
     if user["avatar_path"]:
         (AVATAR_DIR / user["avatar_path"]).unlink(missing_ok=True)
     db.execute("UPDATE users SET avatar_path='' WHERE id=?", (user["id"],))
-    return own_user(db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone())
+    return own_user(db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone(), db)
 
 
 @router.get("/users/{user_id}/avatar")

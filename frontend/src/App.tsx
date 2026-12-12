@@ -26,6 +26,7 @@ import { People, PersonPage } from './pages/People';
 import { Profile } from './pages/Profile';
 import { Chats } from './pages/Messages';
 import { TopicManager } from './pages/TopicManager';
+import { Organizers, OrganizerAdmin } from './pages/Organizers';
 import { TopicPage, Zone } from './pages/Zones';
 export default function App() {
   return (
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="discover" element={<Discover />} />
             <Route path="zone/:kind" element={<Zone />} />
             <Route path="topic/:id" element={<TopicPage />} />
+            <Route path="admin/organizers" element={<Guard><AdminGuard><OrganizerAdmin /></AdminGuard></Guard>} />
             <Route path="auth" element={<Auth />} />
             <Route path="register" element={<Register />} />
             <Route path="forgot" element={<Forgot />} />
@@ -187,6 +189,7 @@ export default function App() {
               <Route path="blocks" element={<BlockList />} />
               <Route path="reports" element={<OwnReports />} />
               <Route path="profile" element={<Profile key="profile" />} />
+              <Route path="organizer" element={<Organizers />} />
               <Route path="settings" element={<Profile settings key="settings" />} />
               <Route path="posts" element={<Posts />} />
               <Route path="posts/:id/applications" element={<Applications />} />

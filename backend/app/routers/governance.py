@@ -17,7 +17,7 @@ def block_list(user=Depends(current_user), db=Depends(get_db_readonly)):
     if user["is_admin"]:
         return []
     return [
-        public_user(row)
+        public_user(row, db)
         for row in db.execute(
             "SELECT u.* FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=? AND u.is_admin=0 ORDER BY b.created_at DESC",
             (user["id"],),

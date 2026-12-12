@@ -5,14 +5,17 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import admin, optional_user
+from ..organizer_service import manages_topic, organizer_identities, record
 from ..db import write_db, get_db_readonly, now
-from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge
+from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge, TopicPeriodEdit
 from ..services import post_view
 from ..topic_service import (
     PERIOD_REQUIRED_CATEGORIES,
     TOPIC_CATEGORIES,
+    canonical_period,
     canonical_topic,
     normalize_topic_part,
+    same_period,
     topic_payload,
 )
 
@@ -131,13 +134,14 @@ def list_topics(
     for topic in topics:
         summary = summaries.get(topic["id"], {})
         hot = heat.get(topic["id"], {})
+        payload = topic_payload(topic)
         if not for_posting:
             if use_heat and not hot.get("recruitment_count"):
                 continue
-            if not use_heat and not summary.get("recruitment_count"):
+            if not use_heat and not summary.get("recruitment_count") and not payload['certification']:
                 continue
         result.append({
-            **topic_payload(topic),
+            **payload,
             "recruitment_count": hot.get("recruitment_count", summary.get("recruitment_count", 0)),
             "open_positions": hot.get("open_positions", summary.get("open_positions", 0)),
             "favorite_count": hot.get("favorite_count", 0),
@@ -181,6 +185,13 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
     ).fetchall()
     return {
         "topic": topic_payload(topic),
+        "can_edit": bool(user and not user['banned'] and (user['is_admin'] or (
+            manages_topic(db, user, topic) and topic['status'] == 'active'))),
+        "can_request_merge": manages_topic(db, user, topic) and topic['status'] == 'active',
+        "claim_identities": [
+            {'id': row['id'], 'organization': row['organization'], 'title': row['title']}
+            for row in organizer_identities(db, user, active=True)
+        ] if topic['status'] == 'active' and not topic['organization_key'] and user and user['verified'] else [],
         "merged_into_id": None,
         "recruitment_count": len(rows),
         "posts": [post_view(db, post, user) for post in rows],
@@ -259,6 +270,10 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
         raise HTTPException(409, "合并目标必须是有效主题")
     if source["id"] == target["id"]:
         raise HTTPException(422, "主题不能合并到自身或自己的合并目标")
+    if not same_period(source["period"], target["period"]):
+        raise HTTPException(422, "只能合并同学期或同届次的主题")
+    if source["organization_key"] and source["organization_key"] != target["organization_key"]:
+        raise HTTPException(409, "有负责组织的主题只能合并至同一组织的主题")
 
     source_key = (source["normalized_name"], source["normalized_period"])
     target_key = (target["normalized_name"], target["normalized_period"])
@@ -271,13 +286,45 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
             "INSERT OR IGNORE INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
             (target["id"], source["category"], source["name"], source["period"], *source_key, now()),
         )
-    db.execute(
-        "INSERT OR IGNORE INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) "
-        "SELECT ?,category,name,period,normalized_name,normalized_period,created_at FROM topic_aliases WHERE topic_id=?",
-        (target["id"], source["id"]),
-    )
-    db.execute("DELETE FROM topic_aliases WHERE topic_id=?", (source["id"],))
+    db.execute("UPDATE topic_aliases SET topic_id=? WHERE topic_id=?", (target["id"], source["id"]))
     db.execute("UPDATE posts SET topic_id=? WHERE topic_id=?", (target["id"], source["id"]))
     db.execute("UPDATE topics SET status='merged',merged_into_id=?,updated_at=? WHERE id=?", (target["id"], now(), source["id"]))
     db.execute("UPDATE topics SET updated_at=? WHERE id=?", (now(), target["id"]))
+    record(db, user, 'topic.merged', f'来源主题 #{source["id"]}；目标主题 #{target["id"]}', topic_id=target['id'])
     return {"ok": True, "topic_id": target["id"]}
+
+
+@router.patch("/admin/topics/{topic_id}/period")
+def edit_topic_period(topic_id: int, data: TopicPeriodEdit, user=Depends(admin), db=write_db):
+    topic = db.execute("SELECT * FROM topics WHERE id=? AND status<>'merged'", (topic_id,)).fetchone()
+    if not topic:
+        raise HTTPException(404, "主题不存在或已合并")
+    if topic["category"] not in PERIOD_REQUIRED_CATEGORIES:
+        raise HTTPException(422, "该分类主题没有学期或届次")
+    period = canonical_period(data.period)
+    if period == topic["period"]:
+        return topic_payload(topic)
+    key = normalize_topic_part(period)
+    aliases = [
+        row for row in db.execute("SELECT * FROM topic_aliases WHERE topic_id=?", (topic_id,))
+        if same_period(row["period"], topic["period"])
+    ]
+    names = {topic["normalized_name"], *(alias["normalized_name"] for alias in aliases)}
+    for name in names:
+        matching = db.execute(
+            "SELECT period FROM topics WHERE category=? AND normalized_name=? AND id<>? AND status<>'merged' "
+            "UNION ALL SELECT period FROM topic_aliases WHERE category=? AND normalized_name=? AND topic_id<>?",
+            (topic["category"], name, topic_id, topic["category"], name, topic_id),
+        )
+        if any(same_period(row["period"], period) for row in matching):
+            raise HTTPException(409, "更正后的学期或届次与另一主题或别名冲突")
+    db.execute("UPDATE topics SET period=?,normalized_period=?,updated_at=? WHERE id=?", (period, key, now(), topic_id))
+    db.executemany("DELETE FROM topic_aliases WHERE id=?", [(alias["id"],) for alias in aliases])
+    for alias in aliases:
+        if alias["normalized_name"] != topic["normalized_name"]:
+            db.execute(
+                "INSERT OR IGNORE INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
+                (topic_id, topic["category"], alias["name"], period, alias["normalized_name"], key, alias["created_at"]),
+            )
+    record(db, user, 'topic.period_edited', f'{topic["period"]} → {period}', topic_id=topic_id)
+    return topic_payload(db.execute("SELECT * FROM topics WHERE id=?", (topic_id,)).fetchone())

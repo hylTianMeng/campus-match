@@ -120,6 +120,7 @@ export function Layout() {
 }
 const links = [
   ['/profile', '个人资料'],
+  ['/organizer', '组织者与主题'],
   ['/posts', '管理发布'],
   ['/applications', '当前申请'],
   ['/teams', '组队历史'],

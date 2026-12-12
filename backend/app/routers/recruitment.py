@@ -312,6 +312,7 @@ def create(data: PostCreate, user=Depends(student), db=write_db):
     topic_id = resolve_post_topic(
         db, data.category, topic_id=data.topic_id, name=data.topic_name,
         period=data.topic_period, creator_id=user["id"],
+        description=data.topic_description,
     )
     created_at = now()
     post_id = db.execute(
@@ -394,6 +395,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=write_db):
         topic_id = resolve_post_topic(
             db, next_category, topic_id=data.topic_id, name=data.topic_name,
             period=data.topic_period, creator_id=user["id"],
+            description=data.topic_description,
             allow_archived=data.topic_id is not None and data.topic_id == post["topic_id"],
         )
     elif next_category != post["category"]:

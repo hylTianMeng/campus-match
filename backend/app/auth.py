@@ -79,8 +79,14 @@ def avatar_url(user):
     return f"/api/users/{user['id']}/avatar" if user["avatar_path"] else None
 
 
-def public_user(user):
+def public_user(user, db):
+    from .organizer_service import organizer_identities
+    identities = organizer_identities(db, user, active=True)
     return {
+        'is_organizer': bool(identities),
+        'organizations': [{'organization': row['organization'], 'title': row['title']} for row in identities],
+        'organization': identities[0]['organization'] if identities else '',
+        'organizer_title': identities[0]['title'] if identities else '',
         **{k: user[k] for k in ("id", "name", "dept", "bio")},
         "year": display_grade(user["year"]),
         "tags": json.loads(user["tags"]),
@@ -98,9 +104,9 @@ def require_profile(user=Depends(optional_user)):
         raise HTTPException(403, detail={"code": "PROFILE_INCOMPLETE", "message": "请先完善个人资料"})
 
 
-def own_user(user):
+def own_user(user, db):
     return {
-        **public_user(user),
+        **public_user(user, db),
         "profile_complete": profile_complete(user),
         "resources": json.loads(user["resources"]),
         **{

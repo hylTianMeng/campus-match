@@ -60,6 +60,7 @@ export function People() {
               <Avatar name={p.name} url={p.avatar_url} className="lg" />
               <div>
                 <h3>{p.name}</h3>
+                {p.organizations?.map(({ organization }) => <span className="tag" key={organization}>✓ 组织者 · {organization}</span>)}
                 <p>
                   {p.dept} · {p.year}
                 </p>
@@ -106,6 +107,7 @@ export function PersonPage() {
           <Avatar name={p.name} url={p.avatar_url} className="lg" />
           <div className="grow">
             <h1>{p.name}</h1>
+            {p.organizations?.map(({ organization, title }) => <span className="tag" key={organization}>✓ 组织者 · {organization} · {title}</span>)}
             <p>
               {p.dept} · {p.year}
             </p>

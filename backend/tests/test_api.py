@@ -99,7 +99,7 @@ def test_post_search_and_suggestions_match_terms_across_fields(client):
         "category": "课程项目",
         "description": "做一个日历",
         "topic_name": "软件工程实践课",
-        "topic_period": "2039 春季",
+        "topic_period": "2039年春季学期",
         "tags": ["React", "前端"],
         "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
         "roles": [{"name": "交互设计", "capacity": 1}],
@@ -113,7 +113,7 @@ def test_post_search_and_suggestions_match_terms_across_fields(client):
     })
     assert response.status_code == 201, response.text
 
-    for query in ("软件工程实践课 ＲＥＡＣＴ", "软工实训 春季班", "2039 春季", "交互设计 日历"):
+    for query in ("软件工程实践课 ＲＥＡＣＴ", "软工实训 春季班", "2039年春季学期", "交互设计 日历"):
         results = client.get("/api/posts", params={"q": query, "public_only": True}).json()
         assert [p["id"] for p in results] == [post["id"]]
         suggestions = client.get("/api/search/suggestions", params={"q": query}).json()
@@ -135,7 +135,7 @@ def test_search_suggestions_and_results_match_topics_and_only_return_public_post
         "category": "课程项目",
         "description": "一起完成课程项目",
         "topic_name": "思想道德与法治",
-        "topic_period": "2026 秋",
+        "topic_period": "2026年秋季学期",
         "tags": ["零基础友好"],
         "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
         "roles": [{"name": "成员", "capacity": 2}],
@@ -729,7 +729,7 @@ def test_unthemed_post_listing_filters_before_pagination(client):
         "roles": [{"name": "成员", "capacity": 2}],
     }
     for extra in (
-        {"topic_name": "专区测试课程", "topic_period": "2026 秋"},
+        {"topic_name": "专区测试课程", "topic_period": "2026年秋季学期"},
         {"category": "学科竞赛"},
     ):
         response = client.post("/api/posts", json={**body, **extra})

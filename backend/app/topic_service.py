@@ -1,6 +1,8 @@
 """Shared topic identity and lifecycle helpers."""
 
+import re
 import unicodedata
+import sqlite3
 
 from fastapi import HTTPException
 
@@ -17,6 +19,29 @@ def normalize_topic_part(value: str) -> str:
 
 def topic_key(name: str, period: str) -> tuple[str, str]:
     return normalize_topic_part(name), normalize_topic_part(period)
+
+
+def canonical_period(value: str) -> str:
+    match = re.fullmatch(r'([0-9]{4})\s*年?\s*(秋季学期|春季学期|暑假|夏季学期|寒假)', normalize_topic_part(value))
+    if not match or match[1] == '0000':
+        raise HTTPException(422, '请填写四位年份和时段，例如 2026年秋季学期')
+    return f'{match[1]}年{match[2]}'
+
+
+def comparable_period(value: str) -> str:
+    normalized = normalize_topic_part(value)
+    match = re.fullmatch(r'([0-9]{4})\s*年?\s*(秋|秋季|春|春季|夏|夏季)', normalized)
+    if match:
+        season = {'秋': '秋季学期', '春': '春季学期', '夏': '夏季学期'}[match[2][0]]
+        return f'{match[1]}年{season}'
+    try:
+        return canonical_period(normalized)
+    except HTTPException:
+        return normalized
+
+
+def same_period(first: str, second: str) -> bool:
+    return comparable_period(first) == comparable_period(second)
 
 
 def canonical_topic(db, topic):
@@ -43,6 +68,7 @@ def resolve_post_topic(
     creator_id: int,
     required: bool = False,
     allow_archived: bool = False,
+    description: str = '',
 ):
     """Resolve an existing topic or create the user's new topic in the post transaction."""
     name = (name or "").strip()
@@ -76,10 +102,15 @@ def resolve_post_topic(
         if period:
             raise HTTPException(422, "该分类主题无需填写学期或届次")
 
+    try:
+        standard_period = canonical_period(period) if category in PERIOD_REQUIRED_CATEGORIES else None
+    except HTTPException:
+        standard_period = None
+    period = standard_period or period
     normalized_name, normalized_period = topic_key(name, period)
     topic = db.execute(
         "SELECT * FROM topics WHERE category=? AND normalized_name=? AND normalized_period=? "
-        "ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END,id LIMIT 1",
+        "AND status<>'merged'",
         (category, normalized_name, normalized_period),
     ).fetchone()
     if not topic:
@@ -88,20 +119,36 @@ def resolve_post_topic(
             "WHERE a.category=? AND a.normalized_name=? AND a.normalized_period=?",
             (category, normalized_name, normalized_period),
         ).fetchone()
+    if not topic and standard_period:
+        candidates = db.execute(
+            "SELECT * FROM topics WHERE category=? AND normalized_name=? AND status<>'merged' "
+            "UNION SELECT t.* FROM topic_aliases a JOIN topics t ON t.id=a.topic_id "
+            "WHERE a.category=? AND a.normalized_name=? AND t.status<>'merged'",
+            (category, normalized_name, category, normalized_name),
+        ).fetchall()
+        matching = [row for row in candidates if same_period(row["period"], period)]
+        if len(matching) > 1:
+            raise HTTPException(409, "有多个同名同届的历史主题，请选择已有主题")
+        topic = matching[0] if matching else None
     if topic:
-        topic = canonical_topic(db, topic)
-        if not topic or topic["status"] != "active":
+        target = canonical_topic(db, topic)
+        if target and same_period(target["period"], period) and target["status"] != "active":
             raise HTTPException(409, "该主题已归档，请选择其他主题")
-        return topic["id"]
+        if target and same_period(target["period"], period):
+            return target["id"]
+    if category in PERIOD_REQUIRED_CATEGORIES and not standard_period:
+        canonical_period(period)
 
     created = now()
     try:
-        return db.execute(
+        topic_id = db.execute(
             "INSERT INTO topics(category,name,period,normalized_name,normalized_period,created_by,created_at,updated_at) "
             "VALUES(?,?,?,?,?,?,?,?)",
             (category, name, period, normalized_name, normalized_period, creator_id, created, created),
         ).lastrowid
-    except Exception as exc:
+        db.execute('UPDATE topics SET description=? WHERE id=?', (description, topic_id))
+        return topic_id
+    except sqlite3.IntegrityError as exc:
         # A concurrent request may have created the same topic after the lookup.
         topic = db.execute(
             "SELECT id,status FROM topics WHERE category=? AND normalized_name=? AND normalized_period=?",
@@ -114,6 +161,11 @@ def resolve_post_topic(
 
 def topic_payload(topic):
     return {
+        "description": topic["description"],
+        "official_url": topic["official_url"],
+        "certification": topic["certification"],
+        "certified_at": topic["certified_at"],
+        "organization": topic["organization_label"],
         "id": topic["id"],
         "category": topic["category"],
         "name": topic["name"],
