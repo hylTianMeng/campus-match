@@ -15,11 +15,20 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.db import connect
 from app import gitlab
+from app.auth import verify_password
 import app.routers.gitlab as gitlab_router
 
 
 CAMPUS_EMAIL = "kou.qa@mails.tsinghua.edu.cn"
 FRONTEND_ORIGIN = "http://localhost:5173"
+
+
+@pytest.fixture(autouse=True)
+def _reset_consumed_codes():
+    """每个用例前后清空已消费 code 的内存标记，避免模块级状态跨用例污染。"""
+    gitlab_router._consumed_codes.clear()
+    yield
+    gitlab_router._consumed_codes.clear()
 
 
 @pytest.fixture
@@ -73,7 +82,7 @@ def test_login_redirects_to_gitlab_authorize(gitlab_client):
     assert resp.status_code == 302
     url = urlparse(location(resp))
     assert url.scheme == "https"
-    assert url.netloc == "gitlab.tsinghua.edu.cn"
+    assert url.netloc == "git.tsinghua.edu.cn"
     assert url.path == "/oauth/authorize"
     qs = parse_qs(url.query)
     assert qs["client_id"] == ["test-client-id"]
@@ -95,7 +104,8 @@ def test_d1_new_email_creates_account_and_session(gitlab_client, monkeypatch):
     set_user(monkeypatch)
     resp = callback(gitlab_client, state)
     assert resp.status_code == 302
-    assert location(resp) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1"
+    # 新建账号：跳转地址带 created=1，前端据此提示初始密码。
+    assert location(resp) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1&created=1"
     # 会话已建立，state Cookie 已删除。
     assert gitlab_client.cookies.get("campus_session") is not None
     assert gitlab_client.cookies.get("gitlab_oauth_state") is None
@@ -104,10 +114,29 @@ def test_d1_new_email_creates_account_and_session(gitlab_client, monkeypatch):
     assert row is not None
     assert row["verified"] == 1
     assert row["name"] == "kou"
-    # 密码为随机占位（salt:digest 格式），邮箱密码登录不可用。
+    # 密码为固定默认密码（salt:digest 格式），可用它登录、改密码、注销。
     assert ":" in row["password_hash"]
+    assert verify_password(
+        gitlab_router.DEFAULT_GITLAB_PASSWORD, row["password_hash"]
+    )
     # /auth/me 可正常带 Cookie 返回登录态。
     assert gitlab_client.get("/api/auth/me").json()["email"] == CAMPUS_EMAIL
+
+
+def test_d1b_new_account_can_login_with_default_password(gitlab_client, monkeypatch):
+    """新建账号后可用固定默认密码走「邮箱 + 密码」登录（改密码/注销的前置条件）。"""
+    state = begin(gitlab_client)
+    set_user(monkeypatch)
+    callback(gitlab_client, state)
+    resp = gitlab_client.post(
+        "/api/auth/login",
+        json={
+            "email": CAMPUS_EMAIL,
+            "password": gitlab_router.DEFAULT_GITLAB_PASSWORD,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["email"] == CAMPUS_EMAIL
 
 
 def test_d2_existing_email_logs_in_directly(gitlab_client, monkeypatch):
@@ -192,7 +221,7 @@ def test_d9_state_mismatch_rejected(gitlab_client, monkeypatch):
     begin(gitlab_client)
     resp = callback(gitlab_client, "wrong-state")
     assert resp.status_code == 302
-    assert "登录状态校验失败" in unquote(location(resp))
+    assert "登录已超时或页面已过期" in unquote(location(resp))
     exchange.assert_not_called()
     fetch.assert_not_called()
     assert gitlab_client.cookies.get("campus_session") is None
@@ -232,7 +261,7 @@ def test_d11_link_or_create_requeries_after_integrity_error():
                 raise sqlite3.IntegrityError("UNIQUE constraint failed: users.email")
             raise AssertionError(f"unexpected sql: {sql}")
 
-    assert gitlab_router._link_or_create(FakeDb(), CAMPUS_EMAIL, "kou") is existing
+    assert gitlab_router._link_or_create(FakeDb(), CAMPUS_EMAIL, "kou") == (existing, False)
 
 
 # ---------------------------------------------------------------------------
@@ -245,7 +274,7 @@ def test_long_username_truncated_to_40(gitlab_client, monkeypatch):
     set_user(monkeypatch, username="x" * 50)
     resp = callback(gitlab_client, state)
     assert resp.status_code == 302
-    assert location(resp) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1"
+    assert location(resp) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1&created=1"
     with connect() as db:
         row = db.execute("SELECT name FROM users WHERE email=?", (CAMPUS_EMAIL,)).fetchone()
     assert row["name"] == "x" * 40
@@ -272,7 +301,86 @@ def test_duplicate_name_allowed(gitlab_client, monkeypatch):
     set_user(monkeypatch, username="同名")
     resp = callback(gitlab_client, state)
     assert resp.status_code == 302
-    assert location(resp) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1"
+    assert location(resp) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1&created=1"
     with connect() as db:
         count = db.execute("SELECT count(*) FROM users WHERE name='同名'").fetchone()[0]
     assert count == 2
+
+
+# ---------------------------------------------------------------------------
+# 幂等保护：同一 code 只换一次 token，重复回调静默跳回成功页
+# ---------------------------------------------------------------------------
+
+
+def test_duplicate_code_redirects_silently(gitlab_client, monkeypatch):
+    """同一 code 请求两次：第二次不再报「授权失败」，且不重复调用 exchange_code。"""
+    state = begin(gitlab_client)
+    exchange_calls = {"count": 0}
+
+    def counting_exchange(code):
+        exchange_calls["count"] += 1
+        return "access-token"
+
+    monkeypatch.setattr(gitlab.client, "exchange_code", counting_exchange)
+    monkeypatch.setattr(
+        gitlab.client, "fetch_user", lambda token: {"username": "kou", "email": CAMPUS_EMAIL}
+    )
+
+    first = callback(gitlab_client, state, code="dup-code")
+    assert first.status_code == 302
+    assert location(first) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1&created=1"
+    assert gitlab_client.cookies.get("campus_session") is not None
+
+    # 第二次携带同一 code（此时第一次已删除 state Cookie，模拟真实重复回调）。
+    second = callback(gitlab_client, state, code="dup-code")
+    assert second.status_code == 302
+    assert location(second) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1&created=1"
+    assert "gitlab_error" not in location(second)
+    assert exchange_calls["count"] == 1
+
+
+def test_duplicate_code_preserves_session_after_second_callback(gitlab_client, monkeypatch):
+    """回归：手动点过渡页导致同一 code 请求两次，第二次跳转不得清除已建立的会话。
+
+    第一次成功换 token 并种 campus_session；第二次（重复 code）应基于首次记录的
+    user_id 重新种会话，最终 /auth/me 仍返回 200（登录态保留）。
+    """
+    state = begin(gitlab_client)
+    set_user(monkeypatch)
+
+    first = callback(gitlab_client, state, code="dup-code")
+    assert first.status_code == 302
+    assert location(first) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1&created=1"
+    assert gitlab_client.cookies.get("campus_session") is not None
+
+    # 第二次携带同一 code（第一次已删除 state Cookie，模拟真实重复回调）。
+    second = callback(gitlab_client, state, code="dup-code")
+    assert second.status_code == 302
+    assert location(second) == f"{FRONTEND_ORIGIN}/#/auth?gitlab=1&created=1"
+    assert "gitlab_error" not in location(second)
+
+    # 关键断言：重复回调之后登录态仍在，/auth/me 不返回 401。
+    assert gitlab_client.cookies.get("campus_session") is not None
+    me = gitlab_client.get("/api/auth/me")
+    assert me.status_code == 200, me.text
+    assert me.json()["email"] == CAMPUS_EMAIL
+
+
+def test_duplicate_code_after_post_exchange_failure_reports_same_error(gitlab_client, monkeypatch):
+    """code 已消耗后的失败（域名外邮箱）：重复回调回传同一错误，不误报授权失败。
+
+    第一次换 token 成功但邮箱不在白名单；此时 code 已消耗，重复回调不应再换一次
+    token 而误报「授权失败」，应回传与首次一致的「白名单」错误。
+    """
+    state = begin(gitlab_client)
+    set_user(monkeypatch, email="kou@example.com")
+
+    first = callback(gitlab_client, state, code="dup-code")
+    assert first.status_code == 302
+    assert "白名单" in unquote(location(first))
+
+    second = callback(gitlab_client, state, code="dup-code")
+    assert second.status_code == 302
+    assert "白名单" in unquote(location(second))
+    assert "授权失败" not in unquote(location(second))
+    assert gitlab_client.cookies.get("campus_session") is None

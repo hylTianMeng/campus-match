@@ -31,7 +31,7 @@ class GitLabOAuth:
         scope: str = "",
     ):
         self.base_url = (
-            base_url or os.getenv("GITLAB_BASE_URL", "https://gitlab.tsinghua.edu.cn")
+            base_url or os.getenv("GITLAB_BASE_URL", "https://git.tsinghua.edu.cn")
         ).rstrip("/")
         self.client_id = client_id or os.getenv("GITLAB_CLIENT_ID", "")
         self.client_secret = client_secret or os.getenv("GITLAB_CLIENT_SECRET", "")

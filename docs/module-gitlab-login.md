@@ -109,7 +109,7 @@ sequenceDiagram
 ```bash
 # ============ GitLab OAuth（校内 GitLab 一键登录）============
 # 校内 GitLab 实例根地址（不含尾部斜杠）
-GITLAB_BASE_URL=https://gitlab.tsinghua.edu.cn
+GITLAB_BASE_URL=https://git.tsinghua.edu.cn
 # 在 GitLab 管理后台创建 OAuth Application 后获得
 GITLAB_CLIENT_ID=
 GITLAB_CLIENT_SECRET=
@@ -389,7 +389,7 @@ graph TD
 
 ## 11. 不明确项 / 假设 / 可扩展点
 
-1. **GitLab 实例地址**：假设为 `https://gitlab.tsinghua.edu.cn`（默认值），实际以学校提供为准，需在 `.env` 配置。GitLab OAuth 应用需具备 `read_user` scope，且回调地址需在 GitLab 后台登记为 `GITLAB_REDIRECT_URI`。
+1. **GitLab 实例地址**：假设为 `https://git.tsinghua.edu.cn`（默认值），实际以学校提供为准，需在 `.env` 配置。GitLab OAuth 应用需具备 `read_user` scope，且回调地址需在 GitLab 后台登记为 `GITLAB_REDIRECT_URI`。
 2. **name 冲突**：v1 采用「允许重名」最简方案。若后续希望避免重名困扰，可在建号时检测 `name` 已被占用则追加后缀（如 `username-2`），不引入唯一约束。
 3. **`return` 透传**：v1 未实现「GitLab 登录后回到原目标页」（成功固定跳 `/discover`）。如需支持，可在发起登录时把 `return`（校验为内部路径）暂存于一个额外 HttpOnly Cookie 或签名进 state，回调成功后拼入 `#/auth?gitlab=1&return=…`。
 4. **是否标记 OAuth 账号**：v1 不加列。由于 OAuth 账号邮箱有效，用户可走「忘记密码」补设密码从而获得邮箱登录能力；如需在 UI 上区分「仅 OAuth 账号」再考虑加 `auth_provider` 列（需迁移）。
