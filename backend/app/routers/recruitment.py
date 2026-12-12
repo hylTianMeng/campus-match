@@ -206,7 +206,7 @@ def search_suggestions(
     ).fetchall()
     suggestions.extend({
         "type": "topic", "id": row["id"], "label": row["name"],
-        "description": f"{row['category']} · {row['period']}",
+        "description": " · ".join(filter(None, (row["category"], row["period"]))),
     } for row in topics)
 
     categories = db.execute(

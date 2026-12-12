@@ -2846,6 +2846,8 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .topic-admin-actions select { min-width: 220px; }
 .topic-aliases { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .topic-alias-form { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.topic-name-only-form { grid-template-columns: minmax(0, 1fr); }
+.topic-alias-form-simple { grid-template-columns: minmax(0, 1fr) auto; }
 @media (max-width: 900px) { .topic-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 640px) {
   .zone-entry-grid, .topic-grid { grid-template-columns: 1fr; }

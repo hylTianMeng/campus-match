@@ -9,6 +9,10 @@ interface ManagedTopic extends TopicSummary {
   aliases: { id: number; name: string; period: string }[];
 }
 
+function topicLabel(topic: Pick<TopicSummary, 'name' | 'period'>) {
+  return `${topic.name}${topic.period ? ` · ${topic.period}` : ''}`;
+}
+
 export function TopicManager() {
   const { toast } = useSession();
   const topics = useData<ManagedTopic[]>('/admin/topics');
@@ -82,7 +86,7 @@ export function TopicManager() {
           <section className="panel topic-admin-card" key={topic.id}>
             <div className="between">
               <div>
-                <div className="eyebrow">{topic.category} · {topic.period} · #{topic.id}</div>
+                <div className="eyebrow">{topic.category}{topic.period ? ` · ${topic.period}` : ''} · #{topic.id}</div>
                 <h2>{topic.name}</h2>
               </div>
               <Badge color={topic.status === 'active' ? 'green' : topic.status === 'archived' ? 'amber' : 'gray'}>
@@ -93,7 +97,7 @@ export function TopicManager() {
             {!!topic.aliases.length && (
               <div className="topic-aliases">
                 <span className="small muted">别名：</span>
-                {topic.aliases.map((alias) => <span className="tag" key={alias.id}>{alias.name} · {alias.period}</span>)}
+                {topic.aliases.map((alias) => <span className="tag" key={alias.id}>{alias.name}{alias.period ? ` · ${alias.period}` : ''}</span>)}
               </div>
             )}
             {topic.status !== 'merged' && (
@@ -115,7 +119,7 @@ export function TopicManager() {
                   >
                     <option value="">选择合并目标</option>
                     {topics.data?.filter((target) => target.id !== topic.id && target.category === topic.category && target.status === 'active').map((target) => (
-                      <option key={target.id} value={target.id}>{target.name} · {target.period}</option>
+                      <option key={target.id} value={target.id}>{topicLabel(target)}</option>
                     ))}
                   </select>
                   <button
@@ -128,13 +132,15 @@ export function TopicManager() {
                   >合并主题</button>
                 </div>
                 {aliasFor === topic.id && (
-                  <form className="topic-alias-form" onSubmit={(event) => void addAlias(event)}>
+                  <form className={'topic-alias-form' + (['课程项目', '学科竞赛'].includes(topic.category) ? '' : ' topic-alias-form-simple')} onSubmit={(event) => void addAlias(event)}>
                     <Field label="别名名称">
                       <input maxLength={100} value={aliasName} onChange={(event) => setAliasName(event.target.value)} required />
                     </Field>
-                    <Field label="学期 / 届次">
-                      <input maxLength={60} value={aliasPeriod} onChange={(event) => setAliasPeriod(event.target.value)} required />
-                    </Field>
+                    {['课程项目', '学科竞赛'].includes(topic.category) && (
+                      <Field label="学期 / 届次">
+                        <input maxLength={60} value={aliasPeriod} onChange={(event) => setAliasPeriod(event.target.value)} required />
+                      </Field>
+                    )}
                     <button className="btn" disabled={busy}>保存别名</button>
                   </form>
                 )}
@@ -145,7 +151,7 @@ export function TopicManager() {
       </div>
       {pendingMerge && (
         <Modal title="合并主题" onClose={() => !busy && setPendingMerge(null)}>
-          <p>将「{pendingMerge.source.name} · {pendingMerge.source.period}」合并到「{pendingMerge.target.name} · {pendingMerge.target.period}」。相关招募和别名会迁移到目标主题，原主题保留合并记录。</p>
+          <p>将「{topicLabel(pendingMerge.source)}」合并到「{topicLabel(pendingMerge.target)}」。相关招募和别名会迁移到目标主题，原主题保留合并记录。</p>
           <div className="actions">
             <button className="btn secondary" disabled={busy} onClick={() => setPendingMerge(null)}>取消</button>
             <button className="btn danger" disabled={busy} onClick={() => void merge()}>{busy ? '处理中…' : '确认合并'}</button>
