@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useData, write } from '../api';
+import { ApiError, useData, write } from '../api';
 import { useSession } from '../context';
 import type { TopicPageData, TopicSummary } from '../types';
+import { sameTopicPeriod, TopicPeriodInput } from '../components/TopicPeriodInput';
 import { Header, Field, ErrorNote, LoadState, Modal, Empty } from '../components/ui';
 
 interface IdentityRequest {
@@ -32,24 +33,37 @@ interface MergeRequest {
 }
 interface Organizer {
   id: number;
-  name: string;
-  organization: string;
-  organizer_title: string;
-  organizer_expires_at: string;
-}
-interface OrganizerHome {
-  expires_at: string | null;
-  active: boolean;
+  name?: string;
   organization: string;
   title: string;
+  expires_at: string;
+  active: boolean;
+  revoked_at: string | null;
+}
+interface ClaimRequest {
+  id: number;
+  topic_id: number;
+  topic_name: string;
+  period: string;
+  organization: string;
+  user_name: string;
+  statement: string;
+  status: string;
+  reason: string;
+}
+interface OrganizerHome {
+  active: boolean;
+  identities: Organizer[];
   requests: IdentityRequest[];
   topics: TopicSummary[];
   merges: MergeRequest[];
+  claims: ClaimRequest[];
 }
 interface OrganizerAdminData {
   requests: IdentityRequest[];
   organizers: Organizer[];
   merges: MergeRequest[];
+  claims: ClaimRequest[];
   events: { id: number; actor_name: string; action: string; detail: string; created_at: string }[];
 }
 const statusText: Record<string, string> = {
@@ -59,9 +73,10 @@ const statusText: Record<string, string> = {
 };
 
 export function TopicBadge({ topic }: { topic: TopicSummary }) {
-  return topic.certification ? (
-    <span className="tag">✓ {topic.certification === 'platform' ? '平台认证' : '组织方认证'}</span>
-  ) : null;
+  const label = topic.certification === 'platform' ? '✓ 平台认证'
+    : topic.certification === 'organizer' ? '✓ 组织方认证' : '';
+  const text = [label, topic.organization].filter(Boolean).join(' · ');
+  return text ? <span className="tag">{text}</span> : null;
 }
 
 async function encodeFile(file: File) {
@@ -103,59 +118,45 @@ export function Organizers() {
   }
   return (
     <>
-      <Header title="组织者与主题" sub="组织者身份通过审核后，可直接发布和维护自己的官方主题。" />
+      <Header title="组织者与主题" sub="申请组织者身份，创建或管理所属组织的官方主题。" />
       <LoadState {...home} retry={home.refresh} />
       <ErrorNote error={error} />
       {home.data && (
         <>
           <section className="panel">
-            <h2>{home.data.active ? '✓ 已认证组织者' : '组织者身份'}</h2>
-            {home.data.active ? (
-              <p>
-                {home.data.organization} · {home.data.title}
+            <h2>组织者身份</h2>
+            {home.data.identities.map((identity) => (
+              <p key={identity.id}>
+                {identity.organization} · {identity.title} · {identity.revoked_at ? '已撤销' : identity.active ? '有效' : '已到期'}
                 <br />
-                有效期至：
-                {home.data.expires_at && new Date(home.data.expires_at).toLocaleString('zh-CN')}
+                有效期至 {new Date(identity.expires_at).toLocaleString('zh-CN')}
               </p>
-            ) : (
-              <>
-                {home.data.expires_at && (
-                  <p>
-                    原身份已失效，有效期至：{new Date(home.data.expires_at).toLocaleString('zh-CN')}
-                    。可重新申请或联系管理员续期。
-                  </p>
-                )}
-                <p className="muted">
-                  适用于赛事主办方、学生组织、课程助教和实验室等。证明链接和附件仅本人及管理员可查看。
-                </p>
-                {!home.data.requests.some((r) => r.status === 'pending') && (
-                  <form onSubmit={submit} className="topic-info-form">
-                    <Field label="组织名称">
-                      <input name="organization" required maxLength={100} />
-                    </Field>
-                    <Field label="职务 / 身份">
-                      <input name="title" required maxLength={100} />
-                    </Field>
-                    <Field label="申请说明">
-                      <textarea name="statement" required maxLength={3000} />
-                    </Field>
-                    <Field label="证明链接（链接或附件至少提供一项）">
-                      <input name="proof_url" type="url" maxLength={1000} />
-                    </Field>
-                    <Field label="证明附件（PDF、DOCX、图片或 TXT，最多 5 MB）">
-                      <input
-                        type="file"
-                        accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-                        onChange={(e) => setProof(e.target.files?.[0])}
-                      />
-                    </Field>
-                    <button className="btn" disabled={busy}>
-                      {busy ? '提交中…' : '提交身份申请'}
-                    </button>
-                  </form>
-                )}
-              </>
-            )}
+            ))}
+            <p className="muted">可分别申请多个组织的身份。证明链接和附件仅本人及管理员可查看。</p>
+            <form onSubmit={submit} className="topic-info-form">
+              <Field label="组织名称">
+                <input name="organization" required maxLength={100} />
+              </Field>
+              <Field label="职务 / 身份">
+                <input name="title" required maxLength={100} />
+              </Field>
+              <Field label="申请说明">
+                <textarea name="statement" required maxLength={3000} />
+              </Field>
+              <Field label="证明链接（链接或附件至少提供一项）">
+                <input name="proof_url" type="url" maxLength={1000} />
+              </Field>
+              <Field label="证明附件（PDF、DOCX、图片或 TXT，最多 5 MB）">
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                  onChange={(e) => setProof(e.target.files?.[0])}
+                />
+              </Field>
+              <button className="btn" disabled={busy}>
+                {busy ? '提交中…' : '提交身份申请'}
+              </button>
+            </form>
             {home.data.requests.map((r) => (
               <div className="notice" key={r.id}>
                 <b>
@@ -176,14 +177,14 @@ export function Organizers() {
           </section>
           <section className="panel">
             <div className="between">
-              <h2>我负责的主题</h2>
+              <h2>所属组织的主题</h2>
               <button className="btn" disabled={!home.data.active} onClick={() => setCreate(true)}>
                 创建官方主题
               </button>
             </div>
             {!home.data.topics.length && (
               <p className="muted">
-                暂无负责的主题。普通招募者创建主题不需要填写丰富介绍，也不要求设置负责人。
+                所属组织暂时没有主题。
               </p>
             )}
             {home.data.topics.map((t) => (
@@ -196,9 +197,20 @@ export function Organizers() {
             ))}
           </section>
           <section className="panel">
+            <h2>我的主题接管申请</h2>
+            {!home.data.claims.length && <p className="muted">可在尚无负责组织的主题详情中申请接管。</p>}
+            {home.data.claims.map((claim) => (
+              <p key={claim.id}>
+                <Link to={'/topic/' + claim.topic_id}>{claim.topic_name} · {claim.period}</Link>
+                {' · '}{claim.organization} · {statusText[claim.status]}
+                {claim.reason && '：' + claim.reason}
+              </p>
+            ))}
+          </section>
+          <section className="panel">
             <h2>我的合并申请</h2>
             {!home.data.merges.length && (
-              <p className="muted">进入自己负责的主题，可申请合并相似主题。</p>
+              <p className="muted">可在所属组织的主题详情申请合并同届次的相似主题。</p>
             )}
             {home.data.merges.map((r) => (
               <p key={r.id}>
@@ -209,8 +221,9 @@ export function Organizers() {
           </section>
         </>
       )}
-      {create && (
+      {create && home.data && (
         <CreateTopic
+          identities={home.data.identities.filter((identity) => identity.active)}
           onClose={() => setCreate(false)}
           onSaved={() => {
             setCreate(false);
@@ -225,30 +238,38 @@ export function Organizers() {
 export function CreateTopic({
   onClose,
   onSaved,
-  official = true,
+  identities,
 }: {
   onClose: () => void;
   onSaved: () => void;
-  official?: boolean;
+  identities?: Organizer[];
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [existingTopic, setExistingTopic] = useState<number>();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setError('');
+    setExistingTopic(undefined);
     try {
-      await write('/topics', 'POST', Object.fromEntries(new FormData(e.currentTarget)));
+      const { identity_id, ...fields } = Object.fromEntries(new FormData(e.currentTarget));
+      await write('/topics', 'POST', { ...fields, identity_id: identity_id ? Number(identity_id) : null });
       onSaved();
     } catch (e) {
       setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 409) {
+        const topicId = (e.detail as { topic_id?: number } | undefined)?.topic_id;
+        if (topicId) setExistingTopic(topicId);
+      }
     } finally {
       setBusy(false);
     }
   }
   return (
-    <Modal title={official ? '创建官方主题' : '创建主题'} onClose={onClose}>
+    <Modal title={identities ? '创建官方主题' : '创建主题'} onClose={onClose}>
       <form className="topic-info-form" onSubmit={submit}>
+        {identities && <OrganizationField identities={identities} />}
         <Field label="分类">
           <select name="category">
             <option>学科竞赛</option>
@@ -259,7 +280,7 @@ export function CreateTopic({
           <input name="name" required maxLength={100} />
         </Field>
         <Field label="学期 / 届次">
-          <input name="period" required maxLength={60} />
+          <TopicPeriodInput name="period" />
         </Field>
         <Field label="主题介绍（选填）">
           <textarea name="description" maxLength={10000} rows={6} />
@@ -267,12 +288,8 @@ export function CreateTopic({
         <Field label="官方链接（选填）">
           <input name="official_url" type="url" maxLength={1000} />
         </Field>
-        <p className="muted small">
-          {official
-            ? '发布后直接显示组织方认证。若同名同届主题已存在，请使用可区分的官方名称，再申请合并。'
-            : '无需发布招募或指定负责人。创建后可在主题详情中编辑资料，并设置平台认证。'}
-        </p>
         <ErrorNote error={error} />
+        {existingTopic && <Link to={'/topic/' + existingTopic} onClick={onClose}>打开已有主题</Link>}
         <button className="btn" disabled={busy}>
           {busy ? '发布中…' : '发布主题'}
         </button>
@@ -281,25 +298,25 @@ export function CreateTopic({
   );
 }
 
+function OrganizationField({ identities }: { identities: TopicPageData['claim_identities'] }) {
+  return (
+    <Field label="代表组织">
+      <select name="identity_id" required defaultValue={identities.length === 1 ? identities[0].id : ''}>
+        <option value="" disabled>请选择组织</option>
+        {identities.map((identity) => (
+          <option key={identity.id} value={identity.id}>{identity.organization} · {identity.title}</option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
 export function TopicInfo({ detail, refresh }: { detail: TopicPageData; refresh: () => void }) {
   const { user, toast } = useSession();
   const [editing, setEditing] = useState(false);
   const [merging, setMerging] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [claiming, setClaiming] = useState(false);
   const t = detail.topic;
-  async function restore() {
-    setBusy(true);
-    setError('');
-    try {
-      await write('/topics/' + t.id + '/organizer-certification');
-      refresh();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <section className="panel topic-information">
       <div className="between">
@@ -320,33 +337,13 @@ export function TopicInfo({ detail, refresh }: { detail: TopicPageData; refresh:
           {new Date(t.certified_at).toLocaleDateString('zh-CN')}
         </p>
       )}
-      {t.manager && (
-        <p>
-          认证负责人：<Link to={'/person/' + t.manager.id}>{t.manager.name}</Link> ·{' '}
-          {t.manager.organization} · {t.manager.title}
-        </p>
-      )}
-      {detail.can_edit && (
-        <div className="actions">
-          <button className="btn secondary" onClick={() => setEditing(true)}>
-            编辑主题资料
-          </button>
-          {user &&
-            t.manager?.id === user.id &&
-            t.status === 'active' &&
-            (t.certification ? (
-              <button className="btn secondary" onClick={() => setMerging(true)}>
-                申请合并相似主题
-              </button>
-            ) : (
-              <button className="btn secondary" disabled={busy} onClick={restore}>
-                恢复组织方认证
-              </button>
-            ))}
-        </div>
-      )}
-      <ErrorNote error={error} />
+      <div className="actions">
+        {detail.can_edit && <button className="btn secondary" onClick={() => setEditing(true)}>编辑主题资料</button>}
+        {detail.can_request_merge && <button className="btn secondary" onClick={() => setMerging(true)}>申请合并相似主题</button>}
+        {!!detail.claim_identities.length && <button className="btn secondary" onClick={() => setClaiming(true)}>申请接管主题</button>}
+      </div>
       {user?.is_admin && <CertificationEditor topic={t} refresh={refresh} />}
+      {claiming && <ClaimForm detail={detail} onClose={() => setClaiming(false)} />}
       {editing && (
         <EditInfo
           topic={t}
@@ -420,7 +417,6 @@ function EditInfo({
 }
 
 function CertificationEditor({ topic, refresh }: { topic: TopicSummary; refresh: () => void }) {
-  const data = useData<OrganizerAdminData>('/admin/organizers');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -431,7 +427,6 @@ function CertificationEditor({ topic, refresh }: { topic: TopicSummary; refresh:
     try {
       await write('/admin/topics/' + topic.id + '/certification', 'POST', {
         certification: fields.get('certification'),
-        manager_id: fields.get('manager_id') ? Number(fields.get('manager_id')) : null,
         reason: fields.get('reason'),
       });
       refresh();
@@ -443,39 +438,63 @@ function CertificationEditor({ topic, refresh }: { topic: TopicSummary; refresh:
   }
   return (
     <details>
-      <summary>管理员：认证与负责人设置</summary>
+      <summary>管理员：主题认证设置</summary>
       <form
         onSubmit={submit}
         className="topic-info-form"
-        key={topic.certification + ':' + topic.manager?.id}
+        key={topic.certification}
       >
-        <p className="small muted">平台认证前请在主题资料中补充官方来源链接。可不指定负责人。</p>
+        <p className="small muted">平台认证前请在主题资料中补充官方来源链接。</p>
         <Field label="认证操作">
           <select name="certification" defaultValue="platform">
             <option value="platform">设置平台认证</option>
-            <option value="">撤销主题认证及负责人</option>
-          </select>
-        </Field>
-        <Field label="负责人（可不选）">
-          <select name="manager_id" defaultValue={topic.manager?.id ?? ''}>
-            <option value="">无负责人</option>
-            {data.data?.organizers.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name} · {o.organization}
-              </option>
-            ))}
+            <option value="">撤销主题认证</option>
           </select>
         </Field>
         <Field label="操作原因">
           <input name="reason" required maxLength={1000} />
         </Field>
-        <LoadState {...data} retry={data.refresh} />
         <ErrorNote error={error} />
-        <button className="btn secondary" disabled={busy || data.loading || !!data.error}>
+        <button className="btn secondary" disabled={busy}>
           确认更新
         </button>
       </form>
     </details>
+  );
+}
+
+function ClaimForm({ detail, onClose }: { detail: TopicPageData; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { toast } = useSession();
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      await write('/topics/' + detail.topic.id + '/claim-requests', 'POST', {
+        identity_id: Number(fields.get('identity_id')),
+        statement: fields.get('statement'),
+      });
+      toast('接管申请已提交');
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="申请接管主题" onClose={onClose}>
+      <form onSubmit={submit} className="topic-info-form">
+        <p>{detail.topic.name} · {detail.topic.period}</p>
+        <OrganizationField identities={detail.claim_identities} />
+        <Field label="接管理由"><textarea name="statement" required maxLength={2000} /></Field>
+        <ErrorNote error={error} />
+        <button className="btn" disabled={busy}>提交审核</button>
+      </form>
+    </Modal>
   );
 }
 
@@ -519,7 +538,8 @@ function MergeForm({ topic, onClose }: { topic: TopicSummary; onClose: () => voi
               选择同分类主题
             </option>
             {data.data
-              ?.filter((t) => t.id !== topic.id)
+              ?.filter((t) => t.id !== topic.id && sameTopicPeriod(t.period, topic.period)
+                && (!t.organization || t.organization === topic.organization))
               .map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} · {t.period}
@@ -578,8 +598,8 @@ export function OrganizerAdmin() {
   return (
     <>
       <Header
-        title="组织者与合并审核"
-        sub="审核组织者身份及主题合并申请。组织者创建和编辑自己的主题无需审核。"
+        title="组织者与主题审核"
+        sub="审核组织者身份、主题接管及合并申请。"
       >
         <Link className="btn secondary" to="/admin/topics">
           主题管理
@@ -644,15 +664,15 @@ export function OrganizerAdmin() {
         {data.data?.organizers.map((o) => (
           <div className="between" key={o.id}>
             <p>
-              {o.name} · {o.organization} · {o.organizer_title}
+              {o.name} · {o.organization} · {o.title}
               <br />
-              {new Date(o.organizer_expires_at).getTime() <= Date.now() ? '已到期' : '有效'} ·
-              有效期至：{new Date(o.organizer_expires_at).toLocaleString('zh-CN')}
+              {o.active ? '有效' : '已到期'} ·
+              有效期至：{new Date(o.expires_at).toLocaleString('zh-CN')}
             </p>
             <button
               className="btn secondary"
               onClick={() =>
-                choose('/admin/organizers/' + o.id + '/validity', '调整组织者身份有效期')
+                choose('/admin/organizer-identities/' + o.id + '/validity', '调整组织者身份有效期')
               }
             >
               调整有效期
@@ -660,12 +680,30 @@ export function OrganizerAdmin() {
             <button
               className="btn secondary"
               onClick={() =>
-                choose('/admin/organizers/' + o.id + '/revoke', '撤销组织者身份及其组织方主题认证')
+                choose('/admin/organizer-identities/' + o.id + '/revoke', '撤销组织者身份')
               }
             >
               撤销身份
             </button>
           </div>
+        ))}
+      </section>
+      <section className="panel">
+        <h2>主题接管申请</h2>
+        {!data.data?.claims.length && <p className="muted">暂无接管申请。</p>}
+        {data.data?.claims.map((claim) => (
+          <article className="notice" key={claim.id}>
+            <h3>{claim.user_name} · {claim.organization} · {statusText[claim.status]}</h3>
+            <Link to={'/topic/' + claim.topic_id}>{claim.topic_name} · {claim.period}</Link>
+            <p>{claim.statement}</p>
+            {claim.reason && <p>审核说明：{claim.reason}</p>}
+            {claim.status === 'pending' && (
+              <div className="actions">
+                <button className="btn" onClick={() => choose('/admin/topic-claim-requests/' + claim.id + '/review', '通过主题接管申请', true)}>通过</button>
+                <button className="btn secondary" onClick={() => choose('/admin/topic-claim-requests/' + claim.id + '/review', '驳回主题接管申请', false)}>驳回</button>
+              </div>
+            )}
+          </article>
         ))}
       </section>
       <section className="panel">

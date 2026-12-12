@@ -143,7 +143,7 @@ def _visible_post_views(db, posts, owners, viewer):
             "extras": json.loads(post["extras"]),
             "attachments": attachments[post_id],
             "attachment": legacy_attachment(db, post, attachments[post_id]),
-            "owner": public_user(owner) if viewer and viewer["verified"] else {
+            "owner": public_user(owner, db) if viewer and viewer["verified"] else {
                 "id": owner["id"], "name": owner["name"], "avatar_url": avatar_url(owner),
             },
             "roles": roles[post_id],

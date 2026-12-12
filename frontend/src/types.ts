@@ -2,6 +2,7 @@ export interface Person {
   is_organizer?: boolean;
   organization?: string;
   organizer_title?: string;
+  organizations?: { organization: string; title: string }[];
   id: number;
   name: string;
   dept?: string;
@@ -149,7 +150,7 @@ export interface TopicSummary {
   official_url: string;
   certification: '' | 'platform' | 'organizer';
   certified_at: string | null;
-  manager: { id: number; name: string; organization: string; title: string } | null;
+  organization: string;
   id: number;
   category: string;
   name: string;
@@ -164,6 +165,8 @@ export interface TopicSummary {
 }
 export interface TopicPageData {
   can_edit: boolean;
+  can_request_merge: boolean;
+  claim_identities: { id: number; organization: string; title: string }[];
   topic: TopicSummary;
   merged_into_id: number | null;
   recruitment_count: number;

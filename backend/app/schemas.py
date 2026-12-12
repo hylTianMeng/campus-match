@@ -205,6 +205,10 @@ class TopicArchive(Input):
     archived: bool
 
 
+class TopicPeriodEdit(Input):
+    period: str = Field(min_length=1, max_length=60)
+
+
 class ApplicationCreate(Input):
     role_id: int
     message: str = Field(default="", max_length=2000)

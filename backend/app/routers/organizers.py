@@ -8,8 +8,8 @@ from ..auth import admin, student, current_user
 from ..db import write_db, get_db_readonly, now, notify
 from ..schemas import Input, AttachmentUpload
 from ..attachments import decode_attachment, attachment_response
-from ..organizer_service import active_organizer, require_organizer, record, topic_identity
-from ..topic_service import resolve_post_topic, topic_payload
+from ..organizer_service import identity_active, manages_topic, organizer_identities, require_identity, record
+from ..topic_service import canonical_period, normalize_topic_part, resolve_post_topic, same_period, topic_payload
 
 router = APIRouter(prefix='/api', tags=['组织者与主题认证'])
 
@@ -55,6 +55,7 @@ class TopicCreate(LinkInput):
     period: str = Field(min_length=1, max_length=60)
     description: str = Field(default='', max_length=10000)
     official_url: str = Field(default='', max_length=1000)
+    identity_id: int | None = Field(default=None, gt=0)
 
 
 class TopicEdit(LinkInput):
@@ -64,7 +65,6 @@ class TopicEdit(LinkInput):
 
 class Certification(Input):
     certification: Literal['platform', '']
-    manager_id: int | None = Field(default=None, gt=0)
     reason: str = Field(min_length=1, max_length=1000)
 
 
@@ -72,6 +72,26 @@ class MergeApplication(Input):
     source_id: int = Field(gt=0)
     target_id: int = Field(gt=0)
     statement: str = Field(min_length=1, max_length=2000)
+
+
+class ClaimApplication(Input):
+    identity_id: int = Field(gt=0)
+    statement: str = Field(min_length=1, max_length=2000)
+
+
+def identity_payload(row):
+    return {**dict(row), 'active': identity_active(row)}
+
+
+def claim_requests(db, user_id=None):
+    where = 'WHERE i.user_id=?' if user_id is not None else ''
+    return [dict(row) for row in db.execute(
+        'SELECT r.*,t.name AS topic_name,t.period,i.organization,u.name AS user_name '
+        'FROM topic_claim_requests r JOIN topics t ON t.id=r.topic_id '
+        'JOIN organizer_identities i ON i.id=r.identity_id JOIN users u ON u.id=i.user_id '
+        f'{where} ORDER BY r.id DESC',
+        (user_id,) if user_id is not None else (),
+    )]
 
 
 def request_payload(row):
@@ -88,36 +108,46 @@ def get_topic(db, topic_id, *, active=False):
 
 
 def merge_target(db, user, source_id, target_id):
-    require_organizer(user)
     source, target = get_topic(db, source_id, active=True), get_topic(db, target_id, active=True)
     if source_id == target_id or source['category'] != target['category']:
         raise HTTPException(422, '只能合并同分类的不同主题')
-    if target['manager_id'] != user['id'] or not topic_identity(db, target)['certification']:
-        raise HTTPException(403, '只能申请合并至自己管理的组织方认证主题')
+    if not same_period(source['period'], target['period']):
+        raise HTTPException(422, '只能合并同学期或同届次的主题')
+    if not manages_topic(db, user, target):
+        raise HTTPException(403, '只能申请合并至所属组织的主题')
+    if source['organization_key'] and source['organization_key'] != target['organization_key']:
+        raise HTTPException(409, '有负责组织的主题只能合并至同一组织的主题')
     return source, target
 
 
 @router.get('/organizer')
 def organizer_home(user=Depends(current_user), db=Depends(get_db_readonly)):
+    identities = organizer_identities(db, user)
+    keys = {row['organization_key'] for row in identities if identity_active(row)}
+    topics = db.execute("SELECT * FROM topics WHERE organization_key<>'' AND status<>'merged' ORDER BY id DESC")
     return {
-        'expires_at': user['organizer_expires_at'], 'active': active_organizer(user), 'organization': user['organization'], 'title': user['organizer_title'],
+        'active': bool(keys), 'identities': [identity_payload(row) for row in identities],
         'requests': [request_payload(r) for r in db.execute('SELECT * FROM organizer_requests WHERE user_id=? ORDER BY id DESC', (user['id'],))],
-        'topics': [topic_payload(r, db) for r in db.execute("SELECT * FROM topics WHERE manager_id=? AND status<>'merged' ORDER BY id DESC", (user['id'],))],
+        'topics': [topic_payload(row) for row in topics if row['organization_key'] in keys],
+        'claims': claim_requests(db, user['id']),
         'merges': [dict(r) for r in db.execute('SELECT r.*,s.name AS source_name,t.name AS target_name FROM topic_merge_requests r JOIN topics s ON s.id=r.source_id JOIN topics t ON t.id=r.target_id WHERE applicant_id=? ORDER BY r.id DESC', (user['id'],))],
     }
 
 
 @router.post('/organizer/requests', status_code=201)
 def apply_organizer(data: OrganizerApplication, user=Depends(student), db=write_db):
-    if active_organizer(user) or db.execute("SELECT 1 FROM organizer_requests WHERE user_id=? AND status='pending'", (user['id'],)).fetchone():
-        raise HTTPException(409, '已有有效组织者身份或待审核申请')
+    key = normalize_topic_part(data.organization)
+    if any(row['organization_key'] == key for row in organizer_identities(db, user, active=True)) or db.execute(
+        "SELECT 1 FROM organizer_requests WHERE user_id=? AND organization_key=? AND status='pending'", (user['id'], key)
+    ).fetchone():
+        raise HTTPException(409, '该组织已有有效身份或待审核申请')
     if not data.proof_url and not data.proof:
         raise HTTPException(422, '请提供证明链接或附件')
     filename, content = None, None
     if data.proof:
         filename, _, content = decode_attachment(data.proof)
-    request_id = db.execute('INSERT INTO organizer_requests(user_id,organization,title,statement,proof_url,filename,content,created_at) VALUES(?,?,?,?,?,?,?,?)',
-        (user['id'], data.organization, data.title, data.statement, data.proof_url, filename, content, now())).lastrowid
+    request_id = db.execute('INSERT INTO organizer_requests(user_id,organization,organization_key,title,statement,proof_url,filename,content,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        (user['id'], data.organization, key, data.title, data.statement, data.proof_url, filename, content, now())).lastrowid
     record(db, user, 'organizer.apply', str(request_id), user_id=user['id'])
     return {'id': request_id}
 
@@ -136,7 +166,11 @@ def proof(request_id: int, user=Depends(current_user), db=Depends(get_db_readonl
 def organizer_admin(user=Depends(admin), db=Depends(get_db_readonly)):
     return {
         'requests': [request_payload(r) for r in db.execute('SELECT r.*,u.name AS user_name,u.email FROM organizer_requests r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC')],
-        'organizers': [dict(r) for r in db.execute("SELECT id,name,organization,organizer_title,organizer_expires_at FROM users WHERE is_organizer=1 AND deleted_at IS NULL AND banned=0")],
+        'organizers': [identity_payload(r) for r in db.execute(
+            'SELECT i.*,u.name FROM organizer_identities i JOIN users u ON u.id=i.user_id '
+            'WHERE u.deleted_at IS NULL AND u.banned=0 AND i.revoked_at IS NULL ORDER BY i.id'
+        )],
+        'claims': claim_requests(db),
         'merges': [dict(r) for r in db.execute('SELECT r.*,u.name AS user_name,s.name AS source_name,t.name AS target_name FROM topic_merge_requests r JOIN users u ON u.id=r.applicant_id JOIN topics s ON s.id=r.source_id JOIN topics t ON t.id=r.target_id ORDER BY r.id DESC')],
         'events': [dict(r) for r in db.execute('SELECT e.*,u.name AS actor_name FROM topic_identity_events e LEFT JOIN users u ON u.id=e.actor_id ORDER BY e.id DESC LIMIT 200')],
     }
@@ -150,14 +184,21 @@ def review_organizer(request_id: int, data: OrganizerReview, user=Depends(admin)
     if row['status'] != 'pending':
         raise HTTPException(409, '该申请已处理')
     applicant = db.execute('SELECT * FROM users WHERE id=?', (row['user_id'],)).fetchone()
-    if data.approve and (applicant['banned'] or applicant['deleted_at'] or active_organizer(applicant)):
+    if data.approve and (applicant['banned'] or applicant['deleted_at']):
         raise HTTPException(409, '申请人状态已变化，无法通过')
     expires_at = None
     if data.approve:
         if data.valid_days is None:
             raise HTTPException(422, '通过身份审核时必须设置有效天数')
+        if any(i['organization_key'] == row['organization_key'] for i in organizer_identities(db, applicant, active=True)):
+            raise HTTPException(409, '该组织身份当前已有效')
         expires_at = (datetime.now(timezone.utc) + timedelta(days=data.valid_days)).isoformat()
-        db.execute('UPDATE users SET is_organizer=1,organization=?,organizer_title=?,organizer_expires_at=? WHERE id=?', (row['organization'], row['title'], expires_at, row['user_id']))
+        db.execute(
+            'INSERT INTO organizer_identities(user_id,organization_key,organization,title,expires_at) VALUES(?,?,?,?,?) '
+            'ON CONFLICT(user_id,organization_key) DO UPDATE SET organization=excluded.organization, '
+            'title=excluded.title,expires_at=excluded.expires_at,revoked_at=NULL',
+            (row['user_id'], row['organization_key'], row['organization'], row['title'], expires_at),
+        )
     status = 'approved' if data.approve else 'rejected'
     db.execute('UPDATE organizer_requests SET status=?,reviewer_id=?,reason=?,reviewed_at=? WHERE id=?', (status, user['id'], data.reason, now(), request_id))
     detail = data.reason + (f'；有效期至 {expires_at}' if expires_at else '')
@@ -166,58 +207,71 @@ def review_organizer(request_id: int, data: OrganizerReview, user=Depends(admin)
     return {'ok': True}
 
 
-@router.post('/admin/organizers/{user_id}/validity')
-def update_validity(user_id: int, data: Validity, user=Depends(admin), db=write_db):
-    target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
-    if not target:
-        raise HTTPException(404, '用户不存在')
-    if not target['is_organizer'] or target['banned'] or target['deleted_at']:
-        raise HTTPException(409, '该用户身份已撤销或账号不可用，请重新审核身份')
+def reviewable_identity(db, identity_id):
+    identity = db.execute(
+        'SELECT i.* FROM organizer_identities i JOIN users u ON u.id=i.user_id '
+        'WHERE i.id=? AND u.deleted_at IS NULL AND u.banned=0', (identity_id,)
+    ).fetchone()
+    if not identity:
+        raise HTTPException(404, '组织者身份不存在或账号不可用')
+    if identity['revoked_at']:
+        raise HTTPException(409, '该组织者身份已撤销')
+    return identity
+
+
+@router.post('/admin/organizer-identities/{identity_id}/validity')
+def update_validity(identity_id: int, data: Validity, user=Depends(admin), db=write_db):
+    identity = reviewable_identity(db, identity_id)
     expires_at = (datetime.now(timezone.utc) + timedelta(days=data.valid_days)).isoformat()
-    db.execute('UPDATE users SET organizer_expires_at=? WHERE id=?', (expires_at, user_id))
-    record(db, user, 'organizer.validity', f'{target["organizer_expires_at"]} → {expires_at}；{data.reason}', user_id=user_id)
-    notify(db, user_id, f'组织者身份有效期已调整至 {expires_at}：{data.reason}')
+    db.execute('UPDATE organizer_identities SET expires_at=? WHERE id=?', (expires_at, identity_id))
+    record(db, user, 'organizer.validity', f'{identity["organization"]}：{identity["expires_at"]} → {expires_at}；{data.reason}', user_id=identity['user_id'])
+    notify(db, identity['user_id'], f'{identity["organization"]}组织者身份有效期已调整为 {expires_at}：{data.reason}')
     return {'expires_at': expires_at}
 
 
-@router.post('/admin/organizers/{user_id}/revoke')
-def revoke_organizer(user_id: int, data: Reason, user=Depends(admin), db=write_db):
-    target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
-    if not target:
-        raise HTTPException(404, '用户不存在')
-    if not target['is_organizer']:
-        raise HTTPException(409, '组织者身份已撤销')
-    db.execute('UPDATE users SET is_organizer=0 WHERE id=?', (user_id,))
-    db.execute("UPDATE topics SET certification='',certified_at=NULL,certified_by=NULL WHERE manager_id=? AND certification='organizer'", (user_id,))
-    record(db, user, 'organizer.revoked', data.reason, user_id=user_id)
-    notify(db, user_id, '组织者身份已撤销：' + data.reason)
+@router.post('/admin/organizer-identities/{identity_id}/revoke')
+def revoke_organizer(identity_id: int, data: Reason, user=Depends(admin), db=write_db):
+    identity = reviewable_identity(db, identity_id)
+    db.execute('UPDATE organizer_identities SET revoked_at=? WHERE id=?', (now(), identity_id))
+    record(db, user, 'organizer.revoked', f'{identity["organization"]}：{data.reason}', user_id=identity['user_id'])
+    notify(db, identity['user_id'], f'{identity["organization"]}组织者身份已撤销：{data.reason}')
     return {'ok': True}
+
+
+def assign_topic_organization(db, topic_id, identity, user):
+    db.execute(
+        "UPDATE topics SET organization_key=?,organization_label=?, "
+        "certified_at=CASE WHEN certification='platform' THEN certified_at ELSE ? END, "
+        "certified_by=CASE WHEN certification='platform' THEN certified_by ELSE ? END, "
+        "certification=CASE WHEN certification='platform' THEN certification ELSE 'organizer' END, "
+        "updated_at=? WHERE id=?",
+        (identity['organization_key'], identity['organization'], now(), user['id'], now(), topic_id),
+    )
 
 
 @router.post('/topics', status_code=201)
 def create_topic(data: TopicCreate, user=Depends(student), db=write_db):
-    # Resolving an existing name must never claim someone else's topic.
-    before = {r['id'] for r in db.execute('SELECT id FROM topics WHERE category=?', (data.category,))}
-    topic_id = resolve_post_topic(db, data.category, topic_id=None, name=data.name, period=data.period, creator_id=user['id'])
+    identity = require_identity(db, user, data.identity_id) if data.identity_id is not None else None
+    period = canonical_period(data.period)
+    before = {row['id'] for row in db.execute('SELECT id FROM topics WHERE category=?', (data.category,))}
+    topic_id = resolve_post_topic(db, data.category, topic_id=None, name=data.name, period=period, creator_id=user['id'])
     if topic_id in before:
-        raise HTTPException(409, '该主题已存在，请使用已有主题；组织者可另建官方主题后申请合并')
-    official = active_organizer(user)
-    db.execute('UPDATE topics SET description=?,official_url=?,manager_id=?,certification=?,certified_at=?,certified_by=? WHERE id=?',
-        (data.description, data.official_url, user['id'] if official else None, 'organizer' if official else '', now() if official else None, user['id'] if official else None, topic_id))
-    record(db, user, 'topic.created', '组织方认证' if official else '普通主题', topic_id=topic_id)
-    return topic_payload(get_topic(db, topic_id), db)
+        raise HTTPException(409, {'message': '该主题已存在', 'topic_id': topic_id})
+    db.execute('UPDATE topics SET description=?,official_url=? WHERE id=?', (data.description, data.official_url, topic_id))
+    if identity:
+        assign_topic_organization(db, topic_id, identity, user)
+    record(db, user, 'topic.created', '组织方认证' if identity else '普通主题', topic_id=topic_id)
+    return topic_payload(get_topic(db, topic_id))
 
 
 @router.patch('/topics/{topic_id}/info')
 def edit_topic(topic_id: int, data: TopicEdit, user=Depends(student), db=write_db):
     topic = get_topic(db, topic_id)
-    if not user['is_admin']:
-        require_organizer(user)
-        if topic['status'] != 'active' or topic['manager_id'] != user['id']:
-            raise HTTPException(403, '只能编辑自己管理的有效主题')
+    if not user['is_admin'] and (topic['status'] != 'active' or not manages_topic(db, user, topic)):
+        raise HTTPException(403, '只能编辑所属组织的有效主题')
     db.execute('UPDATE topics SET description=?,official_url=?,updated_at=? WHERE id=?', (data.description, data.official_url, now(), topic_id))
     record(db, user, 'topic.edited', '更新主题介绍与官方链接', topic_id=topic_id)
-    return topic_payload(get_topic(db, topic_id), db)
+    return topic_payload(get_topic(db, topic_id))
 
 
 @router.post('/admin/topics/{topic_id}/certification')
@@ -225,28 +279,65 @@ def certify_topic(topic_id: int, data: Certification, user=Depends(admin), db=wr
     topic = get_topic(db, topic_id)
     if data.certification and not topic['official_url']:
         raise HTTPException(422, '请先补充官方链接作为平台认证来源')
-    if data.manager_id is not None:
-        manager = db.execute('SELECT * FROM users WHERE id=?', (data.manager_id,)).fetchone()
-        require_organizer(manager)
-    if not data.certification and data.manager_id is not None:
-        raise HTTPException(422, '撤销认证时不指定负责人')
-    db.execute('UPDATE topics SET certification=?,manager_id=?,certified_at=?,certified_by=?,updated_at=? WHERE id=?',
-        (data.certification, data.manager_id, now() if data.certification else None, user['id'] if data.certification else None, now(), topic_id))
+    db.execute('UPDATE topics SET certification=?,certified_at=?,certified_by=?,updated_at=? WHERE id=?',
+        (data.certification, now() if data.certification else None, user['id'] if data.certification else None, now(), topic_id))
     record(db, user, 'topic.certification', data.certification + ': ' + data.reason, topic_id=topic_id)
-    return topic_payload(get_topic(db, topic_id), db)
+    return topic_payload(get_topic(db, topic_id))
 
 
-@router.post('/topics/{topic_id}/organizer-certification')
-def restore_organizer_certification(topic_id: int, user=Depends(student), db=write_db):
-    require_organizer(user)
+@router.post('/topics/{topic_id}/claim-requests', status_code=201)
+def apply_claim(topic_id: int, data: ClaimApplication, user=Depends(student), db=write_db):
+    identity = require_identity(db, user, data.identity_id)
     topic = get_topic(db, topic_id, active=True)
-    if topic['manager_id'] != user['id']:
-        raise HTTPException(403, '只能认证自己管理的主题')
-    if topic['certification'] == 'platform':
-        raise HTTPException(409, '该主题已有平台认证')
-    db.execute("UPDATE topics SET certification='organizer',certified_at=?,certified_by=?,updated_at=? WHERE id=?", (now(), user['id'], now(), topic_id))
-    record(db, user, 'topic.certification', '组织者重新确认主题认证', topic_id=topic_id)
-    return topic_payload(get_topic(db, topic_id), db)
+    if topic['organization_key']:
+        raise HTTPException(409, '该主题已有负责组织')
+    if db.execute(
+        "SELECT 1 FROM topic_claim_requests WHERE topic_id=? AND identity_id=? AND status='pending'",
+        (topic_id, identity['id']),
+    ).fetchone():
+        raise HTTPException(409, '已有待审核的接管申请')
+    request_id = db.execute(
+        'INSERT INTO topic_claim_requests(topic_id,identity_id,statement,created_at) VALUES(?,?,?,?)',
+        (topic_id, identity['id'], data.statement, now()),
+    ).lastrowid
+    record(db, user, 'claim.applied', f'{identity["organization"]}：#{request_id}', topic_id=topic_id)
+    return {'id': request_id}
+
+
+@router.post('/admin/topic-claim-requests/{request_id}/review')
+def review_claim(request_id: int, data: Review, user=Depends(admin), db=write_db):
+    row = db.execute(
+        'SELECT r.*,i.user_id FROM topic_claim_requests r JOIN organizer_identities i ON i.id=r.identity_id WHERE r.id=?',
+        (request_id,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, '接管申请不存在')
+    if row['status'] != 'pending':
+        raise HTTPException(409, '该申请已处理')
+    if data.approve:
+        topic = get_topic(db, row['topic_id'], active=True)
+        applicant = db.execute('SELECT * FROM users WHERE id=?', (row['user_id'],)).fetchone()
+        identity = require_identity(db, applicant, row['identity_id'])
+        if topic['organization_key']:
+            raise HTTPException(409, '该主题已有负责组织')
+        assign_topic_organization(db, topic['id'], identity, user)
+        competing = db.execute(
+            "SELECT r.id,i.user_id FROM topic_claim_requests r JOIN organizer_identities i ON i.id=r.identity_id "
+            "WHERE r.topic_id=? AND r.id<>? AND r.status='pending'", (row['topic_id'], request_id),
+        ).fetchall()
+        for request in competing:
+            close_claim(db, user, request, row['topic_id'], 'rejected', '该主题已由另一申请接管')
+    close_claim(db, user, row, row['topic_id'], 'approved' if data.approve else 'rejected', data.reason)
+    return {'ok': True}
+
+
+def close_claim(db, user, row, topic_id, status, reason):
+    db.execute(
+        'UPDATE topic_claim_requests SET status=?,reviewer_id=?,reason=?,reviewed_at=? WHERE id=?',
+        (status, user['id'], reason, now(), row['id']),
+    )
+    record(db, user, 'claim.' + status, f'#{row["id"]}：{reason}', topic_id=topic_id, user_id=row['user_id'])
+    notify(db, row['user_id'], '主题接管申请' + ('已通过' if status == 'approved' else '未通过') + '：' + reason)
 
 
 @router.post('/topic-merge-requests', status_code=201)

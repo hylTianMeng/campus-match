@@ -21,7 +21,7 @@ def people(
     q: str = "", tag: str = "", user=Depends(verified_viewer), db=Depends(get_db_readonly)
 ):
     return [
-        public_user(r)
+        public_user(r, db)
         for r in db.execute(
             "SELECT * FROM users WHERE deleted_at IS NULL AND verified=1 AND banned=0 AND is_admin=0 AND searchable=1 AND instr(name,?)>0 AND instr(tags,?)>0 ORDER BY id LIMIT 100",
             (q, tag),
@@ -38,7 +38,7 @@ def person(person_id: int, user=Depends(verified_viewer), db=Depends(get_db_read
         raise HTTPException(404, "同学不存在")
     # Public profile intentionally never includes application records or private material.
     return {
-        **public_user(person),
+        **public_user(person, db),
         "resources": json.loads(person["resources"]),
         "public_posts": bool(person["public_posts"]),
         "public_teams": bool(person["public_teams"]),

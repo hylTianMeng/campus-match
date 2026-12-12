@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from conftest import login
 
 
-def create_post(client, *, category, title, topic_name, topic_period="2026 秋"):
+def create_post(client, *, category, title, topic_name, topic_period="2026年秋季学期"):
     response = client.post("/api/posts", json={
         "title": title,
         "description": "主题专区集成测试招募",
@@ -33,18 +33,18 @@ def test_course_topics_are_optional_normalized_and_listed(client):
 
     first = create_post(
         client, category="课程项目", title="课程招募一",
-        topic_name="  思想道德与法治 ", topic_period=" 2026   秋 ",
+        topic_name="  思想道德与法治 ", topic_period=" 2026   秋季学期 ",
     )
     second = create_post(
         client, category="课程项目", title="课程招募二",
-        topic_name="思想道德与法治", topic_period="2026 秋",
+        topic_name="思想道德与法治", topic_period="2026年秋季学期",
     )
     assert first["topic_id"] == second["topic_id"]
 
     topics = client.get("/api/topics", params={"category": "课程项目"}).json()
     assert len(topics) == 1
     assert topics[0]["name"] == "思想道德与法治"
-    assert topics[0]["period"] == "2026   秋"
+    assert topics[0]["period"] == "2026年秋季学期"
     assert topics[0]["recruitment_count"] == 2
     detail = client.get(f"/api/topics/{first['topic_id']}").json()
     assert detail["recruitment_count"] == 2
@@ -55,11 +55,11 @@ def test_competition_topic_has_day_and_week_heat(client):
     login(client, "chen")
     create_post(
         client, category="学科竞赛", title="挑战杯招募一", topic_name="挑战杯",
-        topic_period="2026 届",
+        topic_period="2026年春季学期",
     )
     create_post(
         client, category="学科竞赛", title="挑战杯招募二", topic_name="挑战杯",
-        topic_period="2026 届",
+        topic_period="2026年春季学期",
     )
 
     for period in ("day", "week"):
@@ -77,24 +77,29 @@ def test_admin_can_alias_merge_and_archive_topics(client):
     login(client, "chen")
     source = create_post(
         client, category="课程项目", title="主题源招募",
-        topic_name="思政与法治", topic_period="2026 秋",
+        topic_name="思政与法治", topic_period="2026年秋季学期",
     )
     target = create_post(
         client, category="课程项目", title="主题目标招募",
-        topic_name="思想道德与法治", topic_period="2026 秋",
+        topic_name="思想道德与法治", topic_period="2026年秋季学期",
     )
 
     login(client, "lin")
     alias = client.post(
         f"/api/admin/topics/{target['topic_id']}/aliases",
-        json={"name": "思想政治与法治", "period": "2026 秋"},
+        json={"name": "思想政治与法治", "period": "2026年秋季学期"},
     )
     assert alias.status_code == 201, alias.text
+    source_alias = client.post(
+        f"/api/admin/topics/{source['topic_id']}/aliases",
+        json={"name": "思政课程", "period": "2026年秋季学期"},
+    )
+    assert source_alias.status_code == 201, source_alias.text
 
     login(client, "chen")
     alias_post = create_post(
         client, category="课程项目", title="别名招募",
-        topic_name="思想政治与法治", topic_period="2026 秋",
+        topic_name="思想政治与法治", topic_period="2026年秋季学期",
     )
     assert alias_post["topic_id"] == target["topic_id"]
 
@@ -104,6 +109,9 @@ def test_admin_can_alias_merge_and_archive_topics(client):
         json={"target_topic_id": target["topic_id"]},
     )
     assert merged.status_code == 200, merged.text
+    topics = client.get("/api/admin/topics").json()
+    merged_target = next(topic for topic in topics if topic["id"] == target["topic_id"])
+    assert {alias["name"] for alias in merged_target["aliases"]} >= {"思政课程", "思想政治与法治"}
     detail = client.get(f"/api/topics/{target['topic_id']}").json()
     assert detail["recruitment_count"] == 3
     assert {post["id"] for post in detail["posts"]} == {

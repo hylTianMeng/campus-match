@@ -5,6 +5,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public detail?: unknown,
   ) {
     super(message);
   }
@@ -18,8 +19,11 @@ function toApiError(response: Response, data: unknown): ApiError {
         ? detail
             .map((e: { loc: string[]; msg: string }) => `${e.loc.slice(1).join('.')}: ${e.msg}`)
             .join('；')
-        : '服务暂不可用，请重试',
+        : typeof (detail as { message?: unknown } | undefined)?.message === 'string'
+          ? (detail as { message: string }).message
+          : '服务暂不可用，请重试',
     response.status,
+    detail,
   );
 }
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {

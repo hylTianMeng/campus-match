@@ -6,6 +6,7 @@ import type { Draft, Post, PostInput, RoleInput, InformationItem, TopicSummary }
 import { Header, Field, ErrorNote, LoadState, Modal, tagsFrom } from '../components/ui';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { RestrictionEditor } from '../components/RoleRestrictions';
+import { topicPeriodPattern, TopicPeriodInput } from '../components/TopicPeriodInput';
 const blankRole = (): RoleInput => ({ name: '', capacity: 1, description: '', tags: [] });
 const blankPost = (): PostInput => ({
   title: '',
@@ -286,7 +287,8 @@ export function Publish() {
     if (baseEditable && !form.category) errs.category = '请选择一级分类';
     if (baseEditable && ['课程项目', '学科竞赛'].includes(form.category)) {
       if (topicMode === 'new' && !form.topic_name?.trim()) errs.topic_name = '请填写主题名称';
-      if (topicMode === 'new' && !form.topic_period?.trim()) errs.topic_period = '请填写学期或届次';
+      if (topicMode === 'new' && !new RegExp('^' + topicPeriodPattern + '$').test(form.topic_period?.trim() ?? ''))
+        errs.topic_period = '请填写年份和时段，例如 2026年秋季学期';
     }
     if (!form.description.trim()) errs.description = '请填写招募说明';
     if (rolesEditable)
@@ -558,14 +560,12 @@ export function Publish() {
                         {fieldErr('topic_name')}
                       </Field>
                       <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
-                        <input
-                          maxLength={60}
+                        <TopicPeriodInput
                           value={form.topic_period ?? ''}
                           onChange={(e) => {
                             setTopicMode('new');
                             set('topic_period', e.target.value);
                           }}
-                          placeholder={topicCategory === '课程项目' ? '例如：2026 秋季学期' : '例如：2027 届'}
                         />
                         {fieldErr('topic_period')}
                       </Field>
