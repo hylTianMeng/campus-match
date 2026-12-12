@@ -193,7 +193,7 @@ class PostCreate(PostEdit):
 
 class TopicAliasCreate(Input):
     name: str = Field(min_length=1, max_length=100)
-    period: str = Field(min_length=1, max_length=60)
+    period: str = Field(default="", max_length=60)
 
 
 class TopicMerge(Input):

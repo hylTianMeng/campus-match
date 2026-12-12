@@ -141,7 +141,9 @@ export function Zone() {
   const isCompetition = kind === 'competitions';
   const topicsPath = zone?.mode === 'topics'
     ? '/topics?' + new URLSearchParams({ category: zone.category, period })
-    : null;
+    : zone
+      ? '/topics?' + new URLSearchParams({ category: zone.category })
+      : null;
   const topics = useData<TopicSummary[]>(topicsPath);
   const allTopicsPath = zone?.mode === 'topics' && isCompetition
     ? '/topics?' + new URLSearchParams({ category: zone.category, for_posting: 'true' })
@@ -153,7 +155,7 @@ export function Zone() {
       sort: zone.mode === 'posts' ? sort : 'latest',
       limit: '100',
       public_only: 'true',
-      ...(zone.mode === 'topics' && { unthemed_only: 'true' }),
+      unthemed_only: 'true',
     })
     : null;
   const postData = useData<Post[]>(postsPath);
@@ -169,6 +171,11 @@ export function Zone() {
     0,
   );
   const demandReady = !postData.loading && !postData.error;
+  const topicRecruitmentCount = (topics.data ?? []).reduce((total, topic) => total + topic.recruitment_count, 0);
+  const topicOpenPositions = (topics.data ?? []).reduce((total, topic) => total + topic.open_positions, 0);
+  const totalRecruitmentCount = visiblePosts.length + topicRecruitmentCount;
+  const totalOpenPositions = remainingPositions + topicOpenPositions;
+  const allDemandReady = demandReady && !topics.loading && !topics.error;
   const rankedIds = new Set((topics.data ?? []).map((topic) => topic.id));
   const otherTopics = (allTopics.data ?? []).filter((topic) => topic.recruitment_count > 0 && !rankedIds.has(topic.id));
   const zoneIsEmpty = demandReady && !visiblePosts.length && !topics.loading && !topics.error && !topics.data?.length
@@ -183,43 +190,64 @@ export function Zone() {
           <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
         </Header>
         <ZoneNavigation activeKind={kind} />
+        <LoadState {...topics} retry={topics.refresh} />
         <section className="zone-demand-summary panel" aria-label="当前招募需求概览">
           <div className="zone-demand-item">
-            <strong>{demandReady ? visiblePosts.length : '—'}</strong>
+            <strong>{allDemandReady ? totalRecruitmentCount : '—'}</strong>
             <span>正在招募</span>
           </div>
           <div className="zone-demand-item">
-            <strong>{demandReady ? remainingPositions : '—'}</strong>
+            <strong>{allDemandReady ? totalOpenPositions : '—'}</strong>
             <span>剩余岗位</span>
           </div>
         </section>
-        <div className="sectionline zone-list-heading">
-          <h2>
-            {zone.category}招募 <small className="muted">/ {demandReady ? visiblePosts.length : '—'} 条</small>
-          </h2>
-          <label className="zone-sort-control">
-            <span className="small muted">排序</span>
-            <select
-              aria-label="招募排序"
-              value={sort}
-              onChange={(event) => setSort(event.target.value as 'latest' | 'deadline')}
-            >
-              <option value="latest">最新发布</option>
-              <option value="deadline">即将截止</option>
-            </select>
-          </label>
-        </div>
-        <LoadState {...postData} retry={postData.refresh} />
-        {!postData.loading && !postData.error && visiblePosts.length === 0 && (
-          <Empty title={`暂时没有${zone.category}招募`}>
-            <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
-          </Empty>
+        {!!topics.data?.length && (
+          <section aria-label={`${zone.category}主题`}>
+            <div className="sectionline">
+              <h2>相关主题 <small className="muted">/ {topics.data.length} 个</small></h2>
+            </div>
+            <div className="topic-grid">
+              {topics.data.map((topic) => (
+                <Link to={'/topic/' + topic.id} className="topic-card panel" data-category={zone.category} key={topic.id}>
+                  <span className="eyebrow">{topic.period || `${zone.category}主题`}</span>
+                  <h2>{topic.name}</h2>
+                  <div className="topic-stats">
+                    <span>{topic.recruitment_count} 条正在招募</span>
+                    <span>{topic.open_positions} 个可招岗位</span>
+                  </div>
+                  <b>查看主题招募 <span aria-hidden="true">→</span></b>
+                </Link>
+              ))}
+            </div>
+          </section>
         )}
-        {!!visiblePosts.length && (
-          <div className="grid">
-            {visiblePosts.map((post) => <PostCard key={post.id} post={post} />)}
+        <section aria-label="未关联主题的招募">
+          <div className="sectionline zone-list-heading">
+            <h2>未关联主题的招募 <small className="muted">/ {demandReady ? visiblePosts.length : '—'} 条</small></h2>
+            <label className="zone-sort-control">
+              <span className="small muted">排序</span>
+              <select
+                aria-label="招募排序"
+                value={sort}
+                onChange={(event) => setSort(event.target.value as 'latest' | 'deadline')}
+              >
+                <option value="latest">最新发布</option>
+                <option value="deadline">即将截止</option>
+              </select>
+            </label>
           </div>
-        )}
+          <LoadState {...postData} retry={postData.refresh} />
+          {!postData.loading && !postData.error && !topics.loading && !topics.error && visiblePosts.length === 0 && !topics.data?.length && (
+            <Empty title={`暂时没有${zone.category}招募`}>
+              <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
+            </Empty>
+          )}
+          {!!visiblePosts.length && (
+            <div className="grid">
+              {visiblePosts.map((post) => <PostCard key={post.id} post={post} />)}
+            </div>
+          )}
+        </section>
       </>
     );
   }
@@ -253,7 +281,7 @@ export function Zone() {
                 {topics.data.map((topic, index) => (
                   <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
                     <span className="topic-rank">{String(index + 1).padStart(2, '0')}</span>
-                    <span className="eyebrow">{topic.period}</span>
+                    <span className="eyebrow">{topic.period || `${zone.category}主题`}</span>
                     <h2>{topic.name}</h2>
                     <div className="topic-stats">
                       <span>{topic.recruitment_count} 条近期招募</span>
@@ -274,7 +302,7 @@ export function Zone() {
               <div className="topic-grid" aria-label="其他进行中的竞赛主题">
                 {otherTopics.map((topic) => (
                   <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
-                    <span className="eyebrow">{topic.period}</span>
+                    <span className="eyebrow">{topic.period || `${zone.category}主题`}</span>
                     <h2>{topic.name}</h2>
                     <div className="topic-stats">
                       <span>{topic.recruitment_count} 条正在招募</span>
@@ -291,7 +319,7 @@ export function Zone() {
         <section className="topic-grid" aria-label="主题列表">
           {topics.data.map((topic) => (
             <Link to={'/topic/' + topic.id} className="topic-card panel" key={topic.id}>
-              <span className="eyebrow">{topic.period}</span>
+              <span className="eyebrow">{topic.period || `${zone.category}主题`}</span>
               <h2>{topic.name}</h2>
               <div className="topic-stats">
                 <span>{topic.recruitment_count} 条正在招募</span>
@@ -328,7 +356,11 @@ export function TopicPage() {
   useEffect(() => {
     if (detail?.merged_into_id) navigate('/topic/' + detail.merged_into_id, { replace: true });
   }, [detail?.merged_into_id, navigate]);
-  const back = useMemo(() => detail?.topic.category === '课程项目' ? '/zone/course-projects' : '/zone/competitions', [detail?.topic.category]);
+  const back = useMemo(() => {
+    if (!detail) return '/discover';
+    const kind = zoneKindByCategory[detail.topic.category as keyof typeof zoneKindByCategory];
+    return kind ? '/zone/' + kind : '/discover';
+  }, [detail?.topic.category]);
 
   if (detail?.merged_into_id) return <LoadState loading />;
   return (
@@ -337,7 +369,7 @@ export function TopicPage() {
       {detail && (
         <>
           <div className="breadcrumb"><Link to={back}>{detail.topic.category}专区</Link><span>/</span><span>{detail.topic.name}</span></div>
-          <Header title={detail.topic.name} sub={`${detail.topic.category} · ${detail.topic.period}`}>
+          <Header title={detail.topic.name} sub={`${detail.topic.category}${detail.topic.period ? ` · ${detail.topic.period}` : ''}`}>
             {detail.topic.status === 'active' && (
               <Link className="btn secondary" to={'/publish?category=' + encodeURIComponent(detail.topic.category) + '&topic_id=' + detail.topic.id}>＋ 发布相关招募</Link>
             )}

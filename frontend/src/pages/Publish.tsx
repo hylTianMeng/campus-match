@@ -7,6 +7,22 @@ import { Header, Field, ErrorNote, LoadState, Modal, tagsFrom } from '../compone
 import { AttachmentFile } from '../components/AttachmentFile';
 import { RestrictionEditor } from '../components/RoleRestrictions';
 const blankRole = (): RoleInput => ({ name: '', capacity: 1, description: '', tags: [] });
+const TOPIC_CATEGORIES = ['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践'];
+const TOPIC_NAME_LABELS: Record<string, string> = {
+  '课程项目': '课程名称 *',
+  '学科竞赛': '赛事名称 *',
+  '学术科研': '课题 / 科研项目名称 *',
+  '兴趣活动': '活动 / 活动系列名称 *',
+  '公益实践': '实践项目 / 活动名称 *',
+};
+const TOPIC_NAME_EXAMPLES: Record<string, string> = {
+  '课程项目': '例如：思想道德与法治',
+  '学科竞赛': '例如：中国国际大学生创新大赛',
+  '学术科研': '例如：校园无障碍环境调研',
+  '兴趣活动': '例如：周末摄影活动',
+  '公益实践': '例如：社区数字助老实践',
+};
+const PERIOD_REQUIRED_CATEGORIES = ['课程项目', '学科竞赛'];
 const blankPost = (): PostInput => ({
   title: '',
   category: '',
@@ -65,7 +81,8 @@ export function Publish() {
   const formRef = useRef<HTMLFormElement>(null),
     allowNoRoles = useRef(false);
   const categories = useData<string[]>('/categories');
-  const topicCategory = ['课程项目', '学科竞赛'].includes(form.category) ? form.category : '';
+  const topicCategory = TOPIC_CATEGORIES.includes(form.category) ? form.category : '';
+  const topicRequiresPeriod = PERIOD_REQUIRED_CATEGORIES.includes(topicCategory);
   const topicOptions = useData<TopicSummary[]>(
     topicCategory
       ? '/topics?' + new URLSearchParams({ category: topicCategory, for_posting: 'true' })
@@ -284,9 +301,11 @@ export function Publish() {
     const deadlineEditable = !edit || !ended || endReason === 'expired';
     if (titleEditable && !form.title.trim()) errs.title = '请填写招募标题';
     if (baseEditable && !form.category) errs.category = '请选择一级分类';
-    if (baseEditable && ['课程项目', '学科竞赛'].includes(form.category)) {
+    if (baseEditable && TOPIC_CATEGORIES.includes(form.category)) {
       if (topicMode === 'new' && !form.topic_name?.trim()) errs.topic_name = '请填写主题名称';
-      if (topicMode === 'new' && !form.topic_period?.trim()) errs.topic_period = '请填写学期或届次';
+      if (topicMode === 'new' && PERIOD_REQUIRED_CATEGORIES.includes(form.category) && !form.topic_period?.trim()) {
+        errs.topic_period = '请填写学期或届次';
+      }
     }
     if (!form.description.trim()) errs.description = '请填写招募说明';
     if (rolesEditable)
@@ -532,10 +551,10 @@ export function Publish() {
                     >
                       <option value="">暂不关联主题</option>
                       {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
-                        <option value={form.topic_id}>{form.topic_name} · {form.topic_period}（已归档）</option>
+                      <option value={form.topic_id}>{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}（已归档）</option>
                       )}
                       {topicOptions.data?.map((item) => (
-                        <option key={item.id} value={item.id}>{item.name} · {item.period}</option>
+                        <option key={item.id} value={item.id}>{item.name}{item.period ? ` · ${item.period}` : ''}</option>
                       ))}
                       <option value="new">＋ 创建新主题</option>
                     </select>
@@ -543,8 +562,8 @@ export function Publish() {
                   </Field>
                   <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
                   {topicMode === 'new' && (
-                    <div className="formgrid">
-                      <Field label={topicCategory === '课程项目' ? '课程名称 *' : '赛事名称 *'} id="pf-topic_name">
+                    <div className={'formgrid' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
+                      <Field label={TOPIC_NAME_LABELS[topicCategory]} id="pf-topic_name">
                         <input
                           maxLength={100}
                           value={form.topic_name ?? ''}
@@ -552,29 +571,40 @@ export function Publish() {
                             setTopicMode('new');
                             set('topic_name', e.target.value);
                           }}
-                          placeholder={topicCategory === '课程项目' ? '例如：思想道德与法治' : '例如：中国国际大学生创新大赛'}
+                          placeholder={TOPIC_NAME_EXAMPLES[topicCategory]}
                         />
                         {fieldErr('topic_name')}
                       </Field>
-                      <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
-                        <input
-                          maxLength={60}
-                          value={form.topic_period ?? ''}
-                          onChange={(e) => {
-                            setTopicMode('new');
-                            set('topic_period', e.target.value);
-                          }}
-                          placeholder={topicCategory === '课程项目' ? '例如：2026 秋季学期' : '例如：2027 届'}
-                        />
-                        {fieldErr('topic_period')}
-                      </Field>
+                      {topicRequiresPeriod && (
+                        <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
+                          <input
+                            maxLength={60}
+                            value={form.topic_period ?? ''}
+                            onChange={(e) => {
+                              setTopicMode('new');
+                              set('topic_period', e.target.value);
+                            }}
+                            placeholder={topicCategory === '课程项目' ? '例如：2026 秋季学期' : '例如：2027 届'}
+                          />
+                          {fieldErr('topic_period')}
+                        </Field>
+                      )}
                     </div>
                   )}
-                  <p className="small muted">招募发布后会显示在对应专区。关联主题后，也可在主题页面找到这条招募。</p>
+                  <p className="small muted">
+                    {topicCategory === '课程项目' || topicCategory === '学科竞赛'
+                      ? '主题按课程与学期或赛事与届次聚合。'
+                      : topicCategory === '学术科研'
+                        ? '可按具体课题或科研项目聚合同一方向的招募，无需填写周期。'
+                        : topicCategory === '兴趣活动'
+                          ? '可按活动或活动系列聚合招募，无需填写周期。'
+                          : '可按实践项目或活动聚合招募，无需填写周期。'}
+                    {' '}关联后，招募会显示在对应主题页面；不关联也可以正常发布。
+                  </p>
                 </>
               )}
               {ended && form.topic_name && (
-                <p className="small muted">主题：{form.topic_name} · {form.topic_period}</p>
+                <p className="small muted">主题：{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}</p>
               )}
               <Field label="招募者联系方式（选填）">
                 <input

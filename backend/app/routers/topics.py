@@ -8,7 +8,13 @@ from ..auth import admin, optional_user
 from ..db import write_db, get_db_readonly, now
 from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge
 from ..services import post_view
-from ..topic_service import TOPIC_CATEGORIES, canonical_topic, normalize_topic_part, topic_payload
+from ..topic_service import (
+    PERIOD_REQUIRED_CATEGORIES,
+    TOPIC_CATEGORIES,
+    canonical_topic,
+    normalize_topic_part,
+    topic_payload,
+)
 
 router = APIRouter(prefix="/api", tags=["主题专区"])
 
@@ -205,6 +211,10 @@ def add_topic_alias(topic_id: int, data: TopicAliasCreate, user=Depends(admin), 
         raise HTTPException(404, "主题不存在或已合并")
     name = data.name.strip()
     period = data.period.strip()
+    if topic["category"] in PERIOD_REQUIRED_CATEGORIES and not period:
+        raise HTTPException(422, "请填写别名对应的学期或届次")
+    if topic["category"] not in PERIOD_REQUIRED_CATEGORIES and period:
+        raise HTTPException(422, "该分类主题别名无需填写学期或届次")
     normalized_name = normalize_topic_part(name)
     normalized_period = normalize_topic_part(period)
     if (normalized_name, normalized_period) == (topic["normalized_name"], topic["normalized_period"]):

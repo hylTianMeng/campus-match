@@ -35,7 +35,7 @@ export function PostCard({
       </h3>
       {!uniform && post.topic_id && post.topic_name && (
         <Link className="topic-post-link" to={'/topic/' + post.topic_id}>
-          {post.topic_name} · {post.topic_period}
+          {post.topic_name}{post.topic_period ? ` · ${post.topic_period}` : ''}
         </Link>
       )}
       <p className="post-summary">{post.description.split('\n')[0]}</p>
