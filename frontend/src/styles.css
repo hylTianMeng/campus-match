@@ -316,6 +316,13 @@ img.avatar {
 .panel > h3 {
   margin-bottom: 18px;
 }
+/* 后台面板纵向节奏：统一相邻块级子元素的间距（12px 节奏，操作区 16px） */
+.panel-stack > * + * {
+  margin-top: 12px;
+}
+.panel-stack > .actions {
+  margin-top: 16px;
+}
 .banner {
   padding: 18px 22px;
   background: var(--deep);

@@ -54,28 +54,26 @@ export function Admin() {
   return (
     <>
       <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。" />
-      <div className="panel">
-        <form
-          className="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setQuery(q);
-          }}
-        >
-          <input
-            aria-label="搜索用户"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="昵称或邮箱"
-          />
-          <select aria-label="封禁筛选" value={banned} onChange={(e) => setBanned(e.target.value)}>
-            <option value="">全部状态</option>
-            <option value="0">正常</option>
-            <option value="1">已封禁</option>
-          </select>
-          <button className="btn">搜索</button>
-        </form>
-      </div>
+      <form
+        className="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery(q);
+        }}
+      >
+        <input
+          aria-label="搜索用户"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="昵称或邮箱"
+        />
+        <select aria-label="封禁筛选" value={banned} onChange={(e) => setBanned(e.target.value)}>
+          <option value="">全部状态</option>
+          <option value="0">正常</option>
+          <option value="1">已封禁</option>
+        </select>
+        <button className="btn">搜索</button>
+      </form>
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty title="没有符合条件的用户" />}
       {Boolean(data.data?.length) && (
