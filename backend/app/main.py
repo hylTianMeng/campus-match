@@ -14,7 +14,7 @@ from .auth import require_profile
 from fastapi.responses import JSONResponse
 from .db import init_db, connect, expire_posts, sweep_group_chats, WRITE_LOCK
 from .recruitment_embeddings import run_embedding_index
-from .routers import auth, recruitment, community, account, admin, governance
+from .routers import auth, recruitment, community, account, admin, governance, gitlab
 from .routers import groupchat as groupchat_router
 from .routers import topics as topics_router
 
@@ -97,6 +97,7 @@ def health():
 
 
 app.include_router(auth.router)
+app.include_router(gitlab.router)
 app.include_router(recruitment.options_router)
 business = [Depends(require_profile)]
 app.include_router(recruitment.router, dependencies=business)

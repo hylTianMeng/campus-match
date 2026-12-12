@@ -238,6 +238,12 @@ export function Profile({ settings = false }: { settings?: boolean }) {
       {settings && (
         <>
           <div className="panel">
+            <h2>登录账号</h2>
+            <p style={{ marginBottom: 16 }}>
+              你的校园邮箱 <b>{user!.email}</b> 可作为登录账号，配合密码直接登录。
+            </p>
+          </div>
+          <div className="panel">
             <h2>修改密码</h2>
             <p style={{ marginBottom: 16 }}>修改后，其他已登录设备将自动退出，当前设备保持登录。</p>
             <button
@@ -298,6 +304,9 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               }
             }}
           >
+            <p className="small muted" style={{ marginBottom: 16 }}>
+              若使用 GitLab 账号登录，初始密码为 TsingMate123。
+            </p>
             <Field label="当前密码">
               <input
                 type="password"

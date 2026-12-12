@@ -3876,3 +3876,7 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     gap: 12px;
   }
 }
+/* GitLab OAuth 登录入口：表单与第三方登录按钮之间的分割线。 */
+.auth-divider { display: flex; align-items: center; gap: 10px; color: #888; margin: 16px 0; }
+.auth-divider::before,
+.auth-divider::after { content: ''; flex: 1; height: 1px; background: #e5e5e5; }
