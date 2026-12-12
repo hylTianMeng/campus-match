@@ -1,14 +1,18 @@
-import { mergeMessages, pollWhileOffline, subscribe } from "../realtime";
+import { useChatMessages } from '../useChatMessages';
+import { chatTimeLabel, needsTimeSeparator } from '../chatTime';
+import { ChatSkeleton } from './ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
+import { ApiError, useStaleData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
 import type { ChatInfo, ChatMessage } from '../types';
-import { Avatar, ErrorNote, LoadState, Modal, date } from './ui';
+import { Avatar, ErrorNote, Modal, date } from './ui';
 import { MessageBody } from './MessageBody';
-import { ChatEmojiPicker, insertComposerText } from './ChatEmojiPicker';
-import { MessageDotMenu } from './MessageDotMenu';
+import { ChatEmojiPicker } from './ChatEmojiPicker';
+import { MessageContextMenu, useMessageContextMenu } from './MessageContextMenu';
 import { AttachmentFile } from './AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from './ChatFilePicker';
+import { CloseChatButton } from './ChatCloseButton';
+import { ChatComposerInput, type ChatComposerHandle } from './ChatComposerInput';
 
 /** 满员（招募结束）后距自动遣散的剩余时间，格式 XdXh / XhXm。 */
 function countdownText(scatterAt: string, nowMs: number): string | null {
@@ -23,33 +27,58 @@ function countdownText(scatterAt: string, nowMs: number): string | null {
   return `${minutes}分钟`;
 }
 
-export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: () => void }) {
-  const { user, toast } = useSession();
-  const info = useData<ChatInfo>(chatId ? '/chats/' + chatId + '/info' : null, MESSAGE_POLL_MS, true);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+export function GroupChatView({
+  chatId,
+  title,
+  unavailable = false,
+  onClose,
+}: {
+  chatId: number;
+  title?: string;
+  unavailable?: boolean;
+  onClose: () => void;
+}) {
+  const { user, toast, chatCache } = useSession();
+  // 群聊信息先复用上次结果渲染，避免切换群聊时群主标识与成员数闪现。
+  const info = useStaleData<ChatInfo>(
+    chatId ? '/chats/' + chatId + '/info' : null,
+    (user?.id ?? 0) + ':/chats/' + chatId + '/info',
+    MESSAGE_POLL_MS,
+  );
+  const denied =
+    unavailable || (info.error instanceof ApiError && [401, 403, 404].includes(info.error.status));
+  const {
+    messages,
+    confirmed,
+    loading,
+    showLoading,
+    error,
+    loadMessages,
+    removeLocal,
+    patchLocal,
+  } = useChatMessages<ChatMessage>('group', chatId, undefined, denied);
   const [body, setBody] = useState('');
   const [attachment, setAttachment] = useState<File>();
+  // 发送期间是否又有编辑，用于决定发送成功后是否清空草稿。
+  const editSeq = useRef(0);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [sendError, setSendError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<ChatComposerHandle>(null);
   const pending = useRef<{ body: string; attachment?: File; id: string }>(undefined);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
-  const loadMessages = useRef<(reset?: boolean) => Promise<void>>(async () => {});
-  const [confirm, setConfirm] = useState<'delete' | 'dissolve' | 'message'>();
-  const [confirmMessage, setConfirmMessage] = useState<ChatMessage>();
+  const [confirm, setConfirm] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const messageMenu = useMessageContextMenu<ChatMessage>();
   // 侧栏：closed 关闭 / open 展开 / closing 向右划回动画中
   const [drawer, setDrawer] = useState<'closed' | 'open' | 'closing'>('closed');
   const [countdown, setCountdown] = useState('');
   useEffect(() => {
     const tick = () => {
       const scatterAt = info.data?.scatter_at;
-      setCountdown(scatterAt ? countdownText(scatterAt, Date.now()) ?? '' : '');
+      setCountdown(scatterAt ? (countdownText(scatterAt, Date.now()) ?? '') : '');
     };
     tick();
     const timer = setInterval(tick, 30000);
@@ -63,100 +92,42 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
     }
   }, [messages, loading]);
 
-  useEffect(() => {
-    let active = true;
-    let cursor = 0;
-    let inFlight: Promise<void> | undefined;
-    let dirty = false;
-    let needsReset = false;
-    followLatest.current = true;
-    setMessages([]);
-    setLoading(true);
-    async function load(reset = false): Promise<void> {
-      if (!active) return;
-      if (inFlight) {
-        dirty = true;
-        needsReset ||= reset;
-        return inFlight;
-      }
-      async function fetchPage(reset: boolean) {
-        try {
-          let nextCursor = reset ? 0 : cursor;
-          const received: ChatMessage[] = [];
-          let rows: ChatMessage[];
-          do {
-            rows = await api<ChatMessage[]>('/chats/' + chatId + '/messages?after=' + nextCursor);
-            if (!active) return;
-            received.push(...rows);
-            if (rows.length) nextCursor = rows[rows.length - 1].id;
-          } while (rows.length === 200);
-          cursor = nextCursor;
-          if (reset || received.length) {
-            setMessages((previous) => mergeMessages(reset ? [] : previous, received));
-          }
-          await write('/chats/' + chatId + '/read?through_id=' + cursor);
-          if (!active) return;
-          setError('');
-          if (reset || received.length) refreshInbox();
-        } catch (e) {
-          if (active) {
-            if (e instanceof ApiError && (e.status === 403 || e.status === 404)) setMessages([]);
-            setError((e as Error).message);
-          }
-        } finally {
-          if (active) setLoading(false);
-        }
-      }
-      inFlight = (async () => {
-        do {
-          dirty = false;
-          const reload = reset || needsReset;
-          needsReset = false;
-          reset = false;
-          await fetchPage(reload);
-        } while (active && dirty);
-      })();
-      await inFlight;
-      inFlight = undefined;
-    }
-    const unsubscribe = subscribe(events => {
-      const reset = events.some(e => e.type === 'sync' || (e.type === 'group.info_changed' && e.chat_id === chatId));
-      if (reset || events.some(e => e.type === 'group.changed' && e.chat_id === chatId)) void load(reset);
-    });
-    loadMessages.current = load;
-    void load(true);
-    const stopTimer = pollWhileOffline(() => {
-      if (!inFlight) void load();
-    }, MESSAGE_POLL_MS);
-    return () => {
-      active = false;
-      stopTimer();
-      unsubscribe();
-      loadMessages.current = async () => {};
-    };
-  }, [chatId, info.data?.history_after_id]);
+  function editBody(value: string) {
+    editSeq.current++;
+    setBody(value);
+  }
 
   async function send() {
     if (!info.data?.can_send || busy || (!body.trim() && !attachment)) return;
-    if (!pending.current || pending.current.body !== body || pending.current.attachment !== attachment) {
+    if (
+      !pending.current ||
+      pending.current.body !== body ||
+      pending.current.attachment !== attachment
+    ) {
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
       pending.current = { body, attachment, id };
     }
     const client_id = pending.current.id;
+    const sentBody = body,
+      sentAttachment = attachment,
+      seq = editSeq.current;
     setBusy(true);
     setEmojiOpen(false);
     setSendError('');
+    // 点击发送后立即清空输入框，便于连续输入下一句；发送失败时再恢复原文。
+    setBody('');
     try {
       const filePayload = attachment ? await readChatAttachment(attachment) : undefined;
-      await write('/chats/' + chatId, 'POST', { body, client_id, attachment: filePayload });
+      await write('/chats/' + chatId, 'POST', { body: sentBody, client_id, attachment: filePayload });
       pending.current = undefined;
-      setBody('');
-      setAttachment(undefined);
+      setAttachment((current) => (current === sentAttachment ? undefined : current));
       followLatest.current = true;
       await loadMessages.current();
       refreshInbox();
     } catch (e) {
+      // 发送期间没有新的输入时才把原文放回输入框，避免覆盖用户已写的新内容。
+      if (editSeq.current === seq) setBody(sentBody);
       setSendError((e as Error).message);
       if (e instanceof Error && /遣散|禁言|暂停/.test(e.message)) info.refresh();
     } finally {
@@ -171,13 +142,28 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
       toast('由于该群聊对应招募还未结束，无法删除');
       return;
     }
-    setConfirm('delete');
+    setConfirm(true);
   }
 
-  function deleteMessage(message: ChatMessage) {
-    setActionError('');
-    setConfirmMessage(message);
-    setConfirm('message');
+  async function recallMessage(message: ChatMessage) {
+    await write('/chats/' + chatId + '/messages/' + message.id + '/recall', 'POST');
+    patchLocal(message.id, { recalled_at: new Date().toISOString() });
+    refreshInbox();
+    toast('消息已撤回');
+  }
+
+  async function deleteMessage(message: ChatMessage) {
+    try {
+      await write('/chats/' + chatId + '/messages/' + message.id, 'DELETE');
+    } catch (e) {
+      toast((e as Error).message);
+      return;
+    }
+    // 本地移除并忽略自身触发的会话失效事件，保持当前滚动位置。
+    chatCache.markSelfUpdate('group', chatId);
+    removeLocal(message.id);
+    refreshInbox();
+    toast('消息已删除');
   }
 
   function restrictionNotice(data: ChatInfo): string {
@@ -188,8 +174,13 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
     return '';
   }
 
-  const data = info.data;
-  const composerDisabled = busy || !data?.can_send;
+  const data = denied ? undefined : info.data;
+  // 群聊信息返回前先显示骨架，避免消息里的群主标签与成员数后续补上造成闪烁。
+  const infoReady = Boolean(data) || Boolean(info.error) || denied;
+  const visibleMessages = messages.filter((m) => m.id > (data?.history_after_id ?? 0));
+  // 群聊信息加载中不禁用工具，避免按钮在加载前后变灰闪烁。
+  // 发送请求进行中仍可继续输入，只有不可发送时才禁用。
+  const composerDisabled = !!data && !data.can_send;
   const activeMembers = data?.members.filter((m) => !m.left) ?? [];
   const showCountdown = Boolean(
     data && data.scatter_at && !data.dissolved && !data.read_only && countdown,
@@ -203,21 +194,21 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
   return (
     <>
       <div className="chathead between">
-        <h3>{data ? data.title : '群聊'}</h3>
+        <div className="chathead-title">
+          <h3 title={data ? data.title : (title ?? '群聊')}>
+            {data ? data.title : (title ?? '群聊')}
+          </h3>
+          {/* 成员数行始终占位，避免信息加载完成后撑高标题栏造成布局跳动。 */}
+          <span className="chat-members">
+            {data ? `${activeMembers.length} 位成员` : '\u00a0'}
+          </span>
+        </div>
         <div className="actions">
           {showCountdown && (
             <span className="chat-countdown" title="招募结束满 7 天后群聊自动解散转为只读">
               ⏳ {countdown}后自动解散
             </span>
           )}
-          {data && (
-            <span className="conversation-unread" aria-label={'群聊成员数'}>
-              {activeMembers.length} 人
-            </span>
-          )}
-          <button className="link" onClick={onClose}>
-            关闭会话
-          </button>
           <button
             className="msg-dot-btn head-dots"
             aria-label="群聊信息与操作"
@@ -226,10 +217,13 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
           >
             ⋯
           </button>
+          <CloseChatButton onClose={onClose} />
         </div>
       </div>
-      <ErrorNote error={info.error} />
-      {data?.dissolved && <div className="notice warn chat-restriction">{restrictionNotice(data)}</div>}
+      <ErrorNote error={unavailable ? new Error('当前群聊已不可访问') : info.error} />
+      {data?.dissolved && (
+        <div className="notice warn chat-restriction">{restrictionNotice(data)}</div>
+      )}
       {data && !data.dissolved && data.read_only && (
         <div className="notice warn chat-restriction">{restrictionNotice(data)}</div>
       )}
@@ -246,42 +240,70 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
             container.scrollHeight - container.scrollTop - container.clientHeight < 80;
         }}
       >
-        <LoadState loading={loading} />
-        {messages.filter((m) => m.id > (data?.history_after_id ?? 0)).map((m) => {
+        <ChatSkeleton visible={showLoading || !infoReady} />
+        {infoReady &&
+          visibleMessages.map((m, index) => {
           const isOwn = m.sender_id === user!.id;
+          const showTime = needsTimeSeparator(m.created_at, visibleMessages[index - 1]?.created_at);
           return (
-            <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
-              <time dateTime={m.created_at}>{date(m.created_at)}</time>
-              <div className="chat-message-content">
-                <Avatar
-                  name={m.sender_name}
-                  url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
-                />
-                <div className="message">
-                  <b style={{ display: 'block', fontSize: '0.85em', opacity: 0.75 }}>
-                    {m.sender_name}
-                    {data && m.sender_id === data.owner.id ? '（群主）' : ''}
-                  </b>
-                  <MessageBody body={m.body} />
-                  {m.attachment_filename && (
-                    <AttachmentFile
-                      filename={m.attachment_filename}
-                      url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
-                    />
+            <article
+              key={m.id}
+              {...(user!.verified && !user!.banned ? messageMenu.bind(m, isOwn) : undefined)}
+              className={'chat-message' + (isOwn ? ' own' : '')}
+            >
+              <time
+                className={showTime ? undefined : 'sr-only'}
+                dateTime={m.created_at}
+                title={date(m.created_at)}
+              >
+                {chatTimeLabel(m.created_at)}
+              </time>
+              {m.recalled_at ? (
+                <div className="chat-recalled">
+                  <span>{isOwn ? '你撤回了一条消息' : `${m.sender_name} 撤回了一条消息`}</span>
+                  {/* 只有最新的一条撤回消息可以重新编辑。 */}
+                  {isOwn && m.body && index === visibleMessages.length - 1 && (
+                    <button
+                      type="button"
+                      className="chat-recalled-edit"
+                      onClick={() => {
+                        setBody(m.body);
+                        composerRef.current?.focus();
+                      }}
+                    >
+                      重新编辑
+                    </button>
                   )}
                 </div>
-                {user!.verified && !user!.banned && (
-                  <MessageDotMenu
-                    targetId={m.id}
-                    reportType={isOwn ? undefined : 'chat_message'}
-                    onDelete={() => deleteMessage(m)}
+              ) : (
+                <div className="chat-message-content">
+                  <Avatar
+                    name={m.sender_name}
+                    url={data?.members.find((member) => member.id === m.sender_id)?.avatar_url}
                   />
-                )}
-              </div>
+                  <div className="message-main">
+                    <div className="message-sender">
+                      <span>{m.sender_name}</span>
+                      {data && m.sender_id === data.owner.id && (
+                        <span className="message-sender-owner">群主</span>
+                      )}
+                    </div>
+                    <div className="message">
+                      <MessageBody body={m.body} />
+                      {m.attachment_filename && (
+                        <AttachmentFile
+                          filename={m.attachment_filename}
+                          url={`/api/chats/${chatId}/messages/${m.id}/attachment`}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
             </article>
           );
         })}
-        {data && !loading && !messages.length && !error && (
+        {data && confirmed && !messages.length && !error && (
           <div className="chat-placeholder">
             <h2>还没有消息</h2>
             <p>发送一条消息，开始群聊吧</p>
@@ -294,7 +316,8 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
           刷新会话
         </button>
       )}
-      {data && user!.verified && !user!.banned && (
+      {/* 输入区始终挂载，群聊信息加载中仅禁用，避免文字与按钮闪烁。 */}
+      {user!.verified && !user!.banned && (
         <form
           className="composer"
           aria-busy={busy}
@@ -303,20 +326,17 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
             void send();
           }}
         >
-          <textarea
-            ref={inputRef}
-            aria-label="群聊内容"
+          <ChatComposerInput
+            ref={composerRef}
+            ariaLabel="群聊内容"
             maxLength={4000}
-            placeholder={data.can_send ? '输入文字，或粘贴链接…' : '群聊当前转为只读'}
+            placeholder={
+              !data || data.can_send ? 'Enter 发送，Shift + Enter 换行' : '群聊当前转为只读'
+            }
             value={body}
             disabled={composerDisabled}
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                e.preventDefault();
-                void send();
-              }
-            }}
+            onChange={editBody}
+            onSubmit={() => void send()}
           />
           <SelectedChatFile
             file={attachment}
@@ -333,7 +353,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && emojiOpen) {
                   setEmojiOpen(false);
-                  inputRef.current?.focus();
+                  composerRef.current?.focus();
                 }
               }}
             >
@@ -352,7 +372,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
                 onToggle={() => setEmojiOpen(!emojiOpen)}
                 onClose={() => setEmojiOpen(false)}
                 onSelect={(emoji) => {
-                  if (insertComposerText(inputRef.current, body, emoji, setBody)) {
+                  if (composerRef.current?.insertText(emoji)) {
                     setEmojiOpen(false);
                   } else {
                     toast('消息最多 4000 字，请缩短后再插入');
@@ -360,10 +380,9 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
                 }}
               />
             </div>
-            <span className="composer-hint">Enter 发送，Shift + Enter 换行</span>
             <button
               className="btn composer-send"
-              disabled={composerDisabled || (!body.trim() && !attachment)}
+              disabled={composerDisabled || !data?.can_send || (!body.trim() && !attachment)}
             >
               <span aria-hidden="true">➤</span> 发送
             </button>
@@ -426,44 +445,28 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
                 ))}
               </ul>
             </div>
-            <div className="chat-drawer-actions">
-              {data.is_owner && !data.dissolved && !data.read_only && (
-                <button
-                  className="btn secondary"
-                  onClick={() => {
-                    setActionError('');
-                    setConfirm('dissolve');
-                  }}
-                >
-                  解散群聊
-                </button>
-              )}
-              {!data.is_owner && (
+            {!data.is_owner && (
+              <div className="chat-drawer-actions">
                 <button className="btn danger" onClick={requestDelete}>
                   删除群聊
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </aside>
         </div>
       )}
+      <MessageContextMenu
+        target={messageMenu.target}
+        onClose={messageMenu.close}
+        reportType="chat_message"
+        onDelete={(message) => void deleteMessage(message)}
+        onRecall={(message) => recallMessage(message)}
+      />
       {confirm && (
-        <Modal
-          title={
-            confirm === 'delete'
-              ? '删除群聊'
-              : confirm === 'dissolve'
-                ? '解散群聊'
-                : '删除消息'
-          }
-          onClose={() => !actionBusy && setConfirm(undefined)}
-        >
+        <Modal title="删除群聊" onClose={() => !actionBusy && setConfirm(false)}>
           <p style={{ margin: '18px 0' }}>
-            {confirm === 'delete'
-              ? '删除后该群聊将从你的消息中心移除。当所有成员都删除后，群聊记录将在服务器保留 7 天供管理员核查，之后彻底清除。'
-              : confirm === 'dissolve'
-                ? '解散后群聊立即转为只读，并从你的消息中心移除（对发布者等效于删除）；其他成员将收到通知，可各自删除该群聊。'
-                : '确定要删除这条消息吗？删除后仅你不再可见，其他成员与群聊记录不受影响。'}
+            删除后该群聊将从你的消息中心移除。当所有成员都删除后，群聊记录将在服务器保留 7
+            天供管理员核查，之后彻底清除。
           </p>
           <ErrorNote error={actionError} />
           <button
@@ -472,26 +475,12 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
             onClick={async () => {
               setActionBusy(true);
               try {
-                if (confirm === 'delete') {
-                  await write('/chats/' + chatId, 'DELETE');
-                  onClose();
-                } else if (confirm === 'dissolve') {
-                  await write('/chats/' + chatId + '/dissolve');
-                  info.refresh();
-                } else if (confirmMessage) {
-                  await write('/chats/' + chatId + '/messages/' + confirmMessage.id, 'DELETE');
-                  await loadMessages.current(true);
-                  setConfirmMessage(undefined);
-                }
-                setConfirm(undefined);
+                await write('/chats/' + chatId, 'DELETE');
+                chatCache.invalidate('group', chatId);
+                onClose();
+                setConfirm(false);
                 refreshInbox();
-                toast(
-                  confirm === 'delete'
-                    ? '群聊已删除'
-                    : confirm === 'dissolve'
-                      ? '群聊已解散'
-                      : '消息已删除',
-                );
+                toast('群聊已删除');
               } catch (e) {
                 setActionError((e as Error).message);
               } finally {
@@ -499,7 +488,7 @@ export function GroupChatView({ chatId, onClose }: { chatId: number; onClose: ()
               }
             }}
           >
-            确认{confirm === 'delete' ? '删除' : confirm === 'dissolve' ? '解散' : '删除消息'}
+            确认删除
           </button>
         </Modal>
       )}

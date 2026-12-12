@@ -51,7 +51,7 @@ export function ChatFilePicker({
         type="button"
         className="composer-icon"
         aria-label="添加附件"
-        title="添加附件（最大 5 MB）"
+        title="添加文件（最大 5 MB）"
         disabled={disabled}
         onClick={() => {
           onOpen();
@@ -62,12 +62,13 @@ export function ChatFilePicker({
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.7"
+          strokeWidth="1.6"
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
+          className="composer-file-icon"
         >
-          <path d="m20.8 11.6-8.5 8.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+          <path d="M2.5 7A2.5 2.5 0 0 1 5 4.5h3.6l2 2.2H19A2.5 2.5 0 0 1 21.5 9.2v7.3A2.5 2.5 0 0 1 19 19H5a2.5 2.5 0 0 1-2.5-2.5z" />
         </svg>
       </button>
     </>
@@ -86,9 +87,20 @@ export function SelectedChatFile({
   if (!file) return null;
   return (
     <div className="composer-attachment">
-      <span>{file.name}</span>
-      <button type="button" className="link" disabled={disabled} onClick={onRemove}>
-        移除附件
+      <span className="composer-attachment-name" title={file.name}>
+        {file.name}
+      </span>
+      <button
+        type="button"
+        className="composer-attachment-remove"
+        aria-label="移除附件"
+        title="移除附件"
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
       </button>
     </div>
   );

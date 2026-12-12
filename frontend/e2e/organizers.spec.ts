@@ -43,16 +43,16 @@ test('organizer identity, direct theme publishing, information editing and revie
     await dialog.getByRole('button', { name: '确认', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await owner.reload();
-    await expect(owner.getByText(/有效期至：/).first()).toBeVisible();
+    await expect(owner.getByText(/有效期至 /).first()).toBeVisible();
     await owner.getByRole('button', { name: '创建官方主题' }).click();
     dialog = owner.getByRole('dialog');
     await dialog.getByRole('combobox', { name: '分类', exact: true }).selectOption('课程项目');
     await dialog.getByLabel('主题名称', { exact: true }).fill('端到端官方课程');
-    await dialog.getByLabel('学期 / 届次', { exact: true }).fill('2026 秋');
+    await dialog.getByLabel('学期 / 届次', { exact: true }).fill('2026年秋季学期');
     await dialog.getByRole('button', { name: '发布主题', exact: true }).click();
     await expect(dialog).not.toBeVisible();
-    await owner.getByRole('link', { name: '端到端官方课程 · 2026 秋' }).click();
-    await expect(owner.getByText('✓ 组织方认证', { exact: true })).toBeVisible();
+    await owner.getByRole('link', { name: '端到端官方课程 · 2026年秋季学期' }).click();
+    await expect(owner.getByText('✓ 组织方认证 · 端到端测试课程团队', { exact: true })).toBeVisible();
     await owner.getByRole('button', { name: '编辑主题资料' }).click();
     dialog = owner.getByRole('dialog');
     await dialog
@@ -68,14 +68,14 @@ test('organizer identity, direct theme publishing, information editing and revie
     dialog = admin.getByRole('dialog', { name: '创建主题', exact: true });
     await dialog.getByRole('combobox', { name: '分类', exact: true }).selectOption('课程项目');
     await dialog.getByLabel('主题名称', { exact: true }).fill('端到端同课程别称');
-    await dialog.getByLabel('学期 / 届次', { exact: true }).fill('2026 秋');
+    await dialog.getByLabel('学期 / 届次', { exact: true }).fill('2026年秋季学期');
     await dialog.getByRole('button', { name: '发布主题', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     const allTopics = await adminContext.request.get('/api/admin/topics');
     const source = (await allTopics.json()).find(
       (t: { name: string }) => t.name === '端到端同课程别称',
     );
-    expect(source.manager).toBeNull();
+    expect(source.organization).toBe('');
     const post = await adminContext.request.post('/api/posts', {
       data: {
         category: '课程项目',

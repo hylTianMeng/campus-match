@@ -206,7 +206,7 @@ def search_suggestions(
     ).fetchall()
     suggestions.extend({
         "type": "topic", "id": row["id"], "label": row["name"],
-        "description": f"{row['category']} · {row['period']}",
+        "description": " · ".join(filter(None, (row["category"], row["period"]))),
     } for row in topics)
 
     categories = db.execute(
@@ -236,7 +236,7 @@ def posts(
     request: Request,
     q: str = Query("", max_length=MAX_QUERY_LENGTH),
     category: str = "",
-    tag: str = "",
+    tag: list[str] = Query(default=[]),
     sort: str = "",
     public_only: bool = False,
     limit: int = Query(100, ge=1, le=100),

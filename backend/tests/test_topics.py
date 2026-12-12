@@ -129,3 +129,18 @@ def test_admin_can_alias_merge_and_archive_topics(client):
         f"/api/admin/topics/{target['topic_id']}", json={"archived": False}
     )
     assert restored.status_code == 200
+
+
+def test_research_topics_still_do_not_require_a_period(client):
+    login(client, "chen")
+    post = create_post(
+        client, category="学术科研", title="科研组队", topic_name="机器学习课题", topic_period=None
+    )
+    detail = client.get(f"/api/topics/{post['topic_id']}").json()
+    assert detail["topic"]["period"] == ""
+    assert detail["posts"][0]["id"] == post["id"]
+    login(client, "lin")
+    rejected = client.patch(
+        f"/api/admin/topics/{post['topic_id']}/period", json={"period": "2026年秋季学期"}
+    )
+    assert rejected.status_code == 422

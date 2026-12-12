@@ -9,7 +9,7 @@ from ..db import write_db, get_db_readonly, now, notify
 from ..schemas import Input, AttachmentUpload
 from ..attachments import decode_attachment, attachment_response
 from ..organizer_service import identity_active, manages_topic, organizer_identities, require_identity, record
-from ..topic_service import canonical_period, normalize_topic_part, resolve_post_topic, same_period, topic_payload
+from ..topic_service import PERIOD_REQUIRED_CATEGORIES, canonical_period, normalize_topic_part, resolve_post_topic, same_period, topic_payload
 
 router = APIRouter(prefix='/api', tags=['组织者与主题认证'])
 
@@ -50,9 +50,9 @@ class Reason(Input):
 
 
 class TopicCreate(LinkInput):
-    category: Literal['课程项目', '学科竞赛']
+    category: Literal['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践']
     name: str = Field(min_length=1, max_length=100)
-    period: str = Field(min_length=1, max_length=60)
+    period: str = Field(default='', max_length=60)
     description: str = Field(default='', max_length=10000)
     official_url: str = Field(default='', max_length=1000)
     identity_id: int | None = Field(default=None, gt=0)
@@ -252,9 +252,9 @@ def assign_topic_organization(db, topic_id, identity, user):
 @router.post('/topics', status_code=201)
 def create_topic(data: TopicCreate, user=Depends(student), db=write_db):
     identity = require_identity(db, user, data.identity_id) if data.identity_id is not None else None
-    period = canonical_period(data.period)
+    period = canonical_period(data.period) if data.category in PERIOD_REQUIRED_CATEGORIES else data.period
     before = {row['id'] for row in db.execute('SELECT id FROM topics WHERE category=?', (data.category,))}
-    topic_id = resolve_post_topic(db, data.category, topic_id=None, name=data.name, period=period, creator_id=user['id'])
+    topic_id = resolve_post_topic(db, data.category, topic_id=None, name=data.name, period=period, creator_id=user['id'], required=True)
     if topic_id in before:
         raise HTTPException(409, {'message': '该主题已存在', 'topic_id': topic_id})
     db.execute('UPDATE topics SET description=?,official_url=? WHERE id=?', (data.description, data.official_url, topic_id))

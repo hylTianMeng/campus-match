@@ -49,7 +49,7 @@ function Pager({
   count?: number;
 }) {
   return (
-    <div className="actions">
+    <div className="actions" style={{ marginTop: 16 }}>
       <button className="btn secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>
         上一页
       </button>
@@ -115,7 +115,7 @@ export function OwnReports() {
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
       {data.data?.map((r) => (
-        <div className="panel" key={r.id}>
+        <div className="panel panel-stack" key={r.id}>
           <div className="between personal-report-heading">
             <h3>
               举报 #{r.id} · {r.target_summary}
@@ -147,7 +147,7 @@ export function ReportAdmin() {
   return (
     <>
       <Header title="举报管理" sub="核实后处理举报，处罚成功后记录结果。" />
-      <div className="actions">
+      <div className="actions" style={{ marginBottom: 16 }}>
         <select
           aria-label="举报状态"
           value={status}
@@ -179,7 +179,7 @@ export function ReportAdmin() {
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
       {data.data?.map((r) => (
-        <div className="panel" key={r.id}>
+        <div className="panel panel-stack" key={r.id}>
           <div className="between">
             <h3>
               举报 #{r.id} · {r.target_summary}
@@ -190,56 +190,58 @@ export function ReportAdmin() {
             {r.subject_name} · {date(r.created_at)}
           </p>
           <p className="bodycopy">举报说明：{r.reason}</p>
-          {r.target_type === 'post' && (
-            <Link className="link" to={'/detail/' + r.target_id}>
-              查看招募
-            </Link>
-          )}
-          {r.target_type === 'user' && (
-            <Link className="link" to="/admin">
-              进入用户管理
-            </Link>
-          )}
-          {r.conversation && (
-            <Link
-              className="btn secondary"
-              to={
-                '/admin/messages?first=' +
-                r.conversation.sender_id +
-                '&second=' +
-                r.conversation.recipient_id +
-                '&report=' +
-                r.id
-              }
-            >
-              填写原因后查看会话证据
-            </Link>
-          )}
-          {r.chat && (
-            <Link
-              className="btn secondary"
-              to={'/admin/chats?chat=' + r.chat.chat_id + '&report=' + r.id}
-            >
-              填写原因后查看群聊证据
-            </Link>
-          )}
+          <div className="actions">
+            {r.target_type === 'post' && (
+              <Link className="link" to={'/detail/' + r.target_id}>
+                查看招募
+              </Link>
+            )}
+            {r.target_type === 'user' && (
+              <Link className="link" to="/admin">
+                进入用户管理
+              </Link>
+            )}
+            {r.conversation && (
+              <Link
+                className="btn secondary"
+                to={
+                  '/admin/messages?first=' +
+                  r.conversation.sender_id +
+                  '&second=' +
+                  r.conversation.recipient_id +
+                  '&report=' +
+                  r.id
+                }
+              >
+                填写原因后查看会话证据
+              </Link>
+            )}
+            {r.chat && (
+              <Link
+                className="btn secondary"
+                to={'/admin/chats?chat=' + r.chat.chat_id + '&report=' + r.id}
+              >
+                填写原因后查看群聊证据
+              </Link>
+            )}
+            {r.status === 'pending' && (
+              <button
+                className="btn"
+                onClick={() => {
+                  setSelected(r);
+                  setReason('');
+                  setError('');
+                  setAction('dismiss');
+                }}
+              >
+                核实并处理
+              </button>
+            )}
+          </div>
           {r.resolution && (
             <p>
               处理记录：{r.resolution} · 管理员 #{r.admin_id} · {date(r.resolved_at ?? '')}
             </p>
-          )}
-          {r.status === 'pending' && (
-            <button
-              className="btn"
-              onClick={() => {
-                setSelected(r);
-                setReason('');
-                setError('');
-                setAction('dismiss');
-              }}
-            >
-              核实并处理
-            </button>
           )}
         </div>
       ))}
@@ -339,7 +341,7 @@ export function PostAdmin() {
       </form>
       <LoadState {...data} retry={data.refresh} />
       {data.data?.map((p) => (
-        <div className="panel" key={p.id}>
+        <div className="panel panel-stack" key={p.id}>
           <h3>
             <Link to={'/detail/' + p.id}>{p.title}</Link>
           </h3>
@@ -1028,7 +1030,7 @@ export function ActionHistory({ access = false }: { access?: boolean }) {
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
       {data.data?.map((a, i) => (
-        <div className="panel" key={i}>
+        <div className="panel panel-stack" key={i}>
           {access ? (
             <>
               <h3>

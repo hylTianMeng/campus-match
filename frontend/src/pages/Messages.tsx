@@ -1,17 +1,21 @@
-import { mergeMessages, pollWhileOffline, subscribe } from "../realtime";
+import { useChatMessages } from '../useChatMessages';
+import { chatListTimeLabel, chatTimeLabel, needsTimeSeparator } from '../chatTime';
+import { ChatSkeleton } from '../components/ChatSkeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, ApiError, useData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
+import { ApiError, useData, useStaleData, write, MESSAGE_POLL_MS, refreshInbox } from '../api';
 import { useSession } from '../context';
 import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
 import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, date } from '../components/ui';
 import { GroupChatView } from '../components/GroupChat';
-import { MessageDotMenu } from '../components/MessageDotMenu';
 import { MessageBody } from '../components/MessageBody';
-import { ChatEmojiPicker, insertComposerText } from '../components/ChatEmojiPicker';
+import { MessageContextMenu, useMessageContextMenu } from '../components/MessageContextMenu';
+import { ChatEmojiPicker } from '../components/ChatEmojiPicker';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { ChatFilePicker, SelectedChatFile, readChatAttachment } from '../components/ChatFilePicker';
+import { CloseChatButton } from '../components/ChatCloseButton';
+import { ChatComposerInput, type ChatComposerHandle } from '../components/ChatComposerInput';
 
 function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) {
   if (
@@ -39,7 +43,7 @@ function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) 
 
 function Notices() {
   const [page, setPage] = useState(0);
-  const data = useData<Notice[]>('/notices?limit=50&offset=' + page * 50, MESSAGE_POLL_MS);
+  const data = useData<Notice[]>('/notices?limit=50&offset=' + page * 50, MESSAGE_POLL_MS, true);
   const [busy, setBusy] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
   const { toast } = useSession();
@@ -100,7 +104,8 @@ function Notices() {
           </div>
         )}
       </div>
-      <LoadState {...data} retry={data.refresh} />
+      {/* 加载中不插入整块占位，避免通知列表随占位消失而上移。 */}
+      {data.error && <LoadState loading={false} error={data.error} retry={data.refresh} />}
       {data.data?.length === 0 && <Empty title="暂无通知" />}
       {confirmAll && (
         <Modal title="一键已读" onClose={() => !busy && setConfirmAll(false)}>
@@ -159,6 +164,30 @@ export { MessageBody } from '../components/MessageBody';
 interface Conversation {
   peer: Person;
   unread_count: number;
+  last?: {
+    body: string;
+    created_at: string;
+    sender_id?: number;
+    recalled_at?: string | null;
+  } | null;
+}
+
+/** 会话列表摘要：折叠换行与连续空白，只保留单行纯文本。 */
+function messageSummary(body?: string | null): string | undefined {
+  const text = body
+    ?.replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text || undefined;
+}
+
+/** 最后一条是撤回消息时，摘要显示撤回提示而不是原文。 */
+function recallSummary(senderName: string | undefined | null, own: boolean): string {
+  return own ? '你撤回了一条消息' : `${senderName || '对方'} 撤回了一条消息`;
+}
+/** 未读角标文本：超过 99 显示 99+，真实数量保留在可访问描述中。 */
+function unreadBadge(count: number): string {
+  return count > 99 ? '99+' : String(count);
 }
 interface ConversationInfo extends Person {
   blocked_by_me: boolean;
@@ -171,25 +200,39 @@ export function Chats() {
   const peerId = showNotices ? 0 : Number(params.get('peer')) || 0;
   const chatId = showNotices ? 0 : Number(params.get('chat')) || 0;
   const shareId = Number(params.get('share')) || 0;
-  const { user, toast, openedPeers, setOpenedPeers } = useSession();
-  const conversations = useData<Conversation[]>('/conversations', MESSAGE_POLL_MS, true);
-  const groups = useData<ChatSummary[]>('/chats', MESSAGE_POLL_MS, true);
-  const unread = useData<{ messages: number; notices: number; chats: number }>(
-    '/unread',
+  const { user, toast, openedPeers, setOpenedPeers, chatCache } = useSession();
+  const conversations = useStaleData<Conversation[]>(
+    '/conversations',
+    user!.id + ':/conversations',
     MESSAGE_POLL_MS,
-    true,
   );
+  const groups = useStaleData<ChatSummary[]>('/chats', user!.id + ':/chats', MESSAGE_POLL_MS);
+  const unread = useStaleData<{ messages: number; notices: number; chats: number }>(
+    '/unread',
+    user!.id + ':/unread',
+    MESSAGE_POLL_MS,
+  );
+  const latestNotice = useStaleData<Notice[]>(
+    '/notices?limit=1',
+    user!.id + ':/notices?limit=1',
+    MESSAGE_POLL_MS,
+  );
+  const lastNoticeAt = latestNotice.data?.[0]?.created_at;
   useEffect(() => {
-    const listener = () => unread.refresh();
+    const listener = () => {
+      unread.refresh();
+      latestNotice.refresh();
+    };
     window.addEventListener('inbox-changed', listener);
     return () => window.removeEventListener('inbox-changed', listener);
-  }, [unread.refresh]);
-  const peer = useData<ConversationInfo>(
+  }, [unread.refresh, latestNotice.refresh]);
+  const peer = useStaleData<ConversationInfo>(
     peerId ? '/conversations/' + peerId : null,
+    user!.id + ':/conversations/' + peerId,
     MESSAGE_POLL_MS,
-    true,
   );
-  const selectedPeer = peer.data?.id === peerId ? peer.data : undefined;
+  const denied = peer.error instanceof ApiError && [401, 403, 404].includes(peer.error.status);
+  const selectedPeer = !denied && peer.data?.id === peerId ? peer.data : undefined;
   const savedConversation = conversations.data?.find((c) => c.peer.id === peerId);
   useEffect(() => {
     if (!selectedPeer || selectedPeer.id === user?.id || savedConversation) return;
@@ -203,20 +246,65 @@ export function Chats() {
   const draftPeers = openedPeers.filter(
     (person) => !conversations.data?.some((conversation) => conversation.peer.id === person.id),
   );
+  // 会话搜索只过滤已加载的会话名称，不额外请求，也不改变会话权限。
+  const [search, setSearch] = useState('');
+  const keyword = search.trim().toLowerCase();
+  const matchKeyword = (text: string) => text.toLowerCase().includes(keyword);
+  const visibleNotices = !keyword || matchKeyword('系统通知');
+  const visibleConversations = keyword
+    ? (conversations.data ?? []).filter((conversation) => matchKeyword(conversation.peer.name))
+    : (conversations.data ?? []);
+  const visibleDraftPeers = keyword
+    ? draftPeers.filter((person) => matchKeyword(person.name))
+    : draftPeers;
+  const visibleGroups = keyword
+    ? (groups.data ?? []).filter((group) => matchKeyword(group.title))
+    : (groups.data ?? []);
+  const recentCount =
+    (visibleNotices ? 1 : 0) + visibleConversations.length + visibleDraftPeers.length;
+  const noMatch = !!keyword && !recentCount && !visibleGroups.length;
+  // 「联系人 / 组队群聊」两个列表切换；搜索时同时展示两组结果。
+  const [tab, setTab] = useState<'people' | 'groups'>('people');
+  useEffect(() => {
+    if (chatId) setTab('groups');
+    else if (peerId) setTab('people');
+  }, [chatId, peerId]);
+  const showPeople = !!keyword || tab === 'people';
+  const showGroups = !!keyword || tab === 'groups';
   const share = useData<Post>(canMessage && shareId ? '/posts/' + shareId : null);
   const myPosts = useData<Post[]>(canMessage ? '/me/posts' : null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const {
+    messages,
+    confirmed,
+    loading,
+    showLoading,
+    error,
+    loadMessages,
+    removeLocal,
+    patchLocal,
+  } = useChatMessages<Message>('dm', peerId, conversations.refresh, denied);
+  useEffect(() => {
+    if (groups.data) chatCache.retainGroups(groups.data.map((group) => group.id));
+  }, [groups.data, chatCache]);
   const [body, setBody] = useState('');
   const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, File>>({});
   const [composerMenu, setComposerMenu] = useState<'share' | 'emoji'>();
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const composerToolsRef = useRef<HTMLDivElement>(null);
+  // 分享菜单点击按钮以外的位置时自动收起，不再提供「关闭菜单」按钮。
+  useEffect(() => {
+    if (!composerMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (composerToolsRef.current?.contains(event.target as Node)) return;
+      setComposerMenu(undefined);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [composerMenu]);
+  const composerRef = useRef<ChatComposerHandle>(null);
+  const [busyKey, setBusyKey] = useState<string>();
   const [sendError, setSendError] = useState('');
-  const [loading, setLoading] = useState(false);
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
-  const loadMessages = useRef<(reset?: boolean) => Promise<void>>(async () => {});
   const [confirm, setConfirm] = useState<{
     title: string;
     message?: string;
@@ -225,11 +313,21 @@ export function Chats() {
   }>();
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const messageMenu = useMessageContextMenu<Message>();
   const drafts = useRef<Record<string, string>>({});
+  const attachmentDraftsRef = useRef(attachmentDrafts);
+  attachmentDraftsRef.current = attachmentDrafts;
+  // 发送期间是否又有编辑，用于决定发送成功后是否清空草稿。
+  const editSeq = useRef(0);
   const requests = useRef<Record<string, { body: string; attachment?: File; id: string }>>({});
   const userId = user!.id;
   const draftKey = userId + ':' + peerId;
+  const busy = busyKey === draftKey;
+  const setBusy = (value: boolean) =>
+    setBusyKey((previous) => (value ? draftKey : previous === draftKey ? undefined : previous));
   const attachment = attachmentDrafts[draftKey];
+  // 对方信息加载中、发送请求进行中都不禁用输入，方便连续输入；仅不可发送时禁用。
+  const composerDisabled = !!selectedPeer && !canMessage;
   const currentKey = useRef(draftKey);
   currentKey.current = draftKey;
   const currentUserId = useRef<number | undefined>(userId);
@@ -239,13 +337,15 @@ export function Chats() {
       currentUserId.current = undefined;
     };
   }, [userId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setBody(drafts.current[draftKey] ?? '');
-    setError('');
     setSendError('');
     setComposerMenu(undefined);
+    setConfirm(undefined);
+    setActionError('');
   }, [draftKey]);
   function editBody(value: string) {
+    editSeq.current++;
     drafts.current[draftKey] = value;
     setBody(value);
   }
@@ -271,91 +371,44 @@ export function Chats() {
     observer.observe(container);
     return () => observer.disconnect();
   }, [peerId, chatId, showNotices]);
-  useEffect(() => {
-    let active = true;
-    let cursor = 0;
-    let inFlight: Promise<void> | undefined;
-    let dirty = false;
-    let needsReset = false;
+  useLayoutEffect(() => {
     followLatest.current = true;
-    setMessages([]);
-    setLoading(!!peerId);
-    if (!peerId) return;
-    async function load(reset = false): Promise<void> {
-      if (!active) return;
-      if (inFlight) {
-        dirty = true;
-        needsReset ||= reset;
-        return inFlight;
-      }
-      async function fetchPage(reset: boolean) {
-        try {
-          let nextCursor = reset ? 0 : cursor;
-          const received: Message[] = [];
-          let rows: Message[];
-          do {
-            rows = await api<Message[]>('/messages/' + peerId + '?after=' + nextCursor);
-            if (!active) return;
-            received.push(...rows);
-            if (rows.length) nextCursor = rows[rows.length - 1].id;
-          } while (rows.length === 200);
-          cursor = nextCursor;
-          if (reset || received.length) {
-            setMessages((previous) => mergeMessages(reset ? [] : previous, received));
-          }
-          await write('/messages/' + peerId + '/read', 'POST', { through_id: cursor });
-          if (!active) return;
-          setError('');
-          if (reset || received.length) {
-            conversations.refresh();
-            refreshInbox();
-          }
-        } catch (e) {
-          if (active) setError((e as Error).message);
-        } finally {
-          if (active) setLoading(false);
-        }
-      }
-      inFlight = (async () => {
-        do {
-          dirty = false;
-          const reload = reset || needsReset;
-          needsReset = false;
-          reset = false;
-          await fetchPage(reload);
-        } while (active && dirty);
-      })();
-      await inFlight;
-      inFlight = undefined;
-    }
-    const unsubscribe = subscribe(events => {
-      const reset = events.some(e => e.type === 'sync' || (e.type === 'dm.info_changed' && e.peer_id === peerId));
-      if (reset || events.some(e => e.type === 'dm.changed' && e.peer_id === peerId)) void load(reset);
-    });
-    loadMessages.current = load;
-    void load(true);
-    const stopTimer = pollWhileOffline(() => {
-      if (!inFlight) void load();
-    }, MESSAGE_POLL_MS);
-    return () => {
-      active = false;
-      stopTimer();
-      unsubscribe();
-      loadMessages.current = async () => {};
-    };
-  }, [peerId, user!.id, conversations.refresh]);
+    const container = chatBodyRef.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [peerId]);
   function insertText(text: string) {
-    if (busy || !canMessage) return;
-    if (!insertComposerText(inputRef.current, body, text, editBody)) {
+    if (!canMessage) return;
+    if (!composerRef.current?.insertText(text)) {
       toast('消息最多 4000 字，请缩短后再插入');
       return;
     }
     setComposerMenu(undefined);
   }
+  async function recallMessage(id: number) {
+    await write('/messages/' + id + '/recall', 'POST');
+    patchLocal(id, { recalled_at: new Date().toISOString() });
+    refreshInbox();
+    toast('消息已撤回');
+  }
+  async function removeMessage(id: number) {
+    try {
+      await write('/messages/' + id, 'DELETE');
+    } catch (e) {
+      toast((e as Error).message);
+      return;
+    }
+    // 本地移除并忽略自身触发的会话失效事件，避免整段会话重新加载导致位置跳动。
+    chatCache.markSelfUpdate('dm', peerId);
+    removeLocal(id);
+    conversations.refresh();
+    refreshInbox();
+    toast('消息已删除');
+  }
   async function send() {
     if (!canMessage || busy || (!body.trim() && !attachment)) return;
     const key = draftKey,
-      text = body;
+      text = body,
+      seq = editSeq.current;
     const pending = requests.current[key];
     if (!pending || pending.body !== text || pending.attachment !== attachment) {
       const requestBytes = crypto.getRandomValues(new Uint8Array(16));
@@ -367,6 +420,9 @@ export function Chats() {
     setBusy(true);
     setSendError('');
     setComposerMenu(undefined);
+    // 点击发送后立即清空输入框，便于连续输入下一句；发送失败时再恢复原文。
+    drafts.current[key] = '';
+    if (currentKey.current === key) setBody('');
     try {
       const filePayload = attachment ? await readChatAttachment(attachment) : undefined;
       if (currentUserId.current !== userId) return;
@@ -376,10 +432,10 @@ export function Chats() {
         attachment: filePayload,
       });
       delete requests.current[key];
-      drafts.current[key] = '';
-      if (attachment) removeAttachment(key);
+      if (attachment) {
+        if (attachmentDraftsRef.current[key] === attachment) removeAttachment(key);
+      }
       if (currentKey.current === key) {
-        setBody('');
         followLatest.current = true;
         void loadMessages.current().then(() => {
           if (currentKey.current === key && followLatest.current && chatBodyRef.current) {
@@ -390,6 +446,11 @@ export function Chats() {
       conversations.refresh();
       refreshInbox();
     } catch (e) {
+      // 发送期间没有新的输入时才把原文放回输入框，避免覆盖用户已写的新内容。
+      if (editSeq.current === seq) {
+        drafts.current[key] = text;
+        if (currentKey.current === key) setBody(text);
+      }
       if (currentKey.current === key) {
         setSendError((e as Error).message);
         if (e instanceof ApiError && e.status === 403) peer.refresh();
@@ -401,19 +462,42 @@ export function Chats() {
   return (
     <>
       <Header title="消息中心" />
-      <LoadState {...conversations} retry={conversations.refresh} />
+      {/* 加载中不再插入整块占位，避免面板出现后被挤下的布局跳动；只在出错时提示。 */}
+      {conversations.error && (
+        <LoadState loading={false} error={conversations.error} retry={conversations.refresh} />
+      )}
       <div
         className={
           'panel chat ' +
           (showNotices ? 'notice-view' : peerId || chatId ? 'mobile-thread' : 'mobile-list')
         }
       >
-        <aside className="conversations" aria-labelledby="conversation-list-title">
-          <h2 id="conversation-list-title" className="conversation-list-title">
-            最近联系
-          </h2>
+        <aside className="conversations" aria-label="会话列表">
+          <div className="conversation-search">
+            <input
+              type="search"
+              aria-label="搜索会话"
+              placeholder="搜索会话"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {search && (
+              <button
+                type="button"
+                className="conversation-search-clear"
+                aria-label="清空搜索"
+                title="清空搜索"
+                onClick={() => setSearch('')}
+              >
+                ×
+              </button>
+            )}
+          </div>
+          {visibleNotices && (
           <Link
-            className={'row pinned' + (showNotices ? ' active' : '')}
+            className={
+              'row pinned' + (showNotices ? ' active' : '') + (unread.data?.notices ? ' unread' : '')
+            }
             to="/chats?view=notices"
             aria-current={showNotices ? 'page' : undefined}
           >
@@ -421,33 +505,101 @@ export function Chats() {
               通
             </span>
             <div className="grow">
-              <h3>系统通知</h3>
-            </div>
-            {!!unread.data?.notices && (
-              <span className="conversation-unread" aria-label={unread.data.notices + ' 条未读通知'}>
-                {unread.data.notices}
-              </span>
-            )}
-          </Link>
-          {conversations.data?.map((c) => (
-            <Link
-              className={'row' + (peerId === c.peer.id ? ' active' : '')}
-              aria-current={peerId === c.peer.id ? 'page' : undefined}
-              key={c.peer.id}
-              to={'/chats?peer=' + c.peer.id}
-            >
-              <span className="avatar">{c.peer.name[0]}</span>
-              <div className="grow">
-                <h3>{c.peer.name}</h3>
+              <div className="conversation-head">
+                <h3>系统通知</h3>
+                {lastNoticeAt && (
+                  <time className="conversation-time" dateTime={lastNoticeAt}>
+                    {chatListTimeLabel(lastNoticeAt)}
+                  </time>
+                )}
               </div>
-              {c.unread_count > 0 && (
-                <span className="conversation-unread" aria-label={c.unread_count + ' 条未读消息'}>
-                  {c.unread_count}
-                </span>
-              )}
-            </Link>
-          ))}
-          {draftPeers.map((person) => (
+              <div className="conversation-foot">
+                <p className="conversation-summary">
+                  {unread.data?.notices ? `${unread.data.notices} 条未读通知` : '暂无新通知'}
+                </p>
+                {!!unread.data?.notices && (
+                  <span
+                    className="conversation-unread"
+                    aria-label={unread.data.notices + ' 条未读通知'}
+                    title={unread.data.notices + ' 条未读通知'}
+                  >
+                    {unreadBadge(unread.data.notices)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </Link>
+          )}
+          {!keyword && (
+            <div className="conversation-tabs" role="group" aria-label="会话分组">
+              <button
+                type="button"
+                className="conversation-tab"
+                aria-pressed={tab === 'people'}
+                onClick={() => setTab('people')}
+              >
+                联系人
+              </button>
+              <button
+                type="button"
+                className="conversation-tab"
+                aria-pressed={tab === 'groups'}
+                onClick={() => setTab('groups')}
+              >
+                组队群聊
+              </button>
+            </div>
+          )}
+          {showPeople && (
+            <>
+              <h2
+                id="conversation-list-title"
+                className={'conversation-list-title' + (keyword && recentCount ? '' : ' sr-only')}
+              >
+                联系人
+              </h2>
+              {visibleConversations.map((c) => {
+            const summary = c.last
+              ? c.last.recalled_at
+                ? recallSummary(c.peer.name, c.last.sender_id === user!.id)
+                : messageSummary(c.last.body)
+              : undefined;
+            return (
+              <Link
+                className={
+                  'row' + (peerId === c.peer.id ? ' active' : '') + (c.unread_count > 0 ? ' unread' : '')
+                }
+                aria-current={peerId === c.peer.id ? 'page' : undefined}
+                key={c.peer.id}
+                to={'/chats?peer=' + c.peer.id}
+              >
+                <span className="avatar">{c.peer.name[0]}</span>
+                <div className="grow">
+                  <div className="conversation-head">
+                    <h3 title={c.peer.name}>{c.peer.name}</h3>
+                    {c.last?.created_at && (
+                      <time className="conversation-time" dateTime={c.last.created_at}>
+                        {chatListTimeLabel(c.last.created_at)}
+                      </time>
+                    )}
+                  </div>
+                  <div className="conversation-foot">
+                    {summary && <p className="conversation-summary">{summary}</p>}
+                    {c.unread_count > 0 && (
+                      <span
+                        className="conversation-unread"
+                        aria-label={c.unread_count + ' 条未读消息'}
+                        title={c.unread_count + ' 条未读消息'}
+                      >
+                        {unreadBadge(c.unread_count)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+          {visibleDraftPeers.map((person) => (
             <Link
               key={person.id}
               className={'row' + (peerId === person.id ? ' active' : '')}
@@ -456,41 +608,83 @@ export function Chats() {
             >
               <Avatar name={person.name} url={person.avatar_url} />
               <div className="grow">
-                <h3>{person.name}</h3>
+                <h3 title={person.name}>{person.name}</h3>
               </div>
             </Link>
           ))}
-          {groups.data && groups.data.length > 0 && (
-            <>
-              <h2 className="conversation-list-title">组队群聊</h2>
-              {groups.data.map((g) => (
-                <Link
-                  key={'chat-' + g.id}
-                  className={'row' + (chatId === g.id ? ' active' : '')}
-                  to={'/chats?chat=' + g.id}
-                  aria-current={chatId === g.id ? 'page' : undefined}
-                >
-                  <span className="avatar" aria-hidden="true">
-                    群
-                  </span>
-                  <div className="grow">
-                    <h3>{g.title}</h3>
-                  </div>
-                  {g.unread_count > 0 && (
-                    <span className="conversation-unread" aria-label={g.unread_count + ' 条未读群聊消息'}>
-                      {g.unread_count}
-                    </span>
-                  )}
-                </Link>
-              ))}
+              {!recentCount && !keyword && conversations.data && (
+                <p className="conversation-empty">还没有联系人会话</p>
+              )}
             </>
           )}
+          {showGroups && (visibleGroups.length > 0 || !keyword) && (
+            <>
+              <h2 className={'conversation-list-title' + (keyword ? '' : ' sr-only')}>
+                组队群聊
+              </h2>
+              {visibleGroups.map((g) => {
+                const summary = g.last_recalled_at
+                  ? recallSummary(g.last_sender_name, g.last_sender_id === user!.id)
+                  : messageSummary(g.last_body);
+                return (
+                  <Link
+                    key={'chat-' + g.id}
+                    className={
+                      'row' + (chatId === g.id ? ' active' : '') + (g.unread_count > 0 ? ' unread' : '')
+                    }
+                    to={'/chats?chat=' + g.id}
+                    aria-current={chatId === g.id ? 'page' : undefined}
+                  >
+                    <span className="avatar" aria-hidden="true">
+                      群
+                    </span>
+                    <div className="grow">
+                      <div className="conversation-head">
+                        <h3 title={g.title}>{g.title}</h3>
+                        {g.last_at || g.created_at ? (
+                          <time
+                            className="conversation-time"
+                            dateTime={g.last_at ?? g.created_at ?? undefined}
+                            title={g.last_at ? undefined : '建群时间'}
+                          >
+                            {chatListTimeLabel(g.last_at ?? g.created_at ?? '')}
+                          </time>
+                        ) : null}
+                      </div>
+                      <div className="conversation-foot">
+                        {summary && <p className="conversation-summary">{summary}</p>}
+                        {g.unread_count > 0 && (
+                          <span
+                            className="conversation-unread"
+                            aria-label={g.unread_count + ' 条未读群聊消息'}
+                            title={g.unread_count + ' 条未读群聊消息'}
+                          >
+                            {unreadBadge(g.unread_count)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+              {!visibleGroups.length && groups.data && (
+                <p className="conversation-empty">还没有组队群聊</p>
+              )}
+            </>
+          )}
+          {noMatch && <p className="conversation-empty">没有匹配的会话</p>}
         </aside>
         <section className="chatmain">
           {showNotices ? (
             <Notices />
           ) : chatId ? (
-            <GroupChatView key={`${user!.id}:${chatId}`} chatId={chatId} onClose={() => setParams({})} />
+            <GroupChatView
+              key={`${user!.id}:${chatId}`}
+              chatId={chatId}
+              title={groups.data?.find((g) => g.id === chatId)?.title}
+              unavailable={!!groups.data && !groups.data.some((g) => g.id === chatId)}
+              onClose={() => setParams({})}
+            />
           ) : !peerId ? (
             <div className="chat-placeholder">
               <h2>暂无私信消息</h2>
@@ -499,31 +693,15 @@ export function Chats() {
           ) : (
             <>
               <div className="chathead between">
-                <h3>{selectedPeer?.name ?? '私信'}</h3>
+                <h3>
+                  {selectedPeer?.name ??
+                    savedConversation?.peer.name ??
+                    openedPeers.find((p) => p.id === peerId)?.name ??
+                    '私信'}
+                </h3>
                 <div className="actions">
-                  <button className="link" onClick={() => setParams({})}>
-                    关闭会话
-                  </button>
-                  {!user!.banned && (
-                    <>
-                      {savedConversation && (
-                        <button
-                          className="link"
-                          onClick={() => {
-                            setActionError('');
-                            setConfirm({
-                              title: '隐藏会话',
-                              path: '/conversations/' + peerId + '/hide',
-                              method: 'POST',
-                            });
-                          }}
-                        >
-                          隐藏会话
-                        </button>
-                      )}
-                      <BlockButton personId={peerId} onChange={peer.refresh} />
-                    </>
-                  )}
+                  {!user!.banned && <BlockButton personId={peerId} onChange={peer.refresh} />}
+                  <CloseChatButton onClose={() => setParams({})} />
                 </div>
               </div>
               <ErrorNote error={peer.error} />
@@ -564,44 +742,64 @@ export function Chats() {
                     container.scrollHeight - container.scrollTop - container.clientHeight < 80;
                 }}
               >
-                <LoadState loading={loading} />
-                {messages.map((m) => {
+                <ChatSkeleton visible={showLoading} />
+                {messages.map((m, index) => {
                   const isOwn = m.sender_id === user!.id;
-                  const sender = isOwn ? user! : selectedPeer;
+                  const sender = isOwn ? user! : (selectedPeer ?? savedConversation?.peer);
+                  const showTime = needsTimeSeparator(
+                    m.created_at,
+                    messages[index - 1]?.created_at,
+                  );
                   return (
-                    <article key={m.id} className={'chat-message' + (isOwn ? ' own' : '')}>
-                      <time dateTime={m.created_at}>{date(m.created_at)}</time>
-                      <div className="chat-message-content">
-                        <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
-                        <div className="message">
-                          <MessageBody body={m.body} />
-                          {m.attachment_filename && (
-                            <AttachmentFile
-                              filename={m.attachment_filename}
-                              url={`/api/messages/${m.id}/attachment`}
-                            />
+                    <article
+                      key={m.id}
+                      {...(!user!.banned && user!.verified
+                        ? messageMenu.bind(m, isOwn)
+                        : undefined)}
+                      className={'chat-message' + (isOwn ? ' own' : '')}
+                    >
+                      <time
+                        className={showTime ? undefined : 'sr-only'}
+                        dateTime={m.created_at}
+                        title={date(m.created_at)}
+                      >
+                        {chatTimeLabel(m.created_at)}
+                      </time>
+                      {m.recalled_at ? (
+                        <div className="chat-recalled">
+                          <span>{isOwn ? '你撤回了一条消息' : '对方撤回了一条消息'}</span>
+                          {/* 只有最新的一条撤回消息可以重新编辑。 */}
+                          {isOwn && m.body && index === messages.length - 1 && (
+                            <button
+                              type="button"
+                              className="chat-recalled-edit"
+                              onClick={() => {
+                                editBody(m.body);
+                                composerRef.current?.focus();
+                              }}
+                            >
+                              重新编辑
+                            </button>
                           )}
                         </div>
-                        {!user!.banned && user!.verified && (
-                          <MessageDotMenu
-                            targetId={m.id}
-                            reportType={m.sender_id !== user!.id ? 'message' : undefined}
-                            onDelete={() => {
-                              setActionError('');
-                              setConfirm({
-                                title: '删除消息',
-                                message: '确定要删除这条消息吗？删除后仅你不再可见，对方不受影响。',
-                                path: '/messages/' + m.id,
-                                method: 'DELETE',
-                              });
-                            }}
-                          />
-                        )}
-                      </div>
+                      ) : (
+                        <div className="chat-message-content">
+                          <Avatar name={sender?.name ?? '同学'} url={sender?.avatar_url} />
+                          <div className="message">
+                            <MessageBody body={m.body} />
+                            {m.attachment_filename && (
+                              <AttachmentFile
+                                filename={m.attachment_filename}
+                                url={`/api/messages/${m.id}/attachment`}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </article>
                   );
                 })}
-                {selectedPeer && !loading && !messages.length && !error && (
+                {selectedPeer && confirmed && !messages.length && !error && (
                   <div className="chat-placeholder">
                     <div className="chat-empty-art" aria-hidden="true">
                       <span>•••</span>
@@ -618,7 +816,8 @@ export function Chats() {
                   刷新会话
                 </button>
               )}
-              {selectedPeer && user!.verified && (!user!.banned || canMessage) && (
+              {/* 输入区始终挂载，信息加载中仅禁用，避免文字与按钮闪烁。 */}
+              {!denied && user!.verified && (!user!.banned || canMessage) && (
                 <form
                   className="composer"
                   aria-busy={busy}
@@ -627,25 +826,15 @@ export function Chats() {
                     void send();
                   }}
                 >
-                  <textarea
-                    ref={inputRef}
-                    aria-label="私信内容"
+                  <ChatComposerInput
+                    ref={composerRef}
+                    ariaLabel="私信内容"
                     maxLength={4000}
-                    placeholder="输入文字，或粘贴链接…"
+                    placeholder="Enter 发送，Shift + Enter 换行"
                     value={body}
-                    disabled={busy || !canMessage}
-                    onChange={(e) => editBody(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (
-                        e.key === 'Enter' &&
-                        !e.shiftKey &&
-                        !e.nativeEvent.isComposing &&
-                        e.keyCode !== 229
-                      ) {
-                        e.preventDefault();
-                        void send();
-                      }
-                    }}
+                    disabled={composerDisabled}
+                    onChange={editBody}
+                    onSubmit={() => void send()}
                   />
                   <SelectedChatFile
                     file={attachment}
@@ -659,16 +848,17 @@ export function Chats() {
                   <div className="composer-footer">
                     <div
                       className="composer-tools"
+                      ref={composerToolsRef}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') {
                           setComposerMenu(undefined);
-                          inputRef.current?.focus();
+                          composerRef.current?.focus();
                         }
                       }}
                     >
                       <ChatFilePicker
                         key={draftKey}
-                        disabled={busy || !canMessage}
+                        disabled={composerDisabled}
                         onOpen={() => setComposerMenu(undefined)}
                         onSelect={(file) => {
                           setAttachmentDrafts((previous) => ({ ...previous, [draftKey]: file }));
@@ -682,7 +872,7 @@ export function Chats() {
                         aria-label="分享招募链接"
                         aria-expanded={composerMenu === 'share'}
                         aria-controls="composer-share-menu"
-                        disabled={busy || !canMessage}
+                        disabled={composerDisabled}
                         onClick={() =>
                           setComposerMenu(composerMenu === 'share' ? undefined : 'share')
                         }
@@ -701,7 +891,7 @@ export function Chats() {
                       </button>
                       <ChatEmojiPicker
                         open={composerMenu === 'emoji'}
-                        disabled={busy || !canMessage}
+                        disabled={composerDisabled}
                         onToggle={() =>
                           setComposerMenu(composerMenu === 'emoji' ? undefined : 'emoji')
                         }
@@ -715,17 +905,21 @@ export function Chats() {
                           <select
                             id="share-post"
                             aria-label="分享我的招募"
-                            disabled={busy || !canMessage}
+                            disabled={composerDisabled}
                             value=""
                             onChange={(e) => {
-                              if (e.target.value)
-                                insertText(
-                                  (body ? '\n' : '') +
-                                    window.location.origin +
-                                    window.location.pathname +
-                                    '#/detail/' +
-                                    e.target.value,
-                                );
+                              const post = myPosts.data?.find(
+                                (item) => String(item.id) === e.target.value,
+                              );
+                              if (!post) return;
+                              // 插入以招募名称显示的超链接，不再先换行；插入后收起浮窗。
+                              const url =
+                                window.location.origin + window.location.pathname + '#/detail/' + post.id;
+                              if (!composerRef.current?.insertLink(post.title, url)) {
+                                toast('消息最多 4000 字，请缩短后再插入');
+                                return;
+                              }
+                              setComposerMenu(undefined);
                             }}
                           >
                             <option value="">选择招募并插入链接</option>
@@ -741,18 +935,13 @@ export function Chats() {
                             !myPosts.data.some((p) => !p.unavailable && !p.interaction_paused) && (
                               <p>暂无可分享的招募</p>
                             )}
-                          <button
-                            type="button"
-                            className="link"
-                            onClick={() => setComposerMenu(undefined)}
-                          >
-                            关闭菜单
-                          </button>
                         </div>
                       )}
                     </div>
-                    <span className="composer-hint">Enter 发送，Shift + Enter 换行</span>
-                    <button className="btn composer-send" disabled={busy || !canMessage}>
+                    <button
+                      className="btn composer-send"
+                      disabled={busy || !canMessage || (!body.trim() && !attachment)}
+                    >
                       <span aria-hidden="true">➤</span> 发送
                     </button>
                   </div>
@@ -762,6 +951,13 @@ export function Chats() {
           )}
         </section>
       </div>
+      <MessageContextMenu
+        target={messageMenu.target}
+        onClose={messageMenu.close}
+        reportType="message"
+        onDelete={(message) => void removeMessage(message.id)}
+        onRecall={(message) => recallMessage(message.id)}
+      />
       {confirm && (
         <Modal title={confirm.title} onClose={() => !actionBusy && setConfirm(undefined)}>
           <p style={{ margin: '18px 0' }}>
@@ -776,6 +972,7 @@ export function Chats() {
               setActionBusy(true);
               try {
                 await write(confirm.path, confirm.method);
+                chatCache.invalidate('dm', peerId);
                 if (confirm.method === 'POST') {
                   setOpenedPeers((previous) => previous.filter((person) => person.id !== peerId));
                   setParams({});

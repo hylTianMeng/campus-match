@@ -9,7 +9,15 @@ from ..organizer_service import manages_topic, organizer_identities, record
 from ..db import write_db, get_db_readonly, now
 from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge, TopicPeriodEdit
 from ..services import post_view
-from ..topic_service import TOPIC_CATEGORIES, canonical_period, canonical_topic, normalize_topic_part, same_period, topic_payload
+from ..topic_service import (
+    PERIOD_REQUIRED_CATEGORIES,
+    TOPIC_CATEGORIES,
+    canonical_period,
+    canonical_topic,
+    normalize_topic_part,
+    same_period,
+    topic_payload,
+)
 
 router = APIRouter(prefix="/api", tags=["主题专区"])
 
@@ -214,6 +222,10 @@ def add_topic_alias(topic_id: int, data: TopicAliasCreate, user=Depends(admin), 
         raise HTTPException(404, "主题不存在或已合并")
     name = data.name.strip()
     period = data.period.strip()
+    if topic["category"] in PERIOD_REQUIRED_CATEGORIES and not period:
+        raise HTTPException(422, "请填写别名对应的学期或届次")
+    if topic["category"] not in PERIOD_REQUIRED_CATEGORIES and period:
+        raise HTTPException(422, "该分类主题别名无需填写学期或届次")
     normalized_name = normalize_topic_part(name)
     normalized_period = normalize_topic_part(period)
     if (normalized_name, normalized_period) == (topic["normalized_name"], topic["normalized_period"]):
@@ -287,6 +299,8 @@ def edit_topic_period(topic_id: int, data: TopicPeriodEdit, user=Depends(admin),
     topic = db.execute("SELECT * FROM topics WHERE id=? AND status<>'merged'", (topic_id,)).fetchone()
     if not topic:
         raise HTTPException(404, "主题不存在或已合并")
+    if topic["category"] not in PERIOD_REQUIRED_CATEGORIES:
+        raise HTTPException(422, "该分类主题没有学期或届次")
     period = canonical_period(data.period)
     if period == topic["period"]:
         return topic_payload(topic)

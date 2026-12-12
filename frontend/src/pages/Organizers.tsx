@@ -247,6 +247,7 @@ export function CreateTopic({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [existingTopic, setExistingTopic] = useState<number>();
+  const [category, setCategory] = useState('学科竞赛');
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -271,17 +272,20 @@ export function CreateTopic({
       <form className="topic-info-form" onSubmit={submit}>
         {identities && <OrganizationField identities={identities} />}
         <Field label="分类">
-          <select name="category">
+          <select name="category" value={category} onChange={(event) => setCategory(event.target.value)}>
             <option>学科竞赛</option>
             <option>课程项目</option>
+            <option>学术科研</option>
+            <option>兴趣活动</option>
+            <option>公益实践</option>
           </select>
         </Field>
         <Field label="主题名称">
           <input name="name" required maxLength={100} />
         </Field>
-        <Field label="学期 / 届次">
-          <TopicPeriodInput name="period" />
-        </Field>
+        {(category === '课程项目' || category === '学科竞赛') && (
+          <Field label="学期 / 届次"><TopicPeriodInput name="period" /></Field>
+        )}
         <Field label="主题介绍（选填）">
           <textarea name="description" maxLength={10000} rows={6} />
         </Field>

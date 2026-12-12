@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS notices(
 CREATE TABLE IF NOT EXISTS messages(
  id INTEGER PRIMARY KEY, sender_id INTEGER NOT NULL REFERENCES users(id), recipient_id INTEGER NOT NULL REFERENCES users(id),
  body TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+ recalled_at TEXT,
  CHECK(sender_id<>recipient_id)
 );
 CREATE INDEX IF NOT EXISTS inbox ON messages(recipient_id,sender_id,id);
@@ -187,7 +188,7 @@ CREATE TABLE IF NOT EXISTS chat_message_deletions(
 CREATE TABLE IF NOT EXISTS chat_messages(
  id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL REFERENCES group_chats(id) ON DELETE CASCADE,
  sender_id INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL,
- client_id TEXT, created_at TEXT NOT NULL
+ client_id TEXT, created_at TEXT NOT NULL, recalled_at TEXT
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat_id,id);
 CREATE UNIQUE INDEX IF NOT EXISTS chat_message_request_key ON chat_messages(chat_id,sender_id,client_id) WHERE client_id IS NOT NULL;

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from ..attachments import attachment_response, decode_attachment
 from ..auth import admin, current_user, student, avatar_url
+from ..recall import recall_blocked
 from ..db import (
     write_db,
     get_db_readonly,
@@ -131,10 +132,11 @@ def my_chats(user=Depends(current_user), db=Depends(get_db_readonly)):
     return [
         dict(row)
         for row in db.execute(
-            """SELECT c.id,c.post_id,c.read_only,c.dissolved_at,c.retention_until,
+            """SELECT c.id,c.post_id,c.read_only,c.dissolved_at,c.retention_until,c.created_at,
                p.title,p.status AS post_status,
                (SELECT max(id) FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id) AS last_id,
-               (SELECT CASE WHEN x.body='' THEN '[附件]' ELSE x.body END
+               (SELECT CASE WHEN x.recalled_at IS NOT NULL THEN '[已撤回]'
+                            WHEN x.body='' THEN '[附件]' ELSE x.body END
                  FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
                  AND x.id NOT IN (
                      SELECT d.message_id FROM chat_message_deletions d
@@ -145,6 +147,22 @@ def my_chats(user=Depends(current_user), db=Depends(get_db_readonly)):
                      SELECT d.message_id FROM chat_message_deletions d
                      WHERE d.chat_id=c.id AND d.user_id=m.user_id
                  ) ORDER BY id DESC LIMIT 1) AS last_at,
+               (SELECT sender_id FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
+                 AND x.id NOT IN (
+                     SELECT d.message_id FROM chat_message_deletions d
+                     WHERE d.chat_id=c.id AND d.user_id=m.user_id
+                 ) ORDER BY id DESC LIMIT 1) AS last_sender_id,
+               (SELECT u.name FROM chat_messages x JOIN users u ON u.id=x.sender_id
+                 WHERE x.chat_id=c.id AND x.id>m.history_after_id
+                 AND x.id NOT IN (
+                     SELECT d.message_id FROM chat_message_deletions d
+                     WHERE d.chat_id=c.id AND d.user_id=m.user_id
+                 ) ORDER BY x.id DESC LIMIT 1) AS last_sender_name,
+               (SELECT recalled_at FROM chat_messages x WHERE x.chat_id=c.id AND x.id>m.history_after_id
+                 AND x.id NOT IN (
+                     SELECT d.message_id FROM chat_message_deletions d
+                     WHERE d.chat_id=c.id AND d.user_id=m.user_id
+                 ) ORDER BY id DESC LIMIT 1) AS last_recalled_at,
                (SELECT count(*) FROM chat_messages x
                  WHERE x.chat_id=c.id AND x.id>max(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
                    AND x.id NOT IN (
@@ -179,8 +197,10 @@ def chat_messages(
     return [
         dict(row)
         for row in db.execute(
-            """SELECT m.id,m.sender_id,u.name AS sender_name,m.body,m.created_at,
-                      a.filename AS attachment_filename
+            """SELECT m.id,m.sender_id,u.name AS sender_name,
+                      CASE WHEN m.recalled_at IS NULL OR m.sender_id=? THEN m.body ELSE '' END AS body,
+                      CASE WHEN m.recalled_at IS NULL THEN a.filename END AS attachment_filename,
+                      m.created_at,m.recalled_at
                FROM chat_messages m JOIN users u ON u.id=m.sender_id
                LEFT JOIN chat_message_attachments a ON a.message_id=m.id
                WHERE m.chat_id=? AND m.id>?
@@ -189,7 +209,7 @@ def chat_messages(
                      WHERE chat_id=? AND user_id=?
                  )
                ORDER BY m.id LIMIT 200""",
-            (chat_id, max(after, member["history_after_id"]), chat_id, user["id"]),
+            (user["id"], chat_id, max(after, member["history_after_id"]), chat_id, user["id"]),
         )
     ]
 
@@ -203,12 +223,35 @@ def download_chat_attachment(
     row = db.execute(
         """SELECT a.filename,a.content FROM chat_message_attachments a
            JOIN chat_messages m ON m.id=a.message_id
-           WHERE m.id=? AND m.chat_id=? AND m.id>?
+           WHERE m.id=? AND m.chat_id=? AND m.id>? AND m.recalled_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM chat_message_deletions d
                              WHERE d.chat_id=m.chat_id AND d.message_id=m.id AND d.user_id=?)""",
         (message_id, chat_id, member["history_after_id"], user["id"]),
     ).fetchone()
     return attachment_response(row, preview)
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/recall")
+def recall_chat_message(
+    chat_id: int, message_id: int, user=Depends(student), db=write_db
+):
+    """发送者可在 2 分钟内撤回自己发送的群聊消息，撤回后所有成员只看到占位提示。"""
+    _, member = require_membership(db, chat_id, user["id"])
+    message = db.execute(
+        """SELECT id,sender_id,created_at,recalled_at FROM chat_messages
+           WHERE id=? AND chat_id=? AND id>?""",
+        (message_id, chat_id, member["history_after_id"]),
+    ).fetchone()
+    if not message:
+        raise HTTPException(404, "消息不存在")
+    if message["sender_id"] != user["id"]:
+        raise HTTPException(403, "只能撤回自己发送的消息")
+    if message["recalled_at"]:
+        return {"ok": True}
+    if recall_blocked(message["created_at"]):
+        raise HTTPException(400, "已超过 2 分钟，无法撤回")
+    db.execute("UPDATE chat_messages SET recalled_at=? WHERE id=?", (now(), message_id))
+    return {"ok": True}
 
 
 @router.delete("/chats/{chat_id}/messages/{message_id}")

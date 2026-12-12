@@ -71,8 +71,10 @@ def group_targets(chat, kind):
 TRIGGERS = [
     trigger("dm", "INSERT", "messages", "VALUES(new.sender_id,'dm.changed',new.recipient_id),(new.recipient_id,'dm.changed',new.sender_id)"),
     trigger("dm_read", "UPDATE", "messages", "VALUES(new.recipient_id,'inbox.changed',0)", "new.is_read<>old.is_read"),
+    trigger("dm_recall", "UPDATE", "messages", "VALUES(new.sender_id,'dm.changed',new.recipient_id),(new.recipient_id,'dm.changed',new.sender_id)", "new.recalled_at IS NOT NULL AND old.recalled_at IS NULL"),
     trigger("dm_delete", "INSERT", "message_deletions", "SELECT new.user_id,'dm.info_changed',CASE WHEN sender_id=new.user_id THEN recipient_id ELSE sender_id END FROM messages WHERE id=new.message_id"),
     trigger("group_message", "INSERT", "chat_messages", group_targets("new.chat_id", "group.changed")),
+    trigger("group_recall", "UPDATE", "chat_messages", group_targets("new.chat_id", "group.changed"), "new.recalled_at IS NOT NULL AND old.recalled_at IS NULL"),
     trigger("group_delete", "INSERT", "chat_message_deletions", "VALUES(new.user_id,'group.info_changed',new.chat_id)"),
     trigger("group_read", "UPDATE", "chat_members", "VALUES(new.user_id,'inbox.changed',0)", "new.last_read_id<>old.last_read_id"),
     trigger("group_status", "UPDATE", "group_chats", group_targets("new.id", "group.info_changed")),
