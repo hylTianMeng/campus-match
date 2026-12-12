@@ -6,7 +6,8 @@ from fastapi import HTTPException
 
 from .db import now
 
-TOPIC_CATEGORIES = {"课程项目", "学科竞赛"}
+TOPIC_CATEGORIES = {"课程项目", "学科竞赛", "学术科研", "兴趣活动", "公益实践"}
+PERIOD_REQUIRED_CATEGORIES = {"课程项目", "学科竞赛"}
 
 
 def normalize_topic_part(value: str) -> str:
@@ -48,7 +49,7 @@ def resolve_post_topic(
     period = (period or "").strip()
     if category not in TOPIC_CATEGORIES:
         if topic_id is not None or name or period:
-            raise HTTPException(422, "只有课程项目和学科竞赛招募可以关联主题")
+            raise HTTPException(422, "该分类暂不支持关联主题")
         return None
 
     if topic_id is not None:
@@ -62,10 +63,18 @@ def resolve_post_topic(
             raise HTTPException(409, "该主题已归档，请选择其他主题")
         return topic["id"]
 
-    if not name and not period and not required:
-        return None
-    if not name or not period:
-        raise HTTPException(422, "请填写主题名称和学期/届次")
+    if category in PERIOD_REQUIRED_CATEGORIES:
+        if not name and not period and not required:
+            return None
+        if not name or not period:
+            raise HTTPException(422, "请填写主题名称和学期/届次")
+    else:
+        if not name and not period and not required:
+            return None
+        if not name:
+            raise HTTPException(422, "请填写主题名称")
+        if period:
+            raise HTTPException(422, "该分类主题无需填写学期或届次")
 
     normalized_name, normalized_period = topic_key(name, period)
     topic = db.execute(
