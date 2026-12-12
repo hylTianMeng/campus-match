@@ -236,7 +236,7 @@ def posts(
     request: Request,
     q: str = Query("", max_length=MAX_QUERY_LENGTH),
     category: str = "",
-    tag: str = "",
+    tag: list[str] = Query(default=[]),
     sort: str = "",
     public_only: bool = False,
     limit: int = Query(100, ge=1, le=100),
