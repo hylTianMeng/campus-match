@@ -100,7 +100,9 @@ export function TopicManager() {
 
   return (
     <>
-      <Header title="主题管理" sub="人工整理相似主题。合并会迁移招募关联，归档会保留历史记录。"><button className="btn" onClick={() => setCreating(true)}>创建主题</button><Link className="btn secondary" to="/admin/organizers">组织者与主题审核</Link></Header>
+      <Header title="主题管理" sub="人工整理相似主题。合并会迁移招募关联，归档会保留历史记录。">
+        <button className="btn" onClick={() => setCreating(true)}>创建主题</button>
+      </Header>
       {creating && <CreateTopic onClose={() => setCreating(false)} onSaved={() => { setCreating(false); topics.refresh(); toast('主题已创建'); }} />}
       <ErrorNote error={error} />
       <LoadState {...topics} retry={topics.refresh} />

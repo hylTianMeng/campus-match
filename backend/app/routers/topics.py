@@ -30,8 +30,7 @@ def _visible_posts_sql(is_admin: bool) -> tuple[str, list[int]]:
     )
 
 
-def _topic_counts(db, category: str, user):
-    is_admin = bool(user and user["is_admin"])
+def _topic_counts(db, category: str, is_admin: bool):
     visibility, parameters = _visible_posts_sql(is_admin)
     rows = db.execute(
         "SELECT p.topic_id,count(DISTINCT p.id) AS recruitment_count,"
@@ -47,11 +46,10 @@ def _topic_counts(db, category: str, user):
     return {row["topic_id"]: dict(row) for row in rows}
 
 
-def _heat_counts(db, category: str, period: str, user):
+def _heat_counts(db, category: str, period: str, is_admin: bool):
     duration_hours = 24 if period == "day" else 24 * 7
     tau_hours = duration_hours
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=duration_hours)).isoformat()
-    is_admin = bool(user and user["is_admin"])
     visibility, parameters = _visible_posts_sql(is_admin)
     posts = db.execute(
         "SELECT p.id,p.topic_id,p.created_at FROM posts p JOIN topics t ON t.id=p.topic_id "
@@ -118,14 +116,16 @@ def list_topics(
     category: str = Query(...),
     period: str = Query("week", pattern="^(day|week)$"),
     for_posting: bool = False,
+    public_only: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
 ):
     if category not in TOPIC_CATEGORIES:
         raise HTTPException(422, "该分类暂不支持主题专区")
-    summaries = _topic_counts(db, category, user)
+    include_private = bool(user and user["is_admin"] and not public_only)
+    summaries = _topic_counts(db, category, include_private)
     use_heat = category == "学科竞赛" and not for_posting
-    heat = _heat_counts(db, category, period, user) if use_heat else {}
+    heat = _heat_counts(db, category, period, include_private) if use_heat else {}
     topics = db.execute(
         "SELECT * FROM topics WHERE category=? AND status='active' ORDER BY name,period,id",
         (category,),

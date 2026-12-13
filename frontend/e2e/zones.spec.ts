@@ -43,7 +43,7 @@ function makePost(
   };
 }
 
-test('topic zones show public recruitment without a topic', async ({ page }) => {
+test('course zone shows public recruitment without a topic', async ({ page }) => {
   await page.route('**/api/topics?*', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/posts?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
@@ -58,10 +58,58 @@ test('topic zones show public recruitment without a topic', async ({ page }) => 
   await page.goto('/#/zone/course-projects');
   const list = page.getByRole('region', { name: '未关联主题的招募' });
   await expect(list.getByRole('heading', { name: '课程项目无主题招募' })).toBeVisible();
-  await page.getByRole('navigation', { name: '五大分区导航' }).getByRole('link', { name: '学科竞赛' }).click();
-  await expect(list.getByRole('heading', { name: '学科竞赛无主题招募' })).toBeVisible();
-  await expect(list.getByRole('heading', { name: '课程项目无主题招募' })).toHaveCount(0);
   await expect(page.getByText('这个专区还没有正在招募的帖子')).toHaveCount(0);
+});
+
+test('competition topics stay above a single recruitment list when sorting', async ({ page }) => {
+  const topics = [
+    { id: 11, name: '新工科创新赛', period: '2026年秋季学期', recruitment_count: 4, open_positions: 7 },
+    { id: 12, name: '校园创意赛', period: '2026年寒假', recruitment_count: 2, open_positions: 3 },
+    { id: 13, name: '下届数据挑战赛', period: '2027年春季学期', recruitment_count: 0, certification: 'platform' },
+    { id: 14, name: '空白未认证主题', period: '2026年寒假', recruitment_count: 0 },
+  ];
+  await page.route('**/api/topics?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('public_only')).toBe('true');
+    if (params.get('for_posting') === 'true') return route.fulfill({ json: topics });
+    expect(params.get('period')).toBe('week');
+    return route.fulfill({ json: [{ ...topics[1], recruitment_count: 1, open_positions: 1 }] });
+  });
+  await page.route('**/api/posts?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('public_only')).toBe('true');
+    expect(params.has('unthemed_only')).toBeFalsy();
+    const first = { ...makePost(1, '学科竞赛', '已关联赛事的招募', '2026-12-04', '2026-12-20'),
+      topic_id: 11, topic_name: topics[0].name };
+    const second = makePost(2, '学科竞赛', '独立竞赛招募', '2026-12-03', '2026-12-19');
+    const items = params.get('offset') === '20'
+      ? [makePost(21, '学科竞赛', '下一页的招募', '2026-12-01', '2026-12-30')]
+      : params.get('sort') === 'deadline' ? [second, first] : [first, second];
+    return route.fulfill({ json: { items, total: 21 } });
+  });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/#/zone/competitions');
+  const directory = page.getByRole('region', { name: '赛事主题' });
+  const recruitment = page.getByRole('region', { name: /^正在招募/ });
+  const cards = directory.getByRole('heading', { level: 3 });
+  await expect(cards).toHaveText(['新工科创新赛', '校园创意赛', '下届数据挑战赛']);
+  await expect(directory.getByText('暂无招募')).toBeVisible();
+  await expect(recruitment.getByRole('heading', { level: 3 })).toHaveText(['已关联赛事的招募', '独立竞赛招募']);
+  await expect(recruitment.getByRole('link', { name: '新工科创新赛', exact: true })).toHaveAttribute('href', '#/topic/11');
+  expect(await directory.evaluate((element) =>
+    Boolean(element.compareDocumentPosition(document.querySelector('#competition-recruitment')!) & Node.DOCUMENT_POSITION_FOLLOWING),
+  )).toBeTruthy();
+  await page.getByLabel('主题排序').selectOption('heat');
+  await expect(cards).toHaveText(['校园创意赛', '新工科创新赛', '下届数据挑战赛']);
+  await expect(directory.getByText('2 条正在招募')).toBeVisible();
+  await expect(directory.getByText('剩余 3 个名额')).toBeVisible();
+  await page.getByRole('button', { name: '查看在招帖子' }).click();
+  await expect(recruitment.getByRole('heading', { level: 2 })).toBeFocused();
+  await recruitment.getByRole('button', { name: '下一页' }).click();
+  await expect(recruitment.getByRole('heading', { name: '下一页的招募' })).toBeVisible();
+  await page.getByLabel('招募排序').selectOption('deadline');
+  await expect(recruitment.getByRole('heading', { level: 3 })).toHaveText(['独立竞赛招募', '已关联赛事的招募']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('three category zones browse public posts, summarize demand and share navigation', async ({

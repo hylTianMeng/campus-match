@@ -69,3 +69,29 @@ test('mobile navigation, notices and form errors remain reachable', async ({ pag
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(logout).toBeFocused();
 });
+
+test('classmate search and card actions stay usable at mobile and desktop widths', async ({ page }) => {
+  await login(page, 'chen');
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/#/people');
+
+  const search = page.getByRole('search', { name: '搜索同学' });
+  await search.getByLabel('技能或兴趣').fill('摄影');
+  await search.getByRole('button', { name: '搜索同学', exact: true }).click();
+  const classmate = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '周映雪' }) });
+  await expect(classmate.getByRole('link', { name: '查看主页' })).toBeVisible();
+  await expect(classmate.getByRole('link', { name: '发私信' })).toHaveAttribute('href', /#\/chats\?peer=\d+/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await search.getByLabel('搜索同学昵称').fill('这是一条没有结果的搜索');
+  await search.getByRole('button', { name: '搜索同学', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '没有符合条件的同学' })).toBeVisible();
+  await search.getByRole('button', { name: '清空', exact: true }).click();
+  await expect(search.getByLabel('搜索同学昵称')).toHaveValue('');
+  await expect(search.getByLabel('技能或兴趣')).toHaveValue('');
+  await expect(classmate).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await classmate.getByRole('link', { name: '查看主页' }).click();
+  await expect(page.getByRole('heading', { name: '周映雪', exact: true })).toBeVisible();
+});

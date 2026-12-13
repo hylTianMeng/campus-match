@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, useData, write } from '../api';
 import { useSession } from '../context';
 import type { TopicPageData, TopicSummary } from '../types';
 import { sameTopicPeriod, TopicPeriodInput } from '../components/TopicPeriodInput';
-import { Badge, Header, Field, ErrorNote, LoadState, Modal, Empty } from '../components/ui';
+import { Badge, Header, Field, ErrorNote, LoadState, Modal, Empty, date } from '../components/ui';
 
 interface IdentityRequest {
   id: number;
@@ -626,12 +626,17 @@ type ClaimImpact = { approved: ClaimRequest; competing: ClaimRequest[] };
 
 export function OrganizerAdmin() {
   const data = useData<OrganizerAdminData>('/admin/organizers');
-  const [view, setView] = useState<'pending' | 'history' | 'identities'>('pending');
+  const [params] = useSearchParams();
+  const requestedView = params.get('view');
+  const view = requestedView === 'history' || requestedView === 'identities' ? requestedView : 'pending';
+  const [identityStatus, setIdentityStatus] = useState('all');
+  const { toast } = useSession();
   const [operation, setOperation] = useState<{
     path: string;
     label: string;
     approve?: boolean;
     claimImpact?: ClaimImpact;
+    identity?: Organizer;
   }>();
   const [reason, setReason] = useState('');
   const [validDays, setValidDays] = useState(365);
@@ -644,6 +649,10 @@ export function OrganizerAdmin() {
   const pendingCount = data.data
     ? [...data.data.requests, ...data.data.claims, ...data.data.merges].filter((item) => item.status === 'pending').length
     : undefined;
+  const identities = view === 'identities' ? (data.data?.organizers ?? [])
+    .filter((identity) => identityStatus === 'all' || identity.active === (identityStatus === 'active'))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.expires_at.localeCompare(b.expires_at))
+    : [];
   const claimsByTopic = new Map<number, ClaimRequest[]>();
   for (const claim of claims) {
     const group = claimsByTopic.get(claim.topic_id);
@@ -651,11 +660,14 @@ export function OrganizerAdmin() {
     else claimsByTopic.set(claim.topic_id, [claim]);
   }
 
-  function choose(path: string, label: string, approve?: boolean, claimImpact?: ClaimImpact) {
+  function choose(path: string, label: string, approve?: boolean, details?: {
+    claimImpact?: ClaimImpact;
+    identity?: Organizer;
+  }) {
     setReason('');
     setValidDays(365);
     setError('');
-    setOperation({ path, label, approve, claimImpact });
+    setOperation({ path, label, approve, ...details });
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -674,6 +686,7 @@ export function OrganizerAdmin() {
           ? { valid_days: validDays }
           : {}),
       });
+      if (operation.identity) toast(operation.path.endsWith('/revoke') ? '已撤销组织者身份' : '已更新身份有效期');
       setOperation(undefined);
       data.refresh();
     } catch (e) {
@@ -689,22 +702,21 @@ export function OrganizerAdmin() {
   return (
     <>
       <Header
-        title="组织者与主题审核"
-        sub="审核组织者身份、主题接管及合并申请。"
+        title="组织者审核"
+        sub="处理组织者身份、主题接管和合并申请。"
       >
         <button className="btn secondary" disabled={data.loading} onClick={data.refresh}>刷新列表</button>
-        <Link className="btn secondary" to="/admin/topics">
-          主题管理
-        </Link>
       </Header>
-      <div className="tabs" role="group" aria-label="审核视图">
-        <button className={view === 'pending' ? 'active' : ''} aria-pressed={view === 'pending'}
-          onClick={() => setView('pending')}>待审核{pendingCount !== undefined && '（' + pendingCount + '）'}</button>
-        <button className={view === 'history' ? 'active' : ''} aria-pressed={view === 'history'}
-          onClick={() => setView('history')}>审核历史</button>
-        <button className={view === 'identities' ? 'active' : ''} aria-pressed={view === 'identities'}
-          onClick={() => setView('identities')}>身份有效期</button>
-      </div>
+      <nav className="tabs organizer-admin-views" aria-label="审核视图">
+        <Link to="/admin/organizers" className={view === 'pending' ? 'active' : ''}
+          aria-current={view === 'pending' ? 'page' : undefined}>
+          待审核{pendingCount !== undefined && '（' + pendingCount + '）'}
+        </Link>
+        <Link to="?view=history" className={view === 'history' ? 'active' : ''}
+          aria-current={view === 'history' ? 'page' : undefined}>审核历史</Link>
+        <Link to="?view=identities" className={view === 'identities' ? 'active' : ''}
+          aria-current={view === 'identities' ? 'page' : undefined}>身份有效期</Link>
+      </nav>
       <LoadState {...data} retry={data.refresh} />
       <ErrorNote error={operation ? undefined : error} />
       {data.data && view !== 'identities' && !requests.length && !claims.length && !merges.length && (
@@ -751,35 +763,46 @@ export function OrganizerAdmin() {
           </article>
         ))}
       </section>}
-      {view === 'identities' && data.data && <section className="panel">
-        <h2>组织者有效期管理</h2>
-        {!data.data.organizers.length && <p className="muted">暂无可调整的组织者身份。</p>}
-        {data.data.organizers.map((o) => (
-          <div className="between" key={o.id}>
-            <p>
-              {o.name} · {o.organization} · {o.title}
-              <br />
-              {o.active ? '有效' : '已到期'} ·
-              有效期至：{new Date(o.expires_at).toLocaleString('zh-CN')}
-            </p>
-            <button
-              className="btn secondary"
-              onClick={() =>
-                choose('/admin/organizer-identities/' + o.id + '/validity', '调整组织者身份有效期')
-              }
-            >
-              调整有效期
-            </button>
-            <button
-              className="btn secondary"
-              onClick={() =>
-                choose('/admin/organizer-identities/' + o.id + '/revoke', '撤销组织者身份')
-              }
-            >
-              撤销身份
-            </button>
-          </div>
-        ))}
+      {view === 'identities' && data.data && <section className="panel identity-panel" aria-labelledby="identity-heading">
+        <div className="identity-panel-heading">
+          <h2 id="identity-heading">组织者身份</h2>
+          {!!data.data.organizers.length && (
+            <select aria-label="筛选身份状态" value={identityStatus} onChange={(e) => setIdentityStatus(e.target.value)}>
+              <option value="all">全部状态</option>
+              <option value="active">有效</option>
+              <option value="expired">已到期</option>
+            </select>
+          )}
+        </div>
+        {identities.length ? (
+          <ul className="identity-list">
+            {identities.map((identity) => (
+              <li key={identity.id} className="identity-row">
+                <div>
+                  <div className="identity-name">
+                    <h3>{identity.name}</h3>
+                    <Badge color={identity.active ? 'green' : 'gray'}>{identity.active ? '有效' : '已到期'}</Badge>
+                  </div>
+                  <p className="muted">{identity.organization} · {identity.title}</p>
+                </div>
+                <div className="identity-expiry">
+                  <span className="muted small">到期时间</span>
+                  <time dateTime={identity.expires_at}>{date(identity.expires_at)}</time>
+                </div>
+                <div className="identity-actions">
+                  <button className="btn secondary" onClick={() => choose(
+                    '/admin/organizer-identities/' + identity.id + '/validity',
+                    '调整组织者身份有效期', undefined, { identity },
+                  )}>调整有效期</button>
+                  <button className="btn danger" onClick={() => choose(
+                    '/admin/organizer-identities/' + identity.id + '/revoke',
+                    '撤销组织者身份', undefined, { identity },
+                  )}>撤销身份</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="muted">{data.data.organizers.length ? '当前筛选下没有组织者身份。' : '暂无可调整的组织者身份。'}</p>}
       </section>}
       {view !== 'identities' && !!claims.length && <section className="panel">
         <h2>主题接管申请</h2>
@@ -803,7 +826,7 @@ export function OrganizerAdmin() {
                     <div className="actions">
                       <button className="btn" onClick={() => choose(
                         '/admin/topic-claim-requests/' + claim.id + '/review', '通过主题接管申请', true,
-                        { approved: claim, competing: group.filter((other) => other.id !== claim.id) },
+                        { claimImpact: { approved: claim, competing: group.filter((other) => other.id !== claim.id) } },
                       )}>通过</button>
                       <button className="btn secondary" onClick={() => choose(
                         '/admin/topic-claim-requests/' + claim.id + '/review', '驳回主题接管申请', false,
@@ -868,6 +891,12 @@ export function OrganizerAdmin() {
       {operation && (
         <Modal title={operation.label} onClose={() => !busy && setOperation(undefined)}>
           <form className="topic-info-form" onSubmit={submit}>
+            {operation.identity && (
+              <div className="notice">
+                <strong>{operation.identity.name} · {operation.identity.organization}</strong>
+                <p>{operation.identity.title} · 当前到期时间 <time dateTime={operation.identity.expires_at}>{date(operation.identity.expires_at)}</time></p>
+              </div>
+            )}
             {operation.claimImpact && (
               <div className="notice">
                 <p>通过后，「{operation.claimImpact.approved.organization}」将成为「{operation.claimImpact.approved.topic_name}」的负责组织。</p>
@@ -907,7 +936,7 @@ export function OrganizerAdmin() {
               />
             </Field>
             <ErrorNote error={error} />
-            <button className="btn" disabled={busy}>
+            <button className={operation.path.endsWith('/revoke') ? 'btn danger' : 'btn'} disabled={busy}>
               确认
             </button>
           </form>

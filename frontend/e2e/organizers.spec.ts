@@ -36,20 +36,39 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     const identityApplication = owner.getByRole('article').filter({ hasText: '端到端测试课程团队 · 助教' });
     await expect(identityApplication.getByText('待审核', { exact: true })).toBeVisible();
     await login(admin, 'lin');
-    await admin.goto('/#/admin/organizers');
+    await admin.setViewportSize({ width: 320, height: 800 });
+    await admin.getByRole('link', { name: '后台', exact: true }).click();
+    const adminNav = admin.getByRole('navigation', { name: '管理功能' });
+    const reviewLink = adminNav.getByRole('link', { name: '组织者审核', exact: true });
+    await expect(reviewLink).toBeInViewport({ ratio: 1 });
+    await reviewLink.click();
+    await expect(reviewLink).toHaveAttribute('aria-current', 'page');
+    await expect(admin.getByRole('link', { name: '待审核（1）', exact: true })).toBeVisible();
     await admin.getByRole('button', { name: '通过', exact: true }).click();
     dialog = admin.getByRole('dialog');
     await dialog.getByLabel('身份有效天数（从本次操作起）').fill('30');
     await dialog.getByLabel('审核 / 操作原因').fill('已核实官方团队身份');
     await dialog.getByRole('button', { name: '确认', exact: true }).click();
     await expect(dialog).not.toBeVisible();
-    await admin.getByRole('button', { name: '身份有效期', exact: true }).click();
+    await admin.getByRole('link', { name: '身份有效期', exact: true }).click();
+    await expect(admin).toHaveURL(/#\/admin\/organizers\?view=identities$/);
+    await admin.reload();
+    const identity = admin.getByRole('listitem').filter({ hasText: '端到端测试课程团队' });
+    await expect(identity.getByText('有效', { exact: true })).toBeVisible();
+    const identityStatus = admin.getByRole('combobox', { name: '筛选身份状态' });
+    await identityStatus.selectOption('expired');
+    await expect(identity).toHaveCount(0);
+    await identityStatus.selectOption('active');
+    await expect(identity).toBeVisible();
+    expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await admin.getByRole('button', { name: '调整有效期', exact: true }).click();
     dialog = admin.getByRole('dialog');
+    await expect(dialog.getByText(/端到端测试课程团队/)).toBeVisible();
     await dialog.getByLabel('身份有效天数（从本次操作起）').fill('90');
     await dialog.getByLabel('审核 / 操作原因').fill('调整本学期身份有效期');
     await dialog.getByRole('button', { name: '确认', exact: true }).click();
     await expect(dialog).not.toBeVisible();
+    await admin.setViewportSize({ width: 1280, height: 800 });
     await owner.reload();
     await expect(mainNav.getByRole('link')).toHaveCount(5);
     await expect(workbenchLink).toHaveAttribute('aria-current', 'page');
@@ -176,7 +195,7 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     await expect(owner.getByRole('button', { name: /申请接管/ })).toHaveCount(0);
 
     await admin.goto('/#/admin/organizers');
-    await expect(admin.getByRole('button', { name: /待审核/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(admin.getByRole('link', { name: /待审核/ })).toHaveAttribute('aria-current', 'page');
     await admin.getByRole('button', { name: '刷新列表', exact: true }).click();
     const chosenClaim = admin.getByRole('article').filter({ hasText: '负责组织线下招募' });
     await expect(admin.getByText('2 条待审核申请')).toBeVisible();
@@ -187,7 +206,7 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     await dialog.getByRole('button', { name: '确认', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await expect(admin.getByText('全部申请已处理')).toBeVisible();
-    await admin.getByRole('button', { name: '审核历史' }).click();
+    await admin.getByRole('link', { name: '审核历史' }).click();
     await expect(admin.getByText('审核说明：该主题已由另一申请接管', { exact: true })).toBeVisible();
 
     for (const identity of workbench.identities) {
