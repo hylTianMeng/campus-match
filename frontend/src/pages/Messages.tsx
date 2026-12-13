@@ -94,8 +94,11 @@ function Notices() {
   }
   return (
     <>
-      <div className="chathead between">
-        <h3>系统通知</h3>
+      <div className="chathead notice-head between">
+        <div className="notice-heading">
+          <Link className="btn secondary notice-back" to="/chats">返回会话</Link>
+          <h3>系统通知</h3>
+        </div>
         {hasUnread && (
           <div className="actions">
             <button className="link" disabled={busy} onClick={() => setConfirmAll(true)}>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useSession } from '../context';
 export const date = (value: string) =>
@@ -164,13 +164,20 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current!;
+    const trigger = document.activeElement;
     el.showModal();
-    return () => el.close();
+    return () => {
+      el.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, []);
   return (
-    <dialog ref={ref} aria-labelledby={id} onCancel={onClose}>
+    <dialog ref={ref} aria-labelledby={id} onCancel={(event) => {
+      event.preventDefault();
+      onClose();
+    }}>
       <div className="modalhead">
         <h2 id={id}>{title}</h2>
         <button type="button" className="close" onClick={onClose} aria-label="关闭弹窗">

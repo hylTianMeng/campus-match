@@ -131,7 +131,7 @@ test('discover restores query filters from URL and preserves them through naviga
 
   await page.goto('/#/discover?q=算法&category=课程项目&tag=零基础友好&sort=deadline');
   await expect(page.getByLabel('招募关键词')).toHaveValue('算法');
-  await expect(page.getByLabel('招募标签')).toHaveValue('零基础友好');
+  await expect(page.getByRole('button', { name: '零基础友好', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '课程项目', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('排序')).toHaveValue('deadline');
   await expect(page.getByRole('link', { name: '算法协作招募' })).toBeVisible();
@@ -174,7 +174,7 @@ test('discover appends pages and resets them when the sort changes', async ({ pa
   await expect(page.getByLabel('排序')).toHaveValue('relevance');
   await expect(page.getByText('已展示 1 条，共 2 条')).toBeVisible();
   await page.getByRole('button', { name: '加载更多' }).click();
-  await expect(page.getByText('已展示 2 条，共 2 条')).toBeVisible();
+  await expect(page.getByText('共 2 条', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: '算法协作招募' })).toBeVisible();
   await expect(page.getByRole('link', { name: '第二页的招募' })).toBeVisible();
   await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0);
@@ -195,9 +195,11 @@ test('discover applies spelling correction only after the user chooses it', asyn
     return route.fulfill({ json: { items, total: items.length } });
   });
 
+  await page.setViewportSize({ width: 320, height: 780 });
   await page.goto('/#/discover?q=pythno&category=课程项目&sort=deadline');
   const correction = page.getByRole('button', { name: '是否想搜 Python？' });
   await expect(correction).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await expect(page.getByLabel('招募关键词')).toHaveValue('pythno');
   await correction.click();
   await expect(page.getByLabel('招募关键词')).toHaveValue('Python');

@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, useData, write } from '../api';
 import { useSession } from '../context';
 import type { TopicPageData, TopicSummary } from '../types';
 import { sameTopicPeriod, TopicPeriodInput } from '../components/TopicPeriodInput';
-import { Header, Field, ErrorNote, LoadState, Modal, Empty } from '../components/ui';
+import { Badge, Header, Field, ErrorNote, LoadState, Modal, Empty, date } from '../components/ui';
 
 interface IdentityRequest {
   id: number;
@@ -30,11 +30,13 @@ interface MergeRequest {
   statement: string;
   status: string;
   reason: string;
+  created_at: string;
 }
 interface Organizer {
   id: number;
   name?: string;
   organization: string;
+  organization_key: string;
   title: string;
   expires_at: string;
   active: boolean;
@@ -50,12 +52,12 @@ interface ClaimRequest {
   statement: string;
   status: string;
   reason: string;
+  created_at: string;
 }
 interface OrganizerHome {
-  active: boolean;
   identities: Organizer[];
   requests: IdentityRequest[];
-  topics: TopicSummary[];
+  topics: (TopicSummary & { organization_key: string })[];
   merges: MergeRequest[];
   claims: ClaimRequest[];
 }
@@ -72,11 +74,35 @@ const statusText: Record<string, string> = {
   rejected: '未通过',
 };
 
-export function TopicBadge({ topic }: { topic: TopicSummary }) {
-  const label = topic.certification === 'platform' ? '✓ 平台认证'
-    : topic.certification === 'organizer' ? '✓ 组织方认证' : '';
-  const text = [label, topic.organization].filter(Boolean).join(' · ');
-  return text ? <span className="tag">{text}</span> : null;
+const certificationText = { platform: '平台认证', organizer: '组织方认证', '': '暂无认证' };
+
+export function TopicBadge({ topic, showOrganization = true }: { topic: TopicSummary; showOrganization?: boolean }) {
+  if (!topic.certification && !(showOrganization && topic.organization)) return null;
+  return (
+    <span className="topic-badges">
+      {topic.certification && <span className="tag">✓ {certificationText[topic.certification]}</span>}
+      {showOrganization && topic.organization && <span className="tag">{topic.organization}</span>}
+    </span>
+  );
+}
+
+function RequestStatus({ status }: { status: string }) {
+  return (
+    <Badge color={status === 'pending' ? 'amber' : status === 'approved' ? 'green' : 'gray'}>
+      {statusText[status]}
+    </Badge>
+  );
+}
+
+function IdentityEvidence({ request }: { request: IdentityRequest }) {
+  return (
+    <div className="actions">
+      {request.proof_url && <a href={request.proof_url} target="_blank" rel="noreferrer">查看证明链接</a>}
+      {request.filename && (
+        <a href={'/api/organizer/requests/' + request.id + '/proof'}>下载证明：{request.filename}</a>
+      )}
+    </div>
+  );
 }
 
 async function encodeFile(file: File) {
@@ -88,13 +114,11 @@ async function encodeFile(file: File) {
   return { filename: file.name, content_base64: btoa(binary) };
 }
 
-export function Organizers() {
-  const home = useData<OrganizerHome>('/organizer');
+function ApplyIdentity({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { toast } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [proof, setProof] = useState<File>();
-  const [create, setCreate] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -107,9 +131,7 @@ export function Organizers() {
         proof: proof ? await encodeFile(proof) : null,
       });
       toast('身份申请已提交');
-      form.reset();
-      setProof(undefined);
-      home.refresh();
+      onSaved();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -117,120 +139,125 @@ export function Organizers() {
     }
   }
   return (
+    <Modal title="申请组织者身份" onClose={() => !busy && onClose()}>
+      <form onSubmit={submit} className="topic-info-form">
+        <Field label="组织名称"><input name="organization" required maxLength={100} /></Field>
+        <Field label="职务 / 身份"><input name="title" required maxLength={100} /></Field>
+        <Field label="申请说明"><textarea name="statement" required maxLength={3000} /></Field>
+        <p className="small muted">请至少提供一项证明。证明仅本人和管理员可查看。</p>
+        <Field label="证明链接"><input name="proof_url" type="url" maxLength={1000} /></Field>
+        <Field label="证明附件（PDF、DOCX、图片或 TXT，最多 5 MB）">
+          <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+            onChange={(e) => setProof(e.target.files?.[0])} />
+        </Field>
+        <ErrorNote error={error} />
+        <button className="btn" disabled={busy}>{busy ? '提交中…' : '提交申请'}</button>
+      </form>
+    </Modal>
+  );
+}
+
+export function Organizers() {
+  const home = useData<OrganizerHome>('/organizer');
+  const data = home.data;
+  const [applying, setApplying] = useState(false);
+  const [creatingFor, setCreatingFor] = useState<Organizer>();
+  const identities = [...(data?.identities ?? [])].sort((a, b) => Number(b.active) - Number(a.active));
+  const applications = data ? [
+    ...data.requests.map((request) => ({ kind: 'identity' as const, request })),
+    ...data.claims.map((request) => ({ kind: 'claim' as const, request })),
+    ...data.merges.map((request) => ({ kind: 'merge' as const, request })),
+  ].sort((a, b) => (
+    Number(b.request.status === 'pending') - Number(a.request.status === 'pending')
+    || b.request.created_at.localeCompare(a.request.created_at)
+  )) : [];
+
+  return (
     <>
-      <Header title="组织者与主题" sub="申请组织者身份，创建或管理所属组织的官方主题。" />
+      <Header title="组织者工作台">
+        <button className="btn" onClick={() => setApplying(true)}>申请组织者身份</button>
+      </Header>
       <LoadState {...home} retry={home.refresh} />
-      <ErrorNote error={error} />
-      {home.data && (
-        <>
-          <section className="panel">
-            <h2>组织者身份</h2>
-            {home.data.identities.map((identity) => (
-              <p key={identity.id}>
-                {identity.organization} · {identity.title} · {identity.revoked_at ? '已撤销' : identity.active ? '有效' : '已到期'}
-                <br />
-                有效期至 {new Date(identity.expires_at).toLocaleString('zh-CN')}
-              </p>
-            ))}
-            <p className="muted">可分别申请多个组织的身份。证明链接和附件仅本人及管理员可查看。</p>
-            <form onSubmit={submit} className="topic-info-form">
-              <Field label="组织名称">
-                <input name="organization" required maxLength={100} />
-              </Field>
-              <Field label="职务 / 身份">
-                <input name="title" required maxLength={100} />
-              </Field>
-              <Field label="申请说明">
-                <textarea name="statement" required maxLength={3000} />
-              </Field>
-              <Field label="证明链接（链接或附件至少提供一项）">
-                <input name="proof_url" type="url" maxLength={1000} />
-              </Field>
-              <Field label="证明附件（PDF、DOCX、图片或 TXT，最多 5 MB）">
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-                  onChange={(e) => setProof(e.target.files?.[0])}
-                />
-              </Field>
-              <button className="btn" disabled={busy}>
-                {busy ? '提交中…' : '提交身份申请'}
-              </button>
-            </form>
-            {home.data.requests.map((r) => (
-              <div className="notice" key={r.id}>
-                <b>
-                  {r.organization} · {r.title} · {statusText[r.status]}
-                </b>
-                <p>{r.statement}</p>
-                {r.reason && <p>审核说明：{r.reason}</p>}
-                {r.proof_url && (
-                  <a href={r.proof_url} target="_blank" rel="noreferrer">
-                    查看证明链接
-                  </a>
-                )}{' '}
-                {r.filename && (
-                  <a href={'/api/organizer/requests/' + r.id + '/proof'}>下载证明：{r.filename}</a>
-                )}
-              </div>
-            ))}
-          </section>
-          <section className="panel">
-            <div className="between">
-              <h2>所属组织的主题</h2>
-              <button className="btn" disabled={!home.data.active} onClick={() => setCreate(true)}>
-                创建官方主题
-              </button>
+      {data && (
+        <div className="panel-stack">
+          <section aria-labelledby="my-organizations">
+            <h2 id="my-organizations">我的组织</h2>
+            {!identities.length && <p className="notice">身份审核通过后，可在这里创建和管理该组织的主题。</p>}
+            <div className="organizer-grid">
+              {identities.map((identity) => {
+                const topics = data.topics.filter((topic) => topic.organization_key === identity.organization_key);
+                topics.sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active'));
+                return (
+                  <article className="panel organizer-card" key={identity.id}>
+                    <div className="between organizer-card-heading">
+                      <h3>{identity.organization}</h3>
+                      <Badge color={identity.active ? 'green' : 'gray'}>
+                        {identity.revoked_at ? '已撤销' : identity.active ? '有效' : '已到期'}
+                      </Badge>
+                    </div>
+                    <p className="small muted">{identity.title} · 有效期至 {new Date(identity.expires_at).toLocaleDateString('zh-CN')}</p>
+                    {identity.active && (
+                      <>
+                        {topics.length ? (
+                          <ul className="organizer-topic-list">
+                            {topics.map((topic) => (
+                              <li key={topic.id}>
+                                <Link to={'/topic/' + topic.id}>{topic.name}</Link>
+                                <span className="small muted">{[topic.category, topic.period, topic.status === 'archived' && '已归档'].filter(Boolean).join(' · ')}</span>
+                                <TopicBadge topic={topic} showOrganization={false} />
+                              </li>
+                            ))}
+                          </ul>
+                        ) : <p className="muted">该组织暂时没有主题。</p>}
+                        <button className="btn secondary" onClick={() => setCreatingFor(identity)}>创建官方主题</button>
+                      </>
+                    )}
+                  </article>
+                );
+              })}
             </div>
-            {!home.data.topics.length && (
-              <p className="muted">
-                所属组织暂时没有主题。
-              </p>
-            )}
-            {home.data.topics.map((t) => (
-              <p key={t.id}>
-                <Link to={'/topic/' + t.id}>
-                  {t.name} · {t.period}
-                </Link>{' '}
-                <TopicBadge topic={t} /> {t.status === 'archived' && '（已归档）'}
-              </p>
-            ))}
           </section>
-          <section className="panel">
-            <h2>我的主题接管申请</h2>
-            {!home.data.claims.length && <p className="muted">可在尚无负责组织的主题详情中申请接管。</p>}
-            {home.data.claims.map((claim) => (
-              <p key={claim.id}>
-                <Link to={'/topic/' + claim.topic_id}>{claim.topic_name} · {claim.period}</Link>
-                {' · '}{claim.organization} · {statusText[claim.status]}
-                {claim.reason && '：' + claim.reason}
-              </p>
-            ))}
+          <section className="panel" aria-labelledby="my-organizer-requests">
+            <h2 id="my-organizer-requests">我的申请</h2>
+            {!applications.length && <p className="muted">暂无身份、接管或合并申请。</p>}
+            {applications.map(({ kind, request }) => {
+              const type = kind === 'identity' ? '身份申请' : kind === 'claim' ? '主题接管' : '主题合并';
+              return (
+                <article className="organizer-request" key={kind + request.id}>
+                  <div className="between organizer-card-heading">
+                    <div>
+                      <span className="small muted">{type}</span>
+                      <h3>
+                        {kind === 'claim'
+                          ? <Link to={'/topic/' + request.topic_id}>{request.topic_name}{request.period && ' · ' + request.period}</Link>
+                          : kind === 'merge'
+                            ? <><Link to={'/topic/' + request.source_id}>{request.source_name}</Link> → <Link to={'/topic/' + request.target_id}>{request.target_name}</Link></>
+                            : <>{request.organization} · {request.title}</>}
+                      </h3>
+                    </div>
+                    <RequestStatus status={request.status} />
+                  </div>
+                  {kind === 'claim' && <p className="small muted">{request.organization}</p>}
+                  {request.reason && <p>审核说明：{request.reason}</p>}
+                  <details>
+                    <summary>申请详情</summary>
+                    <p>{request.statement}</p>
+                    {kind === 'identity' && <IdentityEvidence request={request} />}
+                  </details>
+                </article>
+              );
+            })}
           </section>
-          <section className="panel">
-            <h2>我的合并申请</h2>
-            {!home.data.merges.length && (
-              <p className="muted">可在所属组织的主题详情申请合并同届次的相似主题。</p>
-            )}
-            {home.data.merges.map((r) => (
-              <p key={r.id}>
-                {r.source_name} → {r.target_name} · {statusText[r.status]}
-                {r.reason && '：' + r.reason}
-              </p>
-            ))}
-          </section>
-        </>
+        </div>
       )}
-      {create && home.data && (
-        <CreateTopic
-          identities={home.data.identities.filter((identity) => identity.active)}
-          onClose={() => setCreate(false)}
-          onSaved={() => {
-            setCreate(false);
-            home.refresh();
-          }}
-        />
-      )}
+      {applying && <ApplyIdentity onClose={() => setApplying(false)} onSaved={() => {
+        setApplying(false);
+        home.refresh();
+      }} />}
+      {creatingFor && <CreateTopic identities={[creatingFor]} onClose={() => setCreatingFor(undefined)} onSaved={() => {
+        setCreatingFor(undefined);
+        home.refresh();
+      }} />}
     </>
   );
 }
@@ -323,10 +350,22 @@ export function TopicInfo({ detail, refresh }: { detail: TopicPageData; refresh:
   const t = detail.topic;
   return (
     <section className="panel topic-information">
-      <div className="between">
-        <h2>主题介绍</h2>
-        <TopicBadge topic={t} />
-      </div>
+      <h2>主题介绍</h2>
+      <dl className="topic-facts">
+        <div><dt>负责组织</dt><dd>{t.organization || '暂无'}</dd></div>
+        <div>
+          <dt>维护状态</dt>
+          <dd>{detail.maintenance_status === 'maintained' ? '有有效维护者'
+            : detail.maintenance_status === 'unmaintained' ? '暂无有效维护者' : '待认领'}</dd>
+        </div>
+        <div>
+          <dt>认证来源</dt>
+          <dd>
+            {certificationText[t.certification]}
+            {t.certified_at && <span className="small muted"> · {new Date(t.certified_at).toLocaleDateString('zh-CN')}</span>}
+          </dd>
+        </div>
+      </dl>
       <p className="topic-description">{t.description || '暂未补充主题介绍。'}</p>
       {t.official_url && (
         <p>
@@ -335,19 +374,34 @@ export function TopicInfo({ detail, refresh }: { detail: TopicPageData; refresh:
           </a>
         </p>
       )}
-      {t.certified_at && (
-        <p className="small muted">
-          {t.certification === 'platform' ? '平台认证' : '组织方认证'} ·{' '}
-          {new Date(t.certified_at).toLocaleDateString('zh-CN')}
-        </p>
+      {!!detail.my_claims.length && (
+        <section className="topic-claim-status" aria-labelledby="my-topic-claims">
+          <h3 id="my-topic-claims">我的接管申请</h3>
+          <ul className="organizer-topic-list">
+            {detail.my_claims.map((claim) => (
+              <li key={claim.identity_id}>
+                <span>{claim.organization}</span>
+                <RequestStatus status={claim.status} />
+                {claim.reason && <span className="small muted">{claim.reason}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <div className="actions">
         {detail.can_edit && <button className="btn secondary" onClick={() => setEditing(true)}>编辑主题资料</button>}
         {detail.can_request_merge && <button className="btn secondary" onClick={() => setMerging(true)}>申请合并相似主题</button>}
-        {!!detail.claim_identities.length && <button className="btn secondary" onClick={() => setClaiming(true)}>申请接管主题</button>}
+        {!!detail.claim_identities.length && (
+          <button className="btn secondary" onClick={() => setClaiming(true)}>
+            {detail.my_claims.some((claim) => claim.status === 'pending') ? '用其他身份申请接管' : '申请接管主题'}
+          </button>
+        )}
       </div>
       {user?.is_admin && <CertificationEditor topic={t} refresh={refresh} />}
-      {claiming && <ClaimForm detail={detail} onClose={() => setClaiming(false)} />}
+      {claiming && <ClaimForm detail={detail} onClose={() => setClaiming(false)} onSaved={() => {
+        setClaiming(false);
+        refresh();
+      }} />}
       {editing && (
         <EditInfo
           topic={t}
@@ -467,7 +521,11 @@ function CertificationEditor({ topic, refresh }: { topic: TopicSummary; refresh:
   );
 }
 
-function ClaimForm({ detail, onClose }: { detail: TopicPageData; onClose: () => void }) {
+function ClaimForm({ detail, onClose, onSaved }: {
+  detail: TopicPageData;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { toast } = useSession();
@@ -482,7 +540,7 @@ function ClaimForm({ detail, onClose }: { detail: TopicPageData; onClose: () => 
         statement: fields.get('statement'),
       });
       toast('接管申请已提交');
-      onClose();
+      onSaved();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -490,9 +548,9 @@ function ClaimForm({ detail, onClose }: { detail: TopicPageData; onClose: () => 
     }
   }
   return (
-    <Modal title="申请接管主题" onClose={onClose}>
+    <Modal title="申请接管主题" onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="topic-info-form">
-        <p>{detail.topic.name} · {detail.topic.period}</p>
+        <p>{detail.topic.name}{detail.topic.period && ' · ' + detail.topic.period}</p>
         <OrganizationField identities={detail.claim_identities} />
         <Field label="接管理由"><textarea name="statement" required maxLength={2000} /></Field>
         <ErrorNote error={error} />
@@ -564,18 +622,52 @@ function MergeForm({ topic, onClose }: { topic: TopicSummary; onClose: () => voi
   );
 }
 
+type ClaimImpact = { approved: ClaimRequest; competing: ClaimRequest[] };
+
 export function OrganizerAdmin() {
   const data = useData<OrganizerAdminData>('/admin/organizers');
-  const [operation, setOperation] = useState<{ path: string; label: string; approve?: boolean }>();
+  const [params] = useSearchParams();
+  const requestedView = params.get('view');
+  const view = requestedView === 'history' || requestedView === 'identities' ? requestedView : 'pending';
+  const [identityStatus, setIdentityStatus] = useState('all');
+  const { toast } = useSession();
+  const [operation, setOperation] = useState<{
+    path: string;
+    label: string;
+    approve?: boolean;
+    claimImpact?: ClaimImpact;
+    identity?: Organizer;
+  }>();
   const [reason, setReason] = useState('');
   const [validDays, setValidDays] = useState(365);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  function choose(path: string, label: string, approve?: boolean) {
+  const visible = (item: { status: string }) => (item.status === 'pending') === (view === 'pending');
+  const requests = data.data?.requests.filter(visible) ?? [];
+  const claims = data.data?.claims.filter(visible) ?? [];
+  const merges = data.data?.merges.filter(visible) ?? [];
+  const pendingCount = data.data
+    ? [...data.data.requests, ...data.data.claims, ...data.data.merges].filter((item) => item.status === 'pending').length
+    : undefined;
+  const identities = view === 'identities' ? (data.data?.organizers ?? [])
+    .filter((identity) => identityStatus === 'all' || identity.active === (identityStatus === 'active'))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.expires_at.localeCompare(b.expires_at))
+    : [];
+  const claimsByTopic = new Map<number, ClaimRequest[]>();
+  for (const claim of claims) {
+    const group = claimsByTopic.get(claim.topic_id);
+    if (group) group.push(claim);
+    else claimsByTopic.set(claim.topic_id, [claim]);
+  }
+
+  function choose(path: string, label: string, approve?: boolean, details?: {
+    claimImpact?: ClaimImpact;
+    identity?: Organizer;
+  }) {
     setReason('');
     setValidDays(365);
     setError('');
-    setOperation({ path, label, approve });
+    setOperation({ path, label, approve, ...details });
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -586,15 +678,23 @@ export function OrganizerAdmin() {
       await write(operation.path, 'POST', {
         reason,
         ...(operation.approve !== undefined ? { approve: operation.approve } : {}),
+        ...(operation.claimImpact
+          ? { competing_request_ids: operation.claimImpact.competing.map((claim) => claim.id) }
+          : {}),
         ...((operation.path.includes('/organizer-requests/') && operation.approve) ||
         operation.path.endsWith('/validity')
           ? { valid_days: validDays }
           : {}),
       });
+      if (operation.identity) toast(operation.path.endsWith('/revoke') ? '已撤销组织者身份' : '已更新身份有效期');
       setOperation(undefined);
       data.refresh();
     } catch (e) {
       setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 409) {
+        setOperation(undefined);
+        data.refresh();
+      }
     } finally {
       setBusy(false);
     }
@@ -602,35 +702,35 @@ export function OrganizerAdmin() {
   return (
     <>
       <Header
-        title="组织者与主题审核"
-        sub="审核组织者身份、主题接管及合并申请。"
+        title="组织者审核"
+        sub="处理组织者身份、主题接管和合并申请。"
       >
-        <Link className="btn secondary" to="/admin/topics">
-          主题管理
-        </Link>
+        <button className="btn secondary" disabled={data.loading} onClick={data.refresh}>刷新列表</button>
       </Header>
+      <nav className="tabs organizer-admin-views" aria-label="审核视图">
+        <Link to="/admin/organizers" className={view === 'pending' ? 'active' : ''}
+          aria-current={view === 'pending' ? 'page' : undefined}>
+          待审核{pendingCount !== undefined && '（' + pendingCount + '）'}
+        </Link>
+        <Link to="?view=history" className={view === 'history' ? 'active' : ''}
+          aria-current={view === 'history' ? 'page' : undefined}>审核历史</Link>
+        <Link to="?view=identities" className={view === 'identities' ? 'active' : ''}
+          aria-current={view === 'identities' ? 'page' : undefined}>身份有效期</Link>
+      </nav>
       <LoadState {...data} retry={data.refresh} />
-      <section className="panel">
+      <ErrorNote error={operation ? undefined : error} />
+      {data.data && view !== 'identities' && !requests.length && !claims.length && !merges.length && (
+        <Empty title={view === 'pending' ? '全部申请已处理' : '暂无审核历史'} />
+      )}
+      {view !== 'identities' && !!requests.length && <section className="panel">
         <h2>身份申请</h2>
-        {data.data?.requests.length === 0 && <Empty title="暂无身份申请" />}
-        {data.data?.requests.map((r) => (
+        {requests.map((r) => (
           <article key={r.id} className="notice">
             <h3>
               {r.user_name} · {r.organization} · {r.title} · {statusText[r.status]}
             </h3>
             <p>{r.statement}</p>
-            {r.proof_url && (
-              <p>
-                <a href={r.proof_url} target="_blank" rel="noreferrer">
-                  查看证明链接
-                </a>
-              </p>
-            )}
-            {r.filename && (
-              <p>
-                <a href={'/api/organizer/requests/' + r.id + '/proof'}>下载证明：{r.filename}</a>
-              </p>
-            )}
+            <IdentityEvidence request={r} />
             {r.reason && <p>审核说明：{r.reason}</p>}
             {r.status === 'pending' && (
               <div className="actions">
@@ -662,58 +762,86 @@ export function OrganizerAdmin() {
             )}
           </article>
         ))}
-      </section>
-      <section className="panel">
-        <h2>组织者有效期管理</h2>
-        {data.data?.organizers.map((o) => (
-          <div className="between" key={o.id}>
-            <p>
-              {o.name} · {o.organization} · {o.title}
-              <br />
-              {o.active ? '有效' : '已到期'} ·
-              有效期至：{new Date(o.expires_at).toLocaleString('zh-CN')}
-            </p>
-            <button
-              className="btn secondary"
-              onClick={() =>
-                choose('/admin/organizer-identities/' + o.id + '/validity', '调整组织者身份有效期')
-              }
-            >
-              调整有效期
-            </button>
-            <button
-              className="btn secondary"
-              onClick={() =>
-                choose('/admin/organizer-identities/' + o.id + '/revoke', '撤销组织者身份')
-              }
-            >
-              撤销身份
-            </button>
+      </section>}
+      {view === 'identities' && data.data && <section className="panel identity-panel" aria-labelledby="identity-heading">
+        <div className="identity-panel-heading">
+          <h2 id="identity-heading">组织者身份</h2>
+          {!!data.data.organizers.length && (
+            <select aria-label="筛选身份状态" value={identityStatus} onChange={(e) => setIdentityStatus(e.target.value)}>
+              <option value="all">全部状态</option>
+              <option value="active">有效</option>
+              <option value="expired">已到期</option>
+            </select>
+          )}
+        </div>
+        {identities.length ? (
+          <ul className="identity-list">
+            {identities.map((identity) => (
+              <li key={identity.id} className="identity-row">
+                <div>
+                  <div className="identity-name">
+                    <h3>{identity.name}</h3>
+                    <Badge color={identity.active ? 'green' : 'gray'}>{identity.active ? '有效' : '已到期'}</Badge>
+                  </div>
+                  <p className="muted">{identity.organization} · {identity.title}</p>
+                </div>
+                <div className="identity-expiry">
+                  <span className="muted small">到期时间</span>
+                  <time dateTime={identity.expires_at}>{date(identity.expires_at)}</time>
+                </div>
+                <div className="identity-actions">
+                  <button className="btn secondary" onClick={() => choose(
+                    '/admin/organizer-identities/' + identity.id + '/validity',
+                    '调整组织者身份有效期', undefined, { identity },
+                  )}>调整有效期</button>
+                  <button className="btn danger" onClick={() => choose(
+                    '/admin/organizer-identities/' + identity.id + '/revoke',
+                    '撤销组织者身份', undefined, { identity },
+                  )}>撤销身份</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="muted">{data.data.organizers.length ? '当前筛选下没有组织者身份。' : '暂无可调整的组织者身份。'}</p>}
+      </section>}
+      {view !== 'identities' && !!claims.length && <section className="panel">
+        <h2>主题接管申请</h2>
+        {[...claimsByTopic].map(([topicId, group]) => (
+          <div className="organizer-request" key={topicId}>
+            <div className="between organizer-card-heading">
+              <h3><Link to={'/topic/' + topicId}>{group[0].topic_name}{group[0].period && ' · ' + group[0].period}</Link></h3>
+              <span className="small muted">{group.length} 条{view === 'pending' ? '待审核' : ''}申请</span>
+            </div>
+            <div className="organizer-grid">
+              {group.map((claim) => (
+                <article className="notice organizer-claim-card" key={claim.id}>
+                  <div className="between organizer-card-heading">
+                    <h4>{claim.organization}</h4>
+                    <RequestStatus status={claim.status} />
+                  </div>
+                  <p className="small muted">申请人：{claim.user_name}</p>
+                  <p>{claim.statement}</p>
+                  {claim.reason && <p>审核说明：{claim.reason}</p>}
+                  {claim.status === 'pending' && (
+                    <div className="actions">
+                      <button className="btn" onClick={() => choose(
+                        '/admin/topic-claim-requests/' + claim.id + '/review', '通过主题接管申请', true,
+                        { claimImpact: { approved: claim, competing: group.filter((other) => other.id !== claim.id) } },
+                      )}>通过</button>
+                      <button className="btn secondary" onClick={() => choose(
+                        '/admin/topic-claim-requests/' + claim.id + '/review', '驳回主题接管申请', false,
+                      )}>驳回</button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
           </div>
         ))}
-      </section>
-      <section className="panel">
-        <h2>主题接管申请</h2>
-        {!data.data?.claims.length && <p className="muted">暂无接管申请。</p>}
-        {data.data?.claims.map((claim) => (
-          <article className="notice" key={claim.id}>
-            <h3>{claim.user_name} · {claim.organization} · {statusText[claim.status]}</h3>
-            <Link to={'/topic/' + claim.topic_id}>{claim.topic_name} · {claim.period}</Link>
-            <p>{claim.statement}</p>
-            {claim.reason && <p>审核说明：{claim.reason}</p>}
-            {claim.status === 'pending' && (
-              <div className="actions">
-                <button className="btn" onClick={() => choose('/admin/topic-claim-requests/' + claim.id + '/review', '通过主题接管申请', true)}>通过</button>
-                <button className="btn secondary" onClick={() => choose('/admin/topic-claim-requests/' + claim.id + '/review', '驳回主题接管申请', false)}>驳回</button>
-              </div>
-            )}
-          </article>
-        ))}
-      </section>
-      <section className="panel">
+      </section>}
+      {view !== 'identities' && !!merges.length && <section className="panel">
         <h2>主题合并申请</h2>
-        {!data.data?.merges.length && <p className="muted">暂无合并申请。</p>}
-        {data.data?.merges.map((r) => (
+        {merges.map((r) => (
           <article className="notice" key={r.id}>
             <h3>
               {r.user_name} · {statusText[r.status]}
@@ -750,8 +878,8 @@ export function OrganizerAdmin() {
             )}
           </article>
         ))}
-      </section>
-      <details className="panel">
+      </section>}
+      {view === 'history' && !!data.data?.events.length && <details className="panel">
         <summary>最近操作记录</summary>
         {data.data?.events.map((e) => (
           <p key={e.id}>
@@ -759,10 +887,31 @@ export function OrganizerAdmin() {
             {e.detail}
           </p>
         ))}
-      </details>
+      </details>}
       {operation && (
         <Modal title={operation.label} onClose={() => !busy && setOperation(undefined)}>
-          <form onSubmit={submit}>
+          <form className="topic-info-form" onSubmit={submit}>
+            {operation.identity && (
+              <div className="notice">
+                <strong>{operation.identity.name} · {operation.identity.organization}</strong>
+                <p>{operation.identity.title} · 当前到期时间 <time dateTime={operation.identity.expires_at}>{date(operation.identity.expires_at)}</time></p>
+              </div>
+            )}
+            {operation.claimImpact && (
+              <div className="notice">
+                <p>通过后，「{operation.claimImpact.approved.organization}」将成为「{operation.claimImpact.approved.topic_name}」的负责组织。</p>
+                {!!operation.claimImpact.competing.length && (
+                  <>
+                    <p>以下待审申请将同时被驳回。</p>
+                    <ul>
+                      {operation.claimImpact.competing.map((claim) => (
+                        <li key={claim.id}>{claim.organization} · {claim.user_name}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
             {((operation.path.includes('/organizer-requests/') && operation.approve) ||
               operation.path.endsWith('/validity')) && (
               <Field label="身份有效天数（从本次操作起）">
@@ -787,7 +936,7 @@ export function OrganizerAdmin() {
               />
             </Field>
             <ErrorNote error={error} />
-            <button className="btn" disabled={busy}>
+            <button className={operation.path.endsWith('/revoke') ? 'btn danger' : 'btn'} disabled={busy}>
               确认
             </button>
           </form>

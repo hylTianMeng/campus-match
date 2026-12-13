@@ -49,6 +49,7 @@ def test_organizer_validity_expiration_and_admin_renewal(client):
     assert not client.get('/api/organizer').json()['active']
     detail = client.get(f"/api/topics/{official['id']}").json()
     assert not detail['can_edit']
+    assert detail['maintenance_status'] == 'unmaintained'
     assert detail['topic']['certification'] == 'organizer' and detail['topic']['organization'] == '课程教学团队'
     assert client.patch(f"/api/topics/{official['id']}/info", json={'description': '到期后编辑'}).status_code == 403
     ordinary = topic(client, '到期后创建的普通主题')
@@ -217,6 +218,9 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     home = client.get('/api/organizer').json()
     assert {row['organization'] for row in home['identities'] if row['active']} == {'组织甲', '组织乙'}
     second = next(row for row in home['identities'] if row['organization'] == '组织乙')
+    official = topic(client, '组织乙的官方主题', identity_id=second['id'])
+    home_topics = client.get('/api/organizer').json()['topics']
+    assert next(row for row in home_topics if row['id'] == official['id'])['organization_key'] == second['organization_key']
     login(client, 'zhou')
     ordinary = topic(client, '已有普通主题')
     topic_id = ordinary['id']
@@ -232,13 +236,26 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     claim_path = detail + '/claim-requests'
     claim = client.post(claim_path, json={'identity_id': second['id'], 'statement': '负责该课程'})
     assert claim.status_code == 201, claim.text
+    page = client.get(detail).json()
+    assert page['maintenance_status'] == 'unassigned'
+    assert [row['id'] for row in page['claim_identities']] == [first['id']]
+    assert page['my_claims'] == [{
+        'identity_id': second['id'], 'organization': '组织乙', 'status': 'pending', 'reason': '',
+    }]
     other = client.post(claim_path, json={'identity_id': first['id'], 'statement': '竞争申请'})
     assert other.status_code == 201, other.text
-    assert client.get(detail).json()['topic']['organization'] == ''
+    assert not client.get(detail).json()['claim_identities']
+    login(client, 'zhou')
+    assert not client.get(detail).json()['my_claims']
     login(client, 'lin')
-    approved = client.post(f"/api/admin/topic-claim-requests/{claim.json()['id']}/review",
-                           json={'approve': True, 'reason': '核实负责组织'})
+    review_endpoint = f"/api/admin/topic-claim-requests/{claim.json()['id']}/review"
+    review = {'approve': True, 'reason': '核实负责组织'}
+    stale = client.post(review_endpoint, json={**review, 'competing_request_ids': []})
+    assert stale.status_code == 409
+    assert client.get(detail).json()['topic']['organization'] == ''
+    approved = client.post(review_endpoint, json={**review, 'competing_request_ids': [other.json()['id']]})
     assert approved.status_code == 200, approved.text
+    assert client.get(detail).json()['maintenance_status'] == 'maintained'
     claims = client.get('/api/admin/organizers').json()['claims']
     assert next(row for row in claims if row['id'] == other.json()['id'])['status'] == 'rejected'
     assert client.post(f"/api/admin/organizer-identities/{second['id']}/revoke", json={'reason': '离任'}).status_code == 200
@@ -247,9 +264,12 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     assert claimed['topic']['id'] == topic_id and claimed['topic']['organization'] == '组织乙'
     assert [row['id'] for row in claimed['posts']] == [post.json()['id']]
     assert not claimed['can_edit']
+    assert claimed['maintenance_status'] == 'unmaintained'
+    assert {row['status'] for row in claimed['my_claims']} == {'approved', 'rejected'}
     assert client.get('/api/organizer').json()['active']
     identity(client, name='zhou', organization='组织乙')
     assert client.get(detail).json()['can_edit']
+    assert client.get(detail).json()['maintenance_status'] == 'maintained'
 
 
 def test_cross_period_merge_rejected_and_admin_can_correct_period(client):

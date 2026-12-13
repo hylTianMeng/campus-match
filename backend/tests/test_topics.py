@@ -73,6 +73,22 @@ def test_competition_topic_has_day_and_week_heat(client):
         assert 0 <= topics[0]["heat_score"] <= 1
 
 
+def test_public_competition_metrics_exclude_private_posts_for_admin(client):
+    login(client, "chen")
+    create_post(client, category="学科竞赛", title="公开主题招募", topic_name="校园挑战赛")
+    login(client, "shen")
+    create_post(client, category="学科竞赛", title="私密主题招募", topic_name="校园挑战赛")
+    assert client.patch("/api/auth/me", json={"name": "沈亦舟", "public_posts": False}).status_code == 200
+
+    login(client, "lin")
+    for for_posting in (False, True):
+        params = {"category": "学科竞赛", "for_posting": str(for_posting).lower()}
+        admin = client.get("/api/topics", params=params).json()[0]
+        public = client.get("/api/topics", params={**params, "public_only": "true"}).json()[0]
+        assert (admin["recruitment_count"], admin["open_positions"]) == (2, 4)
+        assert (public["recruitment_count"], public["open_positions"]) == (1, 2)
+
+
 def test_admin_can_alias_merge_and_archive_topics(client):
     login(client, "chen")
     source = create_post(

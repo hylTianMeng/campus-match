@@ -445,6 +445,11 @@ function DiscoverResults({
                   <span className="discover-category-empty-browse">浏览专区 <span aria-hidden="true">↗</span></span>
                 </div>
                 <div className="discover-category-empty-actions">
+                  {spellingSuggestion && hasSearchTerms && (
+                    <button className="btn" type="button" onClick={() => applySpellingSuggestion(spellingSuggestion)}>
+                      是否想搜 {spellingSuggestion}？
+                    </button>
+                  )}
                   {hasSearchTerms ? (
                     <button className="btn secondary" type="button" onClick={clear}>清空筛选</button>
                   ) : (

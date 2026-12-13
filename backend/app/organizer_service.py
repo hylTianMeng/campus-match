@@ -82,6 +82,17 @@ def manages_topic(db, user, topic):
     ))
 
 
+def topic_maintenance_status(db, topic):
+    if not topic['organization_key']:
+        return 'unassigned'
+    identities = db.execute(
+        'SELECT i.* FROM organizer_identities i JOIN users u ON u.id=i.user_id '
+        'WHERE i.organization_key=? AND i.revoked_at IS NULL AND u.banned=0 AND u.deleted_at IS NULL',
+        (topic['organization_key'],),
+    )
+    return 'maintained' if any(identity_active(row) for row in identities) else 'unmaintained'
+
+
 def record(db, actor, action, detail, *, topic_id=None, user_id=None):
     db.execute('INSERT INTO topic_identity_events(actor_id,user_id,topic_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',
                (actor['id'], user_id, topic_id, action, detail, now()))
