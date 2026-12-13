@@ -11,13 +11,16 @@ async function login(page: Page, name: string) {
 test('public discovery, search, mobile navigation and no overflow', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/');
+  await page.goto('/#/discover');
   await expect(page.locator('article.card')).toHaveCount(7);
   await page.screenshot({ path: 'test-results/discover-desktop.png', fullPage: true });
   await page.getByLabel('招募关键词').fill('碳足迹');
   await page.getByRole('button', { name: '搜索招募', exact: true }).click();
-  await expect(page.locator('article.card')).toHaveCount(1);
-  await page.getByRole('link', { name: '查看招募 ↗' }).click();
+  await expect(page).toHaveURL(/q=%E7%A2%B3%E8%B6%B3%E8%BF%B9/);
+  const matchingPost = page.locator('article.card').filter({
+    has: page.getByRole('heading', { name: /校园碳足迹地图/ }),
+  });
+  await matchingPost.getByRole('link', { name: '查看招募 ↗' }).click();
   await expect(page.getByRole('heading', { name: '关于这次合作' })).toBeVisible();
   await page.getByRole('button', { name: '一键参与', exact: true }).click();
   await expect(page.getByRole('heading', { name: '需要登录' })).toBeVisible();

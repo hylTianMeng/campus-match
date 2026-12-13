@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import admin, optional_user
-from ..organizer_service import manages_topic, organizer_identities, record
+from ..organizer_service import manages_topic, organizer_identities, record, topic_maintenance_status
 from ..db import write_db, get_db_readonly, now
 from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge, TopicPeriodEdit
 from ..services import post_view
@@ -183,15 +183,30 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         f"WHERE p.topic_id=? AND {visibility} ORDER BY p.created_at DESC,p.id DESC LIMIT 100",
         [topic_id, *parameters],
     ).fetchall()
+    my_claims = {}
+    if user and not user['banned']:
+        for claim in db.execute(
+            'SELECT r.identity_id,i.organization,r.status,r.reason FROM topic_claim_requests r '
+            'JOIN organizer_identities i ON i.id=r.identity_id '
+            'WHERE r.topic_id=? AND i.user_id=? ORDER BY r.id DESC',
+            (topic_id, user['id']),
+        ):
+            my_claims.setdefault(claim['identity_id'], dict(claim))
+    claim_identities = []
+    if topic['status'] == 'active' and not topic['organization_key'] and user and user['verified']:
+        claim_identities = [
+            {'id': row['id'], 'organization': row['organization'], 'title': row['title']}
+            for row in organizer_identities(db, user, active=True)
+            if my_claims.get(row['id'], {}).get('status') != 'pending'
+        ]
     return {
         "topic": topic_payload(topic),
+        "maintenance_status": topic_maintenance_status(db, topic),
         "can_edit": bool(user and not user['banned'] and (user['is_admin'] or (
             manages_topic(db, user, topic) and topic['status'] == 'active'))),
         "can_request_merge": manages_topic(db, user, topic) and topic['status'] == 'active',
-        "claim_identities": [
-            {'id': row['id'], 'organization': row['organization'], 'title': row['title']}
-            for row in organizer_identities(db, user, active=True)
-        ] if topic['status'] == 'active' and not topic['organization_key'] and user and user['verified'] else [],
+        "claim_identities": claim_identities,
+        "my_claims": list(my_claims.values()),
         "merged_into_id": None,
         "recruitment_count": len(rows),
         "posts": [post_view(db, post, user) for post in rows],

@@ -10,7 +10,7 @@ import { AttachmentFile } from '../components/AttachmentFile';
 
 export function AdminNav() {
   return (
-    <div className="tabs" aria-label="管理功能">
+    <nav className="tabs admin-nav" aria-label="管理功能">
       {[
         ['/admin', '用户管理'],
         ['/admin/posts', '招募管理'],
@@ -25,7 +25,7 @@ export function AdminNav() {
           {label}
         </NavLink>
       ))}
-    </div>
+    </nav>
   );
 }
 export function AdminGuard({ children }: { children: React.ReactNode }) {

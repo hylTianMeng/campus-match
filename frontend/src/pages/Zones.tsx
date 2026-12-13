@@ -373,7 +373,11 @@ export function TopicPage() {
       <LoadState {...topic} retry={topic.refresh} />
       {detail && (
         <>
-          <div className="breadcrumb"><Link to={back}>{detail.topic.category}专区</Link><span>/</span><span>{detail.topic.name}</span></div>
+          <nav className="breadcrumb" aria-label="当前位置">
+            <Link to={back}>{detail.topic.category}专区</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{detail.topic.name}</span>
+          </nav>
           <Header title={detail.topic.name} sub={`${detail.topic.category}${detail.topic.period ? ` · ${detail.topic.period}` : ''}`}>
             {detail.topic.status === 'active' && (
               <Link className="btn secondary" to={'/publish?category=' + encodeURIComponent(detail.topic.category) + '&topic_id=' + detail.topic.id}>＋ 发布相关招募</Link>

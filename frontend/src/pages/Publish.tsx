@@ -332,7 +332,7 @@ export function Publish() {
     scheduleEditable &&
     Boolean(form.event_time && form.deadline) &&
     new Date(form.event_time).getTime() < new Date(form.deadline).getTime();
-  function scrollToFirstError(errs: Record<string, string>) {
+  function focusFirstError(errs: Record<string, string>) {
     const order = ['title', 'category', 'topic', 'topic_name', 'topic_period', 'description'];
     form.roles.forEach((_, i) => order.push(`role-${i}-name`, `role-${i}-capacity`));
     order.push('deadline', 'event_time');
@@ -341,21 +341,14 @@ export function Publish() {
     );
     const first = order.find((key) => errs[key]);
     if (!first) return;
-    // 滚动精确到出错字段本身：定位其标签（“招募说明”等）恰好露出；
-    // 若错误区域没有具体字段（如尚未添加任何岗位），定位到所在小节标题。
-    const fieldId = `pf-${first}`;
-    const target = document.getElementById(fieldId)
-      ? fieldId
-      : first.startsWith('role-')
-        ? 'role-section'
-        : first.startsWith('item-')
-          ? 'pf-sec-extras'
-          : first === 'deadline' || first === 'event_time'
-            ? 'pf-sec-time'
-            : 'pf-sec-basic';
-    document
-      .getElementById(target)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.requestAnimationFrame(() => {
+      const field = document.getElementById(`pf-${first}`);
+      const input = field?.querySelector<HTMLElement>(
+        'input:not(:disabled), select:not(:disabled), textarea:not(:disabled)',
+      );
+      input?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: 'center' });
+    });
   }
   useEffect(() => {
     setErrors((prev) => {
@@ -367,12 +360,13 @@ export function Publish() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form]);
-  const markErr = (key: string) =>
-    errors[key] ? { borderColor: 'var(--red)' } : undefined;
-  // 错误提示直接内嵌在 Field 内部（.field small 自带 6px 上边距），避免外层包装产生多余换行。
+  const invalidField = (key: string) => errors[key] ? {
+    'aria-invalid': true as const,
+    'aria-describedby': `pf-error-${key}`,
+  } : {};
   const fieldErr = (key: string) =>
     errors[key] ? (
-      <small style={{ color: 'var(--red)', display: 'block' }}>{errors[key]}</small>
+      <small id={`pf-error-${key}`} className="error" aria-hidden="true">{errors[key]}</small>
     ) : null;
   if (loading) return <LoadState loading />;
   if (loadError) return <ErrorNote error={loadError} />;
@@ -417,7 +411,7 @@ export function Publish() {
           const errs = validateAll();
           if (Object.keys(errs).length) {
             setErrors(errs);
-            scrollToFirstError(errs);
+            focusFirstError(errs);
             return;
           }
           if (!ended && !form.roles.length && !allowNoRoles.current) {
@@ -504,7 +498,7 @@ export function Publish() {
                   required
                   disabled={ended}
                   maxLength={160}
-                  style={markErr('title')}
+                  {...invalidField('title')}
                   value={form.title}
                   onChange={(e) => set('title', e.target.value)}
                 />
@@ -514,7 +508,7 @@ export function Publish() {
                 <select
                   required
                   disabled={ended}
-                  style={markErr('category')}
+                  {...invalidField('category')}
                   value={form.category}
                   onChange={(e) => {
                     set('category', e.target.value);
@@ -533,6 +527,7 @@ export function Publish() {
                 <>
                   <Field label="主题（选填）" id="pf-topic">
                     <select
+                      {...invalidField('topic')}
                       disabled={topicOptions.loading}
                       value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
                       onChange={(e) => {
@@ -567,6 +562,7 @@ export function Publish() {
                     <div className={'formgrid' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
                       <Field label={TOPIC_NAME_LABELS[topicCategory]} id="pf-topic_name">
                         <input
+                          {...invalidField('topic_name')}
                           maxLength={100}
                           value={form.topic_name ?? ''}
                           onChange={(e) => {
@@ -580,6 +576,7 @@ export function Publish() {
                       {topicRequiresPeriod && (
                         <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
                           <TopicPeriodInput
+                            {...invalidField('topic_period')}
                             value={form.topic_period ?? ''}
                             onChange={(e) => {
                               setTopicMode('new');
@@ -621,7 +618,7 @@ export function Publish() {
                   required
                   rows={6}
                   maxLength={20000}
-                  style={markErr('description')}
+                  {...invalidField('description')}
                   value={form.description}
                   onChange={(e) => set('description', e.target.value)}
                   placeholder="介绍目标、协作方式与投入期待"
@@ -657,7 +654,7 @@ export function Publish() {
                       <input
                         required
                         disabled={ended}
-                        style={markErr(`role-${i}-name`)}
+                        {...invalidField(`role-${i}-name`)}
                         value={r.name}
                         onChange={(e) => setRole(i, { name: e.target.value })}
                       />
@@ -670,7 +667,7 @@ export function Publish() {
                         type="number"
                         min={Math.max(1, r.accepted ?? 0)}
                         max={100}
-                        style={markErr(`role-${i}-capacity`)}
+                        {...invalidField(`role-${i}-capacity`)}
                         value={r.capacity}
                         onChange={(e) => setRole(i, { capacity: Number(e.target.value) })}
                       />
@@ -729,7 +726,7 @@ export function Publish() {
                     required
                     disabled={ended && endReason !== 'expired'}
                     type="datetime-local"
-                    style={markErr('deadline')}
+                    {...invalidField('deadline')}
                     value={form.deadline}
                     onChange={(e) => set('deadline', e.target.value)}
                   />
@@ -739,7 +736,7 @@ export function Publish() {
                   <input
                     disabled={ended}
                     type="datetime-local"
-                    style={markErr('event_time')}
+                    {...invalidField('event_time')}
                     value={form.event_time}
                     onChange={(e) => set('event_time', e.target.value)}
                   />
@@ -802,7 +799,7 @@ export function Publish() {
                     <input
                       required
                       maxLength={100}
-                      style={markErr(`item-${index}-title`)}
+                      {...invalidField(`item-${index}-title`)}
                       value={item.title}
                       onChange={(e) => setItem(index, { title: e.target.value })}
                     />
@@ -818,9 +815,9 @@ export function Publish() {
                     </select>
                   </Field>
                   {item.type === 'text' ? (
-                    <Field label="文字内容 *" id={`pf-item-${index}-content`}><textarea required maxLength={5000} style={markErr(`item-${index}-content`)} value={item.content} onChange={(e) => setItem(index, { content: e.target.value })} />{fieldErr(`item-${index}-content`)}</Field>
+                    <Field label="文字内容 *" id={`pf-item-${index}-content`}><textarea required maxLength={5000} {...invalidField(`item-${index}-content`)} value={item.content} onChange={(e) => setItem(index, { content: e.target.value })} />{fieldErr(`item-${index}-content`)}</Field>
                   ) : item.type === 'link' ? (
-                    <Field label="网址 *" id={`pf-item-${index}-content`}><input required type="url" placeholder="https://" maxLength={5000} style={markErr(`item-${index}-content`)} value={item.content} onChange={(e) => setItem(index, { content: e.target.value })} />{fieldErr(`item-${index}-content`)}</Field>
+                    <Field label="网址 *" id={`pf-item-${index}-content`}><input required type="url" placeholder="https://" maxLength={5000} {...invalidField(`item-${index}-content`)} value={item.content} onChange={(e) => setItem(index, { content: e.target.value })} />{fieldErr(`item-${index}-content`)}</Field>
                   ) : (
                     <>
                       <Field label="附件内容 *" id={`pf-item-${index}-content`}>
@@ -828,7 +825,7 @@ export function Publish() {
                           type="file"
                           required={!item.attachment_id}
                           accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-                          style={markErr(`item-${index}-content`)}
+                          {...invalidField(`item-${index}-content`)}
                           disabled={uploading || busy}
                           onChange={(e) => {
                             const file = e.target.files?.[0];
