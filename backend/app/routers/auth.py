@@ -120,6 +120,13 @@ def update_profile(data: Profile, user=Depends(student), db=write_db):
     if year not in PROFILE_GRADES:
         raise HTTPException(422, "请选择大一至大四或研究生")
     stored_year = enrollment_year(year) if year in GRADES else year
+    tags = user["tags"]
+    if "tags" in data.model_fields_set:
+        # Existing custom tags can be kept or removed, but cannot be added again.
+        allowed_tags = set(ROLE_OPTIONS["profile_tags"]) | set(json.loads(tags))
+        if any(tag not in allowed_tags for tag in data.tags):
+            raise HTTPException(422, "请从预设选项中选择个人标签")
+        tags = json.dumps(data.tags, ensure_ascii=False)
     if data.resources is not None:
         resources = []
         ids = set()
@@ -149,7 +156,7 @@ def update_profile(data: Profile, user=Depends(student), db=write_db):
             dept,
             stored_year,
             data.bio,
-            json.dumps(data.tags, ensure_ascii=False),
+            tags,
             data.searchable,
             data.public_posts,
             data.public_teams,

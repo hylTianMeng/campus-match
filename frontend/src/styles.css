@@ -3753,6 +3753,15 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .discover-search-submit-icon {
   display: none;
 }
+.discover-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
 .discover-category-filter {
   margin-top: 13px;
   padding-top: 13px;
@@ -4011,16 +4020,13 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
-  .discover-search-form .discover-keyword {
-    grid-column: 1;
-    grid-row: 1;
-  }
   .discover-search-actions {
-    display: contents;
+    gap: 6px;
+  }
+  .discover-search-actions .btn {
+    padding-inline: 8px;
   }
   .discover-search-submit {
-    grid-column: 2;
-    grid-row: 1;
     width: 42px;
     min-width: 42px;
     min-height: 42px;
@@ -4039,11 +4045,6 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-width: 2;
-  }
-  .discover-search-actions .btn.ghost {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: end;
   }
   .discover-tag-filter {
     flex-wrap: nowrap;

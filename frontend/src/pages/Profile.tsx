@@ -5,13 +5,14 @@ import { useSession } from '../context';
 import type { User, ResourceItem } from '../types';
 import { Combobox } from '../components/Combobox';
 import { ResourceEditor } from '../components/ResourceEditor';
-import { Header, Field, ErrorNote, Modal, Avatar, tagsFrom } from '../components/ui';
+import { Header, Field, ErrorNote, Modal, Avatar } from '../components/ui';
 
 const PROFILE_GRADES = ['大一', '大二', '大三', '大四', '研究生'];
+const MAX_PROFILE_TAGS = 20;
 
 export function Profile({ settings = false }: { settings?: boolean }) {
   const { user, setUser, toast } = useSession();
-  const options = useData<{ schools: string[] }>(settings ? null : '/role-options');
+  const options = useData<{ schools: string[]; profile_tags: string[] }>(settings ? null : '/role-options');
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
   // 初始值用空字段兜底，避免 user 为 null 时崩溃；真实数据由下方 useEffect 填充。
@@ -26,8 +27,6 @@ export function Profile({ settings = false }: { settings?: boolean }) {
     public_posts: true,
     public_teams: false,
   }));
-  // 标签输入框用受控值，确保切换账号后能正确刷新显示（不受 defaultValue 只挂载一次限制）。
-  const [tagsText, setTagsText] = useState('');
   // user 就绪或切换账号（id 变化）时，用最新账号资料重置表单。这是修复“跨标签页登录
   // 态同步后，旧账号资料被 PATCH 到新账号”的核心：依赖 user?.id 而非 user，避免每次
   // 输入/保存(setUser)都重置表单，干扰用户正在编辑的内容。
@@ -44,7 +43,6 @@ export function Profile({ settings = false }: { settings?: boolean }) {
       public_posts: !!user.public_posts,
       public_teams: !!user.public_teams,
     });
-    setTagsText((user.tags ?? []).join(', '));
     setUploading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -65,6 +63,8 @@ export function Profile({ settings = false }: { settings?: boolean }) {
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdError, setPwdError] = useState('');
   const valid = settings || (!!form.name.trim() && !!options.data?.schools.includes(form.dept) && PROFILE_GRADES.includes(form.year));
+  const profileTags = options.data?.profile_tags ?? [];
+  const availableTags = profileTags.filter((tag) => !form.tags.includes(tag));
   return (
     <>
       {!user!.profile_complete && <p className="notice" role="status">请完善年级和院系信息，以继续使用平台功能。</p>}
@@ -157,6 +157,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
           try {
             const payload = {
               ...form,
+              tags: settings ? undefined : form.tags,
               resources: settings
                 ? undefined
                 : form.resources.map(({ filename: _filename, ...item }) => item),
@@ -206,14 +207,32 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               <Combobox required label="年级" value={form.year} options={PROFILE_GRADES}
                 onChange={year => setForm({ ...form, year })} />
               {options.error && <ErrorNote error={options.error.message} />}
-              <Field label="技能与兴趣标签">
-                <input
-                  value={tagsText}
-                  onChange={(e) => setTagsText(e.target.value)}
-                  onBlur={(e) => setForm({ ...form, tags: tagsFrom(e.target.value) })}
-                />
-              </Field>
             </div>
+            <Combobox
+              key={user!.id}
+              label="技能与兴趣标签"
+              value=""
+              options={availableTags}
+              searchPlaceholder="搜索预设标签"
+              disabled={!availableTags.length || form.tags.length >= MAX_PROFILE_TAGS}
+              onChange={(tag) => setForm((current) => ({ ...current, tags: [...current.tags, tag] }))}
+            />
+            <p className="small muted">已选 {form.tags.length} / {MAX_PROFILE_TAGS}</p>
+            {!!form.tags.length && (
+              <div className="tags" role="group" aria-label="已选个人标签">
+                {form.tags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="tag tag-button"
+                    aria-label={`移除个人标签：${tag}`}
+                    onClick={() => setForm((current) => ({ ...current, tags: current.tags.filter((value) => value !== tag) }))}
+                  >
+                    {tag}{options.data && !profileTags.includes(tag) ? '（历史标签）' : ''} <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <Field label="个人简介">
               <textarea
                 value={form.bio}
