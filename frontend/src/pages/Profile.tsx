@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { uploadAvatar, removeAvatar, useData, write } from '../api';
 import { useSession } from '../context';
@@ -8,14 +8,31 @@ import { ResourceEditor } from '../components/ResourceEditor';
 import { Header, Field, ErrorNote, Modal, Avatar, tagsFrom } from '../components/ui';
 
 const PROFILE_GRADES = ['大一', '大二', '大三', '大四', '研究生'];
+type ProfileForm = {
+  name: string;
+  dept: string;
+  year: string;
+  bio: string;
+  resources: ResourceItem[];
+  tags: string[];
+  searchable: boolean;
+  public_posts: boolean;
+  public_teams: boolean;
+};
+
+function profileSnapshot(form: ProfileForm, tagsText: string) {
+  return JSON.stringify({ ...form, tags: tagsFrom(tagsText) });
+}
 
 export function Profile({ settings = false }: { settings?: boolean }) {
   const { user, setUser, toast } = useSession();
   const options = useData<{ schools: string[] }>(settings ? null : '/role-options');
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
+  const savedProfile = useRef<{ form: ProfileForm; tagsText: string } | null>(null);
+  const [profileReady, setProfileReady] = useState(false);
   // 初始值用空字段兜底，避免 user 为 null 时崩溃；真实数据由下方 useEffect 填充。
-  const [form, setForm] = useState(() => ({
+  const [form, setForm] = useState<ProfileForm>(() => ({
     name: '',
     dept: '',
     year: '',
@@ -33,7 +50,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
   // 输入/保存(setUser)都重置表单，干扰用户正在编辑的内容。
   useEffect(() => {
     if (!user) return;
-    setForm({
+    const savedForm: ProfileForm = {
       name: user.name,
       dept: user.dept ?? '',
       year: user.year ?? '',
@@ -43,8 +60,12 @@ export function Profile({ settings = false }: { settings?: boolean }) {
       searchable: !!user.searchable,
       public_posts: !!user.public_posts,
       public_teams: !!user.public_teams,
-    });
-    setTagsText((user.tags ?? []).join(', '));
+    };
+    const savedTagsText = (user.tags ?? []).join(', ');
+    savedProfile.current = { form: savedForm, tagsText: savedTagsText };
+    setForm(savedForm);
+    setTagsText(savedTagsText);
+    setProfileReady(true);
     setUploading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -64,7 +85,50 @@ export function Profile({ settings = false }: { settings?: boolean }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdError, setPwdError] = useState('');
+  const isDirty =
+    !settings && profileReady &&
+    (!!avatarFile ||
+      (savedProfile.current !== null &&
+        profileSnapshot(form, tagsText) !==
+          profileSnapshot(savedProfile.current.form, savedProfile.current.tagsText)));
   const valid = settings || (!!form.name.trim() && !!options.data?.schools.includes(form.dept) && PROFILE_GRADES.includes(form.year));
+  useEffect(() => {
+    if (!isDirty) return;
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const confirmInternalNavigation = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      const next = new URL(anchor.href, window.location.href);
+      const current = new URL(window.location.href);
+      if (next.origin === current.origin && next.hash === current.hash) return;
+      if (!window.confirm('个人资料有尚未保存的更改，确定离开吗？')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    document.addEventListener('click', confirmInternalNavigation, true);
+    return () => {
+      window.removeEventListener('beforeunload', warnBeforeUnload);
+      document.removeEventListener('click', confirmInternalNavigation, true);
+    };
+  }, [isDirty]);
+
+  function discardChanges() {
+    const saved = savedProfile.current;
+    if (!saved) return;
+    setForm(saved.form);
+    setTagsText(saved.tagsText);
+    setAvatarFile(null);
+    setAvatarPreview('');
+    setError('');
+    setAvatarError('');
+  }
   return (
     <>
       {!user!.profile_complete && <p className="notice" role="status">请完善年级和院系信息，以继续使用平台功能。</p>}
@@ -76,12 +140,12 @@ export function Profile({ settings = false }: { settings?: boolean }) {
           查看对外主页
         </Link>
       </Header>
-      <div className="panel">
+      <div className={settings ? 'panel' : 'panel profile-edit-identity'}>
         <div className="actions">
-          <Avatar name={user!.name} url={avatarPreview || user!.avatar_url} className="lg" />
+          <Avatar name={form.name || user!.name} url={avatarPreview || user!.avatar_url} className="lg" />
           <div>
-            <b>{user!.name}</b>
-            <p className="small">本人账号</p>
+            <b>{form.name || user!.name}</b>
+            <p className="small">主页名片预览</p>
           </div>
         </div>
         {!settings && (
@@ -103,6 +167,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             />
             {avatarFile && (
               <button
+                type="button"
                 className="btn"
                 disabled={avatarBusy}
                 onClick={async () => {
@@ -125,6 +190,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             )}
             {user!.avatar_url && !avatarFile && (
               <button
+                type="button"
                 className="btn secondary"
                 disabled={avatarBusy}
                 onClick={async () => {
@@ -148,20 +214,60 @@ export function Profile({ settings = false }: { settings?: boolean }) {
         <ErrorNote error={avatarError} />
       </div>
       <form
-        className="panel"
+        className={settings ? 'panel' : 'profile-editor-form'}
         onSubmit={async (e) => {
           e.preventDefault();
           if (uploading || !valid) return;
+          if (!settings) {
+            const incompleteResource = form.resources.some((resource) => {
+              if (!resource.title.trim()) return true;
+              if (resource.type === 'attachment') return !resource.attachment_id;
+              try {
+                const url = new URL(resource.content);
+                return !['http:', 'https:'].includes(url.protocol) || !url.hostname;
+              } catch {
+                return true;
+              }
+            });
+            if (incompleteResource) {
+              setError('请补全所有资料项，或移除未填写的项目后再保存。');
+              return;
+            }
+          }
           setBusy(true);
           setError('');
           try {
             const payload = {
               ...form,
+              tags: tagsFrom(tagsText),
               resources: settings
                 ? undefined
-                : form.resources.map(({ filename: _filename, ...item }) => item),
+                : form.resources.map((resource) => {
+                    const { filename: _filename, draftCategory: _draftCategory, ...item } =
+                      resource as ResourceItem & { draftCategory?: string };
+                    return item;
+                  }),
             };
             const saved = await write<User>('/auth/me', 'PATCH', payload);
+            if (!settings) {
+              const nextForm: ProfileForm = {
+                name: saved.name,
+                dept: saved.dept ?? '',
+                year: saved.year ?? '',
+                bio: saved.bio ?? '',
+                resources: saved.resources ?? [],
+                tags: saved.tags ?? [],
+                searchable: !!saved.searchable,
+                public_posts: !!saved.public_posts,
+                public_teams: !!saved.public_teams,
+              };
+              const nextTagsText = (saved.tags ?? []).join(', ');
+              savedProfile.current = { form: nextForm, tagsText: nextTagsText };
+              setForm(nextForm);
+              setTagsText(nextTagsText);
+              setAvatarFile(null);
+              setAvatarPreview('');
+            }
             setUser(saved);
             toast('资料已保存');
           } catch (e) {
@@ -196,44 +302,71 @@ export function Profile({ settings = false }: { settings?: boolean }) {
           </>
         ) : (
           <>
-            <div className="formgrid">
-              <Field label="昵称 *">
-                <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+            <section className="panel profile-edit-section">
+              <div className="profile-edit-section-heading">
+                <div><span className="eyebrow">01 / PROFILE</span><h2>基本资料</h2></div>
+                <span className="small muted">帮助同学快速认识你</span>
+              </div>
+              <div className="formgrid">
+                <Field label="昵称 *">
+                  <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+                </Field>
+                <Combobox required label="院系" value={form.dept} options={options.data?.schools ?? []}
+                  searchPlaceholder="搜索院系名称" disabled={!options.data}
+                  onChange={dept => setForm({ ...form, dept })} />
+                <Combobox required label="年级" value={form.year} options={PROFILE_GRADES}
+                  onChange={year => setForm({ ...form, year })} />
+                {options.error && <ErrorNote error={options.error.message} />}
+              </div>
+            </section>
+            <section className="panel profile-edit-section">
+              <div className="profile-edit-section-heading">
+                <div><span className="eyebrow">02 / ABOUT</span><h2>个人介绍</h2></div>
+                <span className="small muted">介绍你的方向与合作偏好</span>
+              </div>
+              <Field label="个人简介">
+                <textarea rows={4} placeholder="例如：正在探索人机交互，希望和不同专业的伙伴一起完成有意思的项目。"
+                  value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
               </Field>
-              <Combobox required label="院系" value={form.dept} options={options.data?.schools ?? []}
-                searchPlaceholder="搜索院系名称" disabled={!options.data}
-                onChange={dept => setForm({ ...form, dept })} />
-              <Combobox required label="年级" value={form.year} options={PROFILE_GRADES}
-                onChange={year => setForm({ ...form, year })} />
-              {options.error && <ErrorNote error={options.error.message} />}
               <Field label="技能与兴趣标签">
-                <input
-                  value={tagsText}
-                  onChange={(e) => setTagsText(e.target.value)}
-                  onBlur={(e) => setForm({ ...form, tags: tagsFrom(e.target.value) })}
-                />
+                <small className="profile-field-help">使用逗号分隔，帮助伙伴了解你擅长或感兴趣的方向。</small>
+                <input placeholder="例如：Python、产品设计、可持续发展" value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)} />
               </Field>
-            </div>
-            <Field label="个人简介">
-              <textarea
-                value={form.bio}
-                onChange={(e) => setForm({ ...form, bio: e.target.value })}
-              />
-            </Field>
-            <ResourceEditor
-              purpose="profile"
-              key={user!.id}
-              value={form.resources}
-              onChange={(resources) => setForm((current) => ({ ...current, resources }))}
-              busy={busy}
-              onUploading={setUploading}
-            />
+            </section>
+            <section className="panel profile-edit-section profile-edit-resources">
+              <div className="profile-edit-section-heading">
+                <div><span className="eyebrow">03 / MATERIALS</span><h2>资料与连接</h2></div>
+                <span className="small muted">仅展示你主动添加的内容</span>
+              </div>
+              <ResourceEditor purpose="profile" key={user!.id} value={form.resources}
+                onChange={(resources) => setForm((current) => ({ ...current, resources }))}
+                busy={busy} onUploading={setUploading} />
+            </section>
           </>
         )}
         <ErrorNote error={error} />
-        <button className="btn" disabled={busy || uploading || !valid}>
-          {busy ? '保存中…' : '保存' + (settings ? '设置' : '资料')}
-        </button>
+        {settings ? (
+          <button className="btn" disabled={busy || uploading || !valid}>
+            {busy ? '保存中…' : '保存设置'}
+          </button>
+        ) : (
+          <div className="stickyfoot profile-savebar">
+            <div className={'profile-save-status ' + (isDirty ? 'dirty' : '')} role="status" aria-live="polite">
+              <span className="profile-save-dot" />
+              <div>
+                <strong>{isDirty ? '有未保存的更改' : '资料已保存'}</strong>
+                <p>{isDirty ? '保存后才会更新到你的对外主页。' : '你的对外主页与已保存资料保持一致。'}</p>
+              </div>
+            </div>
+            <div className="actions">
+              {isDirty && <button type="button" className="btn secondary" disabled={busy || uploading} onClick={discardChanges}>放弃更改</button>}
+              <button className="btn" disabled={busy || uploading || !valid || !isDirty}>
+                {busy ? '保存中…' : '保存资料'}
+              </button>
+            </div>
+          </div>
+        )}
       </form>
       {settings && (
         <>
