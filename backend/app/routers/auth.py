@@ -1,6 +1,7 @@
 import os
 import secrets
 import json
+from pathlib import PurePath
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from ..db import write_db, get_db_readonly, now
@@ -19,6 +20,29 @@ from ..attachments import attachment_response, decode_attachment
 
 router = APIRouter(prefix="/api/auth", tags=["账户"])
 DUMMY_HASH = hash_password("constant-time-fallback")
+PROFILE_RESOURCE_LIMITS = {"link": 3, "image": 4, "document": 3}
+PROFILE_RESOURCE_TOTAL_LIMIT = 10
+
+
+def profile_resource_category(resource, filename=""):
+    if resource.get("type") == "link":
+        return "link"
+    suffix = PurePath(filename or resource.get("filename", "")).suffix.lower()
+    return "image" if suffix in (".png", ".jpg", ".jpeg") else "document"
+
+
+def profile_resource_counts(resources, db=None, owner_id=None):
+    counts = {category: 0 for category in PROFILE_RESOURCE_LIMITS}
+    for item in resources:
+        filename = item.get("filename", "")
+        if item.get("type") == "attachment" and not filename and db and owner_id:
+            row = db.execute(
+                "SELECT filename FROM profile_attachments WHERE id=? AND owner_id=?",
+                (item.get("attachment_id"), owner_id),
+            ).fetchone()
+            filename = row["filename"] if row else ""
+        counts[profile_resource_category(item, filename)] += 1
+    return counts
 
 
 def start_session(db, response: Response, user):
@@ -123,6 +147,8 @@ def update_profile(data: Profile, user=Depends(student), db=write_db):
     if data.resources is not None:
         resources = []
         ids = set()
+        previous_resources = json.loads(user["resources"] or "[]")
+        previous_counts = profile_resource_counts(previous_resources, db, user["id"])
         for item in data.resources:
             resource = item.model_dump()
             if item.type == "attachment":
@@ -135,8 +161,20 @@ def update_profile(data: Profile, user=Depends(student), db=write_db):
                 ids.add(item.attachment_id)
                 resource["filename"] = row["filename"]
             resources.append(resource)
+        current_counts = profile_resource_counts(resources)
+        category_names = {"link": "网页链接", "image": "图片作品", "document": "文档资料"}
+        for category, limit in PROFILE_RESOURCE_LIMITS.items():
+            if current_counts[category] > limit and current_counts[category] > previous_counts[category]:
+                raise HTTPException(
+                    422,
+                    f"{category_names[category]}最多添加 {limit} 项；现有超限资料需先移除后才能继续添加",
+                )
+        previous_total = sum(previous_counts.values())
+        current_total = sum(current_counts.values())
+        if current_total > PROFILE_RESOURCE_TOTAL_LIMIT and current_total > previous_total:
+            raise HTTPException(422, f"个人主页资料最多添加 {PROFILE_RESOURCE_TOTAL_LIMIT} 项")
         previous_ids = {
-            item["attachment_id"] for item in json.loads(user["resources"])
+            item["attachment_id"] for item in previous_resources
             if item["type"] == "attachment"
         }
         for attachment_id in previous_ids - ids:
