@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useData } from '../api';
 import type { Person, Post, ResourceItem } from '../types';
 import { useSession } from '../context';
-import { Header, Tags, LoadState, Empty, Badge, Avatar, SafeLink } from '../components/ui';
+import { Header, Tags, LoadState, Empty, Avatar, SafeLink } from '../components/ui';
 import { PostCard } from '../components/PostCard';
 import { AttachmentFile } from '../components/AttachmentFile';
 export function People() {
@@ -93,104 +93,226 @@ export function PersonPage() {
   const { id } = useParams(),
     data = useData<PublicProfile>('/people/' + id),
     { user } = useSession(),
-    [section, setSection] = useState(''),
+    [section, setSection] = useState<'posts' | 'teams'>('posts'),
     p = data.data;
   if (!p) return <LoadState {...data} retry={data.refresh} />;
+  const isSelf = user?.id === p.id;
+  const visiblePosts = p.public_posts;
+  const visibleTeams = p.public_teams;
+  const activeSection =
+    section === 'posts' && visiblePosts
+      ? 'posts'
+      : section === 'teams' && visibleTeams
+        ? 'teams'
+        : visiblePosts
+          ? 'posts'
+          : visibleTeams
+            ? 'teams'
+            : null;
+  const details = [p.dept, p.year].filter(Boolean).join(' · ');
+  const resources = p.resources ?? [];
+  const linkResources = resources.filter((item) => item.type === 'link');
+  const imageResources = resources.filter(
+    (item) => item.type === 'attachment' && /\.(png|jpe?g)$/i.test(item.filename ?? ''),
+  );
+  const documentResources = resources.filter(
+    (item) => item.type === 'attachment' && !/\.(png|jpe?g)$/i.test(item.filename ?? ''),
+  );
   return (
     <>
       <Header
-        title={user?.id === p.id ? '我的对外主页' : '同学主页'}
+        title={isSelf ? '我的对外主页' : '同学主页'}
         sub="公开资料不展示校园邮箱、审核结果或申请留言。"
-      />
-      <div className="panel">
-        <div className="actions">
-          <Avatar name={p.name} url={p.avatar_url} className="lg" />
-          <div className="grow">
-            <h1>{p.name}</h1>
-            {p.organizations?.map(({ organization, title }) => <span className="tag" key={organization}>✓ 组织者 · {organization} · {title}</span>)}
-            <p>
-              {p.dept} · {p.year}
-            </p>
-          </div>
-          {user?.id !== p.id && (
-            <Link className="btn" to={'/chats?peer=' + p.id}>
-              私信联系
-            </Link>
-          )}
-        </div>
-        <div className="actions">
-          {user?.id !== p.id && (
-            <>
-              <ReportButton type="user" targetId={p.id} />
-              <BlockButton personId={p.id} />
-            </>
-          )}
-        </div>
-        <p style={{ margin: '20px 0' }}>{p.bio}</p>
-        <Tags values={p.tags} />
-      </div>
-      {!!p.resources?.length && (
-        <div className="panel">
-          <h2>网页与附件</h2>
-          {p.resources.map((item, index) => (
-            <div
-              className="roleform"
-              key={item.type === 'attachment' ? 'attachment-' + item.attachment_id : index}
-            >
-              <h3>{item.title}</h3>
-              {item.type === 'link' ? (
-                <SafeLink url={item.content}>{item.content}</SafeLink>
-              ) : (
-                <AttachmentFile
-                  filename={item.filename || '附件'}
-                  url={`/api/people/${p.id}/attachments/${item.attachment_id}`}
-                />
+      >
+        {isSelf && (
+          <Link className="btn secondary" to="/profile">
+            编辑个人资料
+          </Link>
+        )}
+      </Header>
+      <div className="person-page">
+        <section className="panel person-hero">
+          <div className="person-hero-head">
+            <Avatar name={p.name} url={p.avatar_url} className="lg" />
+            <div className="person-identity">
+              <h2>{p.name}</h2>
+              {details && <p className="person-meta">{details}</p>}
+              {!!p.organizations?.length && (
+                <div className="person-organizations">
+                  {p.organizations.map(({ organization, title }) => (
+                    <span className="tag" key={organization}>
+                      认证组织者 · {organization}{title ? ` · ${title}` : ''}
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
-          ))}
-        </div>
-      )}
-      <div className="person-grid">
-        {[
-          ['posts', '发布的招募', p.public_posts],
-          ['teams', '组队历史', p.public_teams],
-        ].map(([key, title, visible]) => (
-          <div className="panel" key={String(key)}>
-            <div className="between">
-              <h2>{title}</h2>
-              <Badge color={visible ? 'green' : 'gray'}>{visible ? '已公开' : '未公开'}</Badge>
+            <div className="person-primary-actions">
+              {!isSelf ? (
+                <>
+                  <Link className="btn" to={'/chats?peer=' + p.id}>
+                    私信联系
+                  </Link>
+                  {user?.verified && !user.banned && (
+                    <details className="person-more-actions">
+                      <summary aria-label="更多主页操作">更多</summary>
+                      <div className="person-more-menu">
+                        <ReportButton type="user" targetId={p.id} />
+                        {!user.is_admin && <BlockButton personId={p.id} />}
+                      </div>
+                    </details>
+                  )}
+                </>
+              ) : null}
             </div>
-            <p className="small muted" style={{ margin: '12px 0 16px' }}>
-              {visible ? '查看公开的合作记录。' : '对方未公开此项'}
-            </p>
-            {visible && (
-              <button className="link" onClick={() => setSection(String(key))}>
-                查看详情
-              </button>
-            )}
           </div>
-        ))}
-      </div>
-      {section === 'posts' && (
-        <div className="grid" style={{ marginTop: 20 }}>
-          {p.posts?.map((post) => (
-            <PostCard key={post.id} post={post} />
-          ))}
-          {p.posts?.length === 0 && <Empty />}
-        </div>
-      )}
-      {section === 'teams' && (
-        <div className="panel" style={{ marginTop: 20 }}>
-          {p.teams?.map((t) => (
-            <div className="row" key={t.post_id}>
-              <Link className="link" to={'/detail/' + t.post_id}>
-                {t.title} · {t.role_name}
-              </Link>
+        </section>
+
+        <section className="panel person-info-panel">
+          <div className="person-section-heading">
+            <h2>个人介绍</h2>
+            <span className="small muted">关于我</span>
+          </div>
+          <p className="person-bio">{p.bio || '暂未填写个人介绍。'}</p>
+          <div className="person-tags-block">
+            <h3>技能与兴趣</h3>
+            {p.tags?.length ? <Tags values={p.tags} /> : <p className="small muted">暂未添加标签</p>}
+          </div>
+        </section>
+
+        <section className="panel person-resources-panel">
+          <div className="person-section-heading">
+            <div>
+              <h2>资料与连接</h2>
+              <p className="small muted">以下内容由本人主动公开</p>
             </div>
-          ))}
-          {p.teams?.length === 0 && <Empty />}
-        </div>
-      )}
+          </div>
+          <section className="person-resource-section">
+            <div className="person-image-heading">
+              <h3>网页链接</h3>
+            </div>
+            {linkResources.length ? (
+              <div className="person-link-grid">
+                {linkResources.map((item, index) => (
+                  <div className="person-link-card" key={`link-${index}`}>
+                    <span className="person-resource-mark" aria-hidden="true">↗</span>
+                    <div className="person-resource-content">
+                      <strong>{item.title}</strong>
+                      <SafeLink url={item.content}>打开网页</SafeLink>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="person-resource-empty">
+                <span>暂无公开的网页链接</span>
+                {isSelf && <Link className="link" to="/profile">添加网页链接</Link>}
+              </div>
+            )}
+          </section>
+
+          <section className="person-resource-section">
+            <div className="person-image-heading">
+              <h3>图片作品</h3>
+              <span className="small muted">点击图片可查看大图</span>
+            </div>
+            {imageResources.length ? (
+              <div className="person-image-grid">
+                {imageResources.map((item) => (
+                  <figure className="person-image-card" key={`image-${item.attachment_id}`}>
+                    <figcaption>{item.title}</figcaption>
+                    <AttachmentFile filename={item.filename || '图片'}
+                      url={`/api/people/${p.id}/attachments/${item.attachment_id}`} />
+                  </figure>
+                ))}
+              </div>
+            ) : (
+              <div className="person-resource-empty">
+                <span>暂无公开的图片作品</span>
+                {isSelf && <Link className="link" to="/profile">添加图片作品</Link>}
+              </div>
+            )}
+          </section>
+
+          <section className="person-resource-section">
+            <div className="person-image-heading">
+              <h3>文档资料</h3>
+            </div>
+            {documentResources.length ? (
+              <div className="person-document-grid">
+                {documentResources.map((item) => {
+                  const extension = item.filename?.split('.').pop()?.toUpperCase() || '文件';
+                  return (
+                    <div className="person-resource person-document-card" key={`document-${item.attachment_id}`}>
+                      <span className="person-resource-mark file">{extension}</span>
+                      <div className="person-resource-content">
+                        <strong>{item.title}</strong>
+                        <AttachmentFile filename={item.filename || '附件'}
+                          url={`/api/people/${p.id}/attachments/${item.attachment_id}`} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="person-resource-empty">
+                <span>暂无公开的文档资料</span>
+                {isSelf && <Link className="link" to="/profile">添加文档资料</Link>}
+              </div>
+            )}
+          </section>
+        </section>
+
+        <section className="person-collaboration">
+          <div className="person-section-heading">
+            <div>
+              <h2>合作记录</h2>
+              <p className="small muted">仅展示对方选择公开的内容</p>
+            </div>
+          </div>
+          <div className="person-record-tabs" role="group" aria-label="合作记录类型">
+            <button
+              type="button"
+              className={activeSection === 'posts' ? 'active' : ''}
+              aria-pressed={activeSection === 'posts'}
+              disabled={!visiblePosts}
+              onClick={() => setSection('posts')}
+            >
+              发布的招募 <span>{visiblePosts ? p.posts?.length ?? 0 : '未公开'}</span>
+            </button>
+            <button
+              type="button"
+              className={activeSection === 'teams' ? 'active' : ''}
+              aria-pressed={activeSection === 'teams'}
+              disabled={!visibleTeams}
+              onClick={() => setSection('teams')}
+            >
+              组队历史 <span>{visibleTeams ? p.teams?.length ?? 0 : '未公开'}</span>
+            </button>
+          </div>
+          {activeSection === 'posts' && (
+            <div className="grid person-post-list">
+              {p.posts?.map((post) => <PostCard key={post.id} post={post} />)}
+              {p.posts?.length === 0 && <Empty title="暂时没有公开招募" />}
+            </div>
+          )}
+          {activeSection === 'teams' && (
+            <div className="person-team-list">
+              {p.teams?.map((team) => (
+                <div className="person-team-row" key={team.post_id}>
+                  <div>
+                    <Link className="link" to={'/detail/' + team.post_id}>{team.title}</Link>
+                    <span className="person-team-role">{team.role_name}</span>
+                  </div>
+                  <span aria-hidden="true">↗</span>
+                </div>
+              ))}
+              {p.teams?.length === 0 && <Empty title="暂时没有公开组队历史" />}
+            </div>
+          )}
+          {!activeSection && <Empty title="对方暂未公开合作记录" />}
+        </section>
+      </div>
     </>
   );
 }
