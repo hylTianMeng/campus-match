@@ -1585,6 +1585,27 @@ def test_role_restrictions(client):
         assert result.status_code == (201 if year == "大一" and dept == school else 403), result.text
 
 
+def test_profile_tags_allow_presets_and_preserve_existing_tags(client):
+    user = login(client, "chen")
+    preset = client.get("/api/role-options").json()["profile_tags"][0]
+    legacy = "历史自定义标签"
+    with connect() as db:
+        db.execute("UPDATE users SET tags=? WHERE id=?", ('["历史自定义标签"]', user["id"]))
+
+    path = "/api/auth/me"
+    profile = {"name": user["name"]}
+    assert client.patch(path, json={**profile, "searchable": False}).json()["tags"] == [legacy]
+    rejected = client.patch(path, json={**profile, "tags": [legacy, "新的自定义标签"]})
+    assert rejected.status_code == 422
+    assert client.get(path).json()["tags"] == [legacy]
+
+    saved = client.patch(path, json={**profile, "tags": [legacy, f" {preset} ", preset]})
+    assert saved.status_code == 200
+    assert saved.json()["tags"] == [legacy, preset]
+    assert client.patch(path, json={**profile, "tags": []}).json()["tags"] == []
+    assert client.patch(path, json={**profile, "tags": [legacy]}).status_code == 422
+
+
 def test_profile_academic_choices_and_rollover(client, monkeypatch):
     from datetime import date
     from app import academic

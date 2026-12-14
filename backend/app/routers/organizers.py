@@ -40,6 +40,10 @@ class OrganizerReview(Review):
     valid_days: int | None = Field(default=None, ge=1, le=3650, strict=True)
 
 
+class ClaimReview(Review):
+    competing_request_ids: list[int] | None = None
+
+
 class Validity(Input):
     valid_days: int = Field(ge=1, le=3650, strict=True)
     reason: str = Field(min_length=1, max_length=1000)
@@ -128,7 +132,10 @@ def organizer_home(user=Depends(current_user), db=Depends(get_db_readonly)):
     return {
         'active': bool(keys), 'identities': [identity_payload(row) for row in identities],
         'requests': [request_payload(r) for r in db.execute('SELECT * FROM organizer_requests WHERE user_id=? ORDER BY id DESC', (user['id'],))],
-        'topics': [topic_payload(row) for row in topics if row['organization_key'] in keys],
+        'topics': [
+            {**topic_payload(row), 'organization_key': row['organization_key']}
+            for row in topics if row['organization_key'] in keys
+        ],
         'claims': claim_requests(db, user['id']),
         'merges': [dict(r) for r in db.execute('SELECT r.*,s.name AS source_name,t.name AS target_name FROM topic_merge_requests r JOIN topics s ON s.id=r.source_id JOIN topics t ON t.id=r.target_id WHERE applicant_id=? ORDER BY r.id DESC', (user['id'],))],
     }
@@ -305,7 +312,7 @@ def apply_claim(topic_id: int, data: ClaimApplication, user=Depends(student), db
 
 
 @router.post('/admin/topic-claim-requests/{request_id}/review')
-def review_claim(request_id: int, data: Review, user=Depends(admin), db=write_db):
+def review_claim(request_id: int, data: ClaimReview, user=Depends(admin), db=write_db):
     row = db.execute(
         'SELECT r.*,i.user_id FROM topic_claim_requests r JOIN organizer_identities i ON i.id=r.identity_id WHERE r.id=?',
         (request_id,),
@@ -320,11 +327,13 @@ def review_claim(request_id: int, data: Review, user=Depends(admin), db=write_db
         identity = require_identity(db, applicant, row['identity_id'])
         if topic['organization_key']:
             raise HTTPException(409, '该主题已有负责组织')
-        assign_topic_organization(db, topic['id'], identity, user)
         competing = db.execute(
             "SELECT r.id,i.user_id FROM topic_claim_requests r JOIN organizer_identities i ON i.id=r.identity_id "
             "WHERE r.topic_id=? AND r.id<>? AND r.status='pending'", (row['topic_id'], request_id),
         ).fetchall()
+        if data.competing_request_ids is not None and set(data.competing_request_ids) != {r['id'] for r in competing}:
+            raise HTTPException(409, '该主题的待审核申请已变化，请重新比较后再通过')
+        assign_topic_organization(db, topic['id'], identity, user)
         for request in competing:
             close_claim(db, user, request, row['topic_id'], 'rejected', '该主题已由另一申请接管')
     close_claim(db, user, row, row['topic_id'], 'approved' if data.approve else 'rejected', data.reason)

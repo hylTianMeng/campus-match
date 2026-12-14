@@ -16,63 +16,65 @@ export function People() {
   const classmates = data.data?.filter((person) => person.id !== user?.id);
   return (
     <>
-      <Header title="找到同频的同学" sub="用技能和兴趣建立连接。仅展示允许被搜索的同学。" />
-      <div className="panel searchbar">
-        <form
-          className="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setQuery(new URLSearchParams({ q: name, tag }).toString());
-          }}
-        >
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            aria-label="搜索同学昵称"
-            placeholder="输入同学昵称"
-          />
-          <input
-            value={tag}
-            onChange={(e) => setTag(e.target.value)}
-            aria-label="技能或兴趣"
-            placeholder="技能 / 兴趣标签"
-          />
+      <Header title="找同学" sub="按昵称、技能或兴趣查找。仅展示允许被搜索的同学。" />
+      <form
+        className="panel people-search"
+        role="search"
+        aria-label="搜索同学"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const filters = new URLSearchParams();
+          if (name.trim()) filters.set('q', name.trim());
+          if (tag.trim()) filters.set('tag', tag.trim());
+          setQuery(filters.toString());
+        }}
+      >
+        <label>
+          昵称
+          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="搜索同学昵称" placeholder="输入昵称" />
+        </label>
+        <label>
+          技能或兴趣
+          <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="例如 Python、摄影" />
+        </label>
+        <div className="people-search-actions">
           <button className="btn">搜索同学</button>
-          <button
-            className="btn ghost"
-            type="button"
-            onClick={() => {
-              setName('');
-              setTag('');
-              setQuery('');
-            }}
-          >
-            清空
-          </button>
-        </form>
-      </div>
+          <button className="btn ghost" type="button" onClick={() => {
+            setName('');
+            setTag('');
+            setQuery('');
+          }}>清空</button>
+        </div>
+      </form>
       <LoadState {...data} retry={data.refresh} />
-      {classmates?.length === 0 && <Empty title="没有符合条件的同学" />}
-      <div className="grid">
+      {!!classmates?.length && (
+        <p className="people-result-count small muted" role="status">显示 {classmates.length} 位同学</p>
+      )}
+      {classmates?.length === 0 && <Empty title={query ? '没有符合条件的同学' : '暂无可搜索的同学'} />}
+      <div className="people-grid">
         {classmates?.map((p) => (
           <article className="card person-card" key={p.id}>
-            <div className="actions">
-              <Avatar name={p.name} url={p.avatar_url} className="lg" />
-              <div>
+            <div className="person-card-heading">
+              <span aria-hidden="true"><Avatar name={p.name} url={p.avatar_url} /></span>
+              <div className="person-card-name">
                 <h3>{p.name}</h3>
-                {p.organizations?.map(({ organization }) => <span className="tag" key={organization}>✓ 组织者 · {organization}</span>)}
-                <p>
-                  {p.dept} · {p.year}
-                </p>
+                {(p.dept || p.year) && <p className="muted">{[p.dept, p.year].filter(Boolean).join(' · ')}</p>}
               </div>
             </div>
-            <p>{p.bio}</p>
-            <Tags values={p.tags} />
-            <div className="actions">
+            {!!p.organizations?.length && (
+              <div className="tags person-card-organizations">
+                {p.organizations.map(({ organization }) => (
+                  <span className="tag" key={organization}>组织者 · {organization}</span>
+                ))}
+              </div>
+            )}
+            {p.bio && <p className="person-card-bio">{p.bio}</p>}
+            {!!p.tags?.length && <Tags values={p.tags} />}
+            <div className="person-card-actions">
               <Link className="btn secondary" to={'/person/' + p.id}>
                 查看主页
               </Link>
-              <Link className="link" to={'/chats?peer=' + p.id}>
+              <Link className="btn ghost" to={'/chats?peer=' + p.id}>
                 发私信
               </Link>
             </div>

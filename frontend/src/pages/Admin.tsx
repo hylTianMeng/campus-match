@@ -53,7 +53,7 @@ export function Admin() {
   }
   return (
     <>
-      <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。"><Link className="btn secondary" to="/admin/organizers">组织者与主题审核</Link></Header>
+      <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。" />
       <form
         className="search"
         onSubmit={(e) => {

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import admin, optional_user
-from ..organizer_service import manages_topic, organizer_identities, record
+from ..organizer_service import manages_topic, organizer_identities, record, topic_maintenance_status
 from ..db import write_db, get_db_readonly, now
 from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge, TopicPeriodEdit
 from ..services import post_view
@@ -30,8 +30,7 @@ def _visible_posts_sql(is_admin: bool) -> tuple[str, list[int]]:
     )
 
 
-def _topic_counts(db, category: str, user):
-    is_admin = bool(user and user["is_admin"])
+def _topic_counts(db, category: str, is_admin: bool):
     visibility, parameters = _visible_posts_sql(is_admin)
     rows = db.execute(
         "SELECT p.topic_id,count(DISTINCT p.id) AS recruitment_count,"
@@ -47,11 +46,10 @@ def _topic_counts(db, category: str, user):
     return {row["topic_id"]: dict(row) for row in rows}
 
 
-def _heat_counts(db, category: str, period: str, user):
+def _heat_counts(db, category: str, period: str, is_admin: bool):
     duration_hours = 24 if period == "day" else 24 * 7
     tau_hours = duration_hours
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=duration_hours)).isoformat()
-    is_admin = bool(user and user["is_admin"])
     visibility, parameters = _visible_posts_sql(is_admin)
     posts = db.execute(
         "SELECT p.id,p.topic_id,p.created_at FROM posts p JOIN topics t ON t.id=p.topic_id "
@@ -118,14 +116,16 @@ def list_topics(
     category: str = Query(...),
     period: str = Query("week", pattern="^(day|week)$"),
     for_posting: bool = False,
+    public_only: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
 ):
     if category not in TOPIC_CATEGORIES:
         raise HTTPException(422, "该分类暂不支持主题专区")
-    summaries = _topic_counts(db, category, user)
+    include_private = bool(user and user["is_admin"] and not public_only)
+    summaries = _topic_counts(db, category, include_private)
     use_heat = category == "学科竞赛" and not for_posting
-    heat = _heat_counts(db, category, period, user) if use_heat else {}
+    heat = _heat_counts(db, category, period, include_private) if use_heat else {}
     topics = db.execute(
         "SELECT * FROM topics WHERE category=? AND status='active' ORDER BY name,period,id",
         (category,),
@@ -183,15 +183,30 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         f"WHERE p.topic_id=? AND {visibility} ORDER BY p.created_at DESC,p.id DESC LIMIT 100",
         [topic_id, *parameters],
     ).fetchall()
+    my_claims = {}
+    if user and not user['banned']:
+        for claim in db.execute(
+            'SELECT r.identity_id,i.organization,r.status,r.reason FROM topic_claim_requests r '
+            'JOIN organizer_identities i ON i.id=r.identity_id '
+            'WHERE r.topic_id=? AND i.user_id=? ORDER BY r.id DESC',
+            (topic_id, user['id']),
+        ):
+            my_claims.setdefault(claim['identity_id'], dict(claim))
+    claim_identities = []
+    if topic['status'] == 'active' and not topic['organization_key'] and user and user['verified']:
+        claim_identities = [
+            {'id': row['id'], 'organization': row['organization'], 'title': row['title']}
+            for row in organizer_identities(db, user, active=True)
+            if my_claims.get(row['id'], {}).get('status') != 'pending'
+        ]
     return {
         "topic": topic_payload(topic),
+        "maintenance_status": topic_maintenance_status(db, topic),
         "can_edit": bool(user and not user['banned'] and (user['is_admin'] or (
             manages_topic(db, user, topic) and topic['status'] == 'active'))),
         "can_request_merge": manages_topic(db, user, topic) and topic['status'] == 'active',
-        "claim_identities": [
-            {'id': row['id'], 'organization': row['organization'], 'title': row['title']}
-            for row in organizer_identities(db, user, active=True)
-        ] if topic['status'] == 'active' and not topic['organization_key'] and user and user['verified'] else [],
+        "claim_identities": claim_identities,
+        "my_claims": list(my_claims.values()),
         "merged_into_id": None,
         "recruitment_count": len(rows),
         "posts": [post_view(db, post, user) for post in rows],

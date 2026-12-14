@@ -166,7 +166,9 @@ export interface TopicSummary {
 export interface TopicPageData {
   can_edit: boolean;
   can_request_merge: boolean;
+  maintenance_status: 'unassigned' | 'maintained' | 'unmaintained';
   claim_identities: { id: number; organization: string; title: string }[];
+  my_claims: { identity_id: number; organization: string; status: string; reason: string }[];
   topic: TopicSummary;
   merged_into_id: number | null;
   recruitment_count: number;

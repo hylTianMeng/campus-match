@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSession } from '../context';
 import { useData, MESSAGE_POLL_MS } from '../api';
 import { Avatar, Modal } from './ui';
@@ -7,6 +7,8 @@ export function Layout() {
   const { user, logout, toast } = useSession();
   const [loggingOut, setLoggingOut] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { data, refresh } = useData<{ total: number }>(user?.profile_complete ? '/unread' : null, MESSAGE_POLL_MS);
@@ -17,6 +19,21 @@ export function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement;
+    function updateHeaderHeight() {
+      if (header) root.style.setProperty('--topbar-height', header.offsetHeight + 'px');
+    }
+    const observer = new ResizeObserver(updateHeaderHeight);
+    updateHeaderHeight();
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--topbar-height');
+    };
+  }, []);
 
   async function handleLogout() {
     setConfirmLogout(false);
@@ -33,7 +50,12 @@ export function Layout() {
 
   return (
     <>
-      <header className="topbar">
+      <a className="skip-link" href="#main-content" onClick={(event) => {
+        event.preventDefault();
+        mainRef.current?.focus({ preventScroll: true });
+        mainRef.current?.scrollIntoView({ block: 'start' });
+      }}>跳到主要内容</a>
+      <header ref={headerRef} className={user?.is_organizer ? 'topbar organizer-topbar' : 'topbar'}>
         <Link className="brand" to="/" aria-label="TsingMate 首页">
           <img className="brand-mark" src="/tsingmate-mark.svg" alt="" />
           <span>
@@ -55,6 +77,12 @@ export function Layout() {
           </NavLink>
           <NavLink to="/publish">发布招募</NavLink>
           <NavLink to="/people">找同学</NavLink>
+          {user?.is_organizer && (
+            <NavLink to="/organizer" aria-label="组织者工作台">
+              <span className="workbench-label">组织者工作台</span>
+              <span className="workbench-label-short" aria-hidden="true">工作台</span>
+            </NavLink>
+          )}
         </nav>
         <div className="account">
           {user ? (
@@ -112,7 +140,7 @@ export function Layout() {
           </div>
         </Modal>
       )}
-      <main className="wrap">
+      <main className="wrap" id="main-content" ref={mainRef} tabIndex={-1}>
         <Outlet />
       </main>
     </>
@@ -120,7 +148,7 @@ export function Layout() {
 }
 const links = [
   ['/profile', '个人资料'],
-  ['/organizer', '组织者与主题'],
+  ['/organizer', '组织者工作台'],
   ['/posts', '管理发布'],
   ['/applications', '当前申请'],
   ['/teams', '组队历史'],
@@ -133,7 +161,7 @@ export function PersonalLayout() {
   const { user } = useSession();
   return (
     <div className="side-layout">
-      <aside className="sidemenu">
+      <nav className="sidemenu" aria-label="个人中心">
         <div className="profilemini">
           <Avatar name={user?.name ?? ''} url={user?.avatar_url} />
           <b>{user?.name}</b>
@@ -144,7 +172,7 @@ export function PersonalLayout() {
           </NavLink>
         ))}
         {user?.is_admin && <NavLink to="/admin">后台管理</NavLink>}
-      </aside>
+      </nav>
       <section>
         <Outlet />
       </section>

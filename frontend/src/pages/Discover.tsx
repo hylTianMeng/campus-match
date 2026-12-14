@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import type { KeyboardEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, useData } from '../api';
-import type { Post } from '../types';
+import type { Post, SearchSuggestion } from '../types';
+import { RecruitmentSearch } from '../components/RecruitmentSearch';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState } from '../components/ui';
 import { orderCategories } from '../categoryOrder';
@@ -37,6 +38,7 @@ function normalizePostPage(result: PostPage | Post[]): PostPage {
 
 export function Discover() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const q = searchParams.get('q') ?? '';
   const selectedTags = [...new Set(searchParams.getAll('tag').map((value) => value.trim()).filter(Boolean))];
   const requestedSort = searchParams.get('sort');
@@ -44,6 +46,7 @@ export function Discover() {
     ? requestedSort
     : q.trim() ? 'relevance' : 'latest';
   const [input, setInput] = useState(q);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [tagSearch, setTagSearch] = useState('');
   const [tagSearchOpen, setTagSearchOpen] = useState(false);
   const requestedCategory = searchParams.get('category') ?? '';
@@ -56,15 +59,15 @@ export function Discover() {
   });
   selectedTags.forEach((value) => resultParams.append('tag', value));
   const resultsPath = '/posts?' + resultParams;
-  const availableTags = useData<string[]>('/post-tags');
+  const availableTags = useData<string[]>(filtersOpen ? '/post-tags' : null);
   const popularTags = (availableTags.data ?? []).slice(0, 12);
   const matchingTags = tagSearch.trim()
     ? (availableTags.data ?? []).filter((value) => value.toLocaleLowerCase().includes(tagSearch.trim().toLocaleLowerCase())).slice(0, 8)
     : [];
   const searching = Boolean(q || selectedTags.length);
-  const hasActiveFilters = Boolean(q.trim() || selectedTags.length || category !== '全部');
   const defaultSort = q.trim() ? 'relevance' : 'latest';
-  const hasClearableState = hasActiveFilters || (!!requestedSort && requestedSort !== defaultSort);
+  const filterCount = selectedTags.length + Number(category !== '全部') + Number(sort !== defaultSort);
+  const hasClearableState = Boolean(q.trim() || filterCount);
   useEffect(() => {
     setInput(q);
   }, [q]);
@@ -99,6 +102,7 @@ export function Discover() {
     setTagSearch('');
   }
   function handleTagSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       setTagSearchOpen(false);
       setTagSearch('');
@@ -113,6 +117,13 @@ export function Discover() {
   function chooseCategory(value: string) {
     updateParams({ category: value === '全部' ? '' : value });
   }
+
+  function chooseSuggestion(suggestion: SearchSuggestion) {
+    if (suggestion.type === 'post' && suggestion.id) navigate(`/detail/${suggestion.id}`);
+    else if (suggestion.type === 'topic' && suggestion.id) navigate(`/topic/${suggestion.id}`);
+    else if (suggestion.type === 'category') chooseCategory(suggestion.label);
+    else if (suggestion.type === 'query') updateParams({ q: suggestion.label });
+  }
   return (
     <div className="discover-page">
       <Header
@@ -124,165 +135,145 @@ export function Discover() {
         </Link>
       </Header>
       <section className="panel searchbar" aria-label="筛选招募">
-        <form
-          className="search discover-search-form"
-          role="search"
-          aria-label="搜索招募"
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateParams({ q: input.trim() });
-          }}
+        <RecruitmentSearch
+          discover
+          searchText={input}
+          onChange={setInput}
+          onSubmit={(query) => updateParams({ q: query })}
+          onSuggestion={chooseSuggestion}
         >
-          <input
-            className="discover-keyword"
-            aria-label="招募关键词"
-            maxLength={80}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="搜索招募、主题、岗位或标签"
-          />
-          <div className="discover-search-actions">
-            <button className="btn discover-search-submit" aria-label="搜索招募" title="搜索招募">
-              <span className="discover-search-submit-text">搜索招募</span>
-              <svg className="discover-search-submit-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="10.8" cy="10.8" r="6.4" />
-                <path d="m15.5 15.5 4.2 4.2" />
-              </svg>
-            </button>
-            {hasClearableState && (
-              <button type="button" className="btn ghost" onClick={clear}>
-                清空搜索
-              </button>
-            )}
-          </div>
-        </form>
-        <div className="cattabs discover-category-filter" role="group" aria-label="招募分区">
-          {['全部', ...displayCategories].map((c) => (
-            <button
-              type="button"
-              className={'chip' + (c === category ? ' active' : '')}
-              key={c}
-              onClick={() => chooseCategory(c)}
-              aria-pressed={c === category}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-        {!!availableTags.data?.length && (
-          <div className="discover-tag-controls">
-            <div className="tag-filter discover-tag-filter" role="group" aria-label="相关标签筛选">
-              <span className="small muted">相关标签</span>
-              <button
-                type="button"
-                className={'tag tag-button discover-specify-tag' + (tagSearchOpen ? ' active' : '')}
-                aria-expanded={tagSearchOpen}
-                aria-controls="discover-tag-picker"
-                onClick={() => {
-                  setTagSearchOpen((open) => !open);
-                  setTagSearch('');
-                }}
-              >
-                {tagSearchOpen ? '收起' : '+ 指定标签'}
-              </button>
-              {popularTags.map((value) => (
-                <button
-                  type="button"
-                  className={'tag tag-button' + (selectedTags.includes(value) ? ' active' : '')}
-                  aria-pressed={selectedTags.includes(value)}
-                  key={value}
-                  onClick={() => updateTags(
-                    selectedTags.includes(value)
-                      ? selectedTags.filter((tagValue) => tagValue !== value)
-                      : [...selectedTags, value],
-                  )}
-                >
-                  {value}
-                </button>
-              ))}
-            </div>
-            {tagSearchOpen && (
-              <div className="discover-tag-picker" id="discover-tag-picker">
-                <label className="sr-only" htmlFor="discover-tag-search">搜索要添加的小标签</label>
-                <input
-                  id="discover-tag-search"
-                  className="discover-tag-input"
-                  aria-label="搜索要添加的小标签"
-                  aria-controls="discover-tag-suggestions"
-                  aria-expanded={matchingTags.length > 0}
-                  value={tagSearch}
-                  onChange={(e) => setTagSearch(e.target.value)}
-                  onKeyDown={handleTagSearchKeyDown}
-                  placeholder="输入关键词查找已有标签"
-                  autoComplete="off"
-                />
-                {!!matchingTags.length && (
-                  <div className="discover-tag-suggestions" id="discover-tag-suggestions" role="listbox" aria-label="匹配的小标签">
-                    {matchingTags.map((value) => (
+          <button
+            type="button"
+            className="btn secondary"
+            aria-expanded={filtersOpen}
+            aria-controls="discover-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            筛选{filterCount > 0 ? `（${filterCount}）` : ''}
+          </button>
+        </RecruitmentSearch>
+        <div id="discover-filters" hidden={!filtersOpen}>
+          {filtersOpen && (
+            <>
+              <div className="cattabs discover-category-filter" role="group" aria-label="招募分区">
+                {['全部', ...displayCategories].map((c) => (
+                  <button
+                    type="button"
+                    className={'chip' + (c === category ? ' active' : '')}
+                    key={c}
+                    onClick={() => chooseCategory(c)}
+                    aria-pressed={c === category}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+              {!!availableTags.data?.length && (
+                <div className="discover-tag-controls">
+                  <div className="tag-filter discover-tag-filter" role="group" aria-label="相关标签筛选">
+                    <span className="small muted">相关标签</span>
+                    <button
+                      type="button"
+                      className={'tag tag-button discover-specify-tag' + (tagSearchOpen ? ' active' : '')}
+                      aria-expanded={tagSearchOpen}
+                      aria-controls="discover-tag-picker"
+                      onClick={() => {
+                        setTagSearchOpen((open) => !open);
+                        setTagSearch('');
+                      }}
+                    >
+                      {tagSearchOpen ? '收起' : '+ 指定标签'}
+                    </button>
+                    {popularTags.map((value) => (
                       <button
-                        key={value}
                         type="button"
-                        role="option"
-                        aria-selected={selectedTags.includes(value)}
-                        disabled={selectedTags.includes(value)}
-                        onClick={() => addTag(value)}
+                        className={'tag tag-button' + (selectedTags.includes(value) ? ' active' : '')}
+                        aria-pressed={selectedTags.includes(value)}
+                        key={value}
+                        onClick={() => updateTags(
+                          selectedTags.includes(value)
+                            ? selectedTags.filter((tagValue) => tagValue !== value)
+                            : [...selectedTags, value],
+                        )}
                       >
-                        <span>{value}</span>
-                        <span>{selectedTags.includes(value) ? '已添加' : '添加'}</span>
+                        {value}
                       </button>
                     ))}
                   </div>
-                )}
-                {!!tagSearch.trim() && !matchingTags.length && (
-                  <div className="discover-tag-no-results" role="status">没有找到匹配的小标签</div>
+                  {tagSearchOpen && (
+                    <div className="discover-tag-picker" id="discover-tag-picker">
+                      <label className="sr-only" htmlFor="discover-tag-search">搜索要添加的小标签</label>
+                      <input
+                        id="discover-tag-search"
+                        className="discover-tag-input"
+                        aria-label="搜索要添加的小标签"
+                        aria-controls="discover-tag-suggestions"
+                        aria-expanded={matchingTags.length > 0}
+                        value={tagSearch}
+                        onChange={(e) => setTagSearch(e.target.value)}
+                        onKeyDown={handleTagSearchKeyDown}
+                        placeholder="输入关键词查找已有标签"
+                        autoComplete="off"
+                      />
+                      {!!matchingTags.length && (
+                        <div className="discover-tag-suggestions" id="discover-tag-suggestions" role="listbox" aria-label="匹配的小标签">
+                          {matchingTags.map((value) => (
+                            <button
+                              key={value}
+                              type="button"
+                              role="option"
+                              aria-selected={selectedTags.includes(value)}
+                              disabled={selectedTags.includes(value)}
+                              onClick={() => addTag(value)}
+                            >
+                              <span>{value}</span>
+                              <span>{selectedTags.includes(value) ? '已添加' : '添加'}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {!!tagSearch.trim() && !matchingTags.length && (
+                        <div className="discover-tag-no-results" role="status">没有找到匹配的小标签</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              <LoadState loading={availableTags.loading} error={availableTags.error} retry={availableTags.refresh} />
+              {!!selectedTags.length && (
+                <div className="discover-active-filters" role="group" aria-label="已选标签">
+                  <span className="discover-active-label">已选标签</span>
+                  {selectedTags.map((tagValue) => (
+                    <button
+                      type="button"
+                      className="discover-filter-chip"
+                      aria-label={`移除标签筛选：${tagValue}`}
+                      key={tagValue}
+                      onClick={() => updateTags(selectedTags.filter((value) => value !== tagValue))}
+                    >
+                      <span className="discover-filter-value">标签：{tagValue}</span>
+                      <span className="discover-filter-remove" aria-hidden="true">×</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="discover-filter-actions">
+                <label className="discover-sort-control">
+                  <span>排序方式</span>
+                  <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
+                    {q.trim() && <option value="relevance">相关度</option>}
+                    <option value="latest">最新发布</option>
+                    <option value="deadline">即将截止</option>
+                  </select>
+                </label>
+                {hasClearableState && (
+                  <button type="button" className="discover-clear-all" onClick={clear}>清空搜索及筛选</button>
                 )}
               </div>
-            )}
-          </div>
-        )}
-      </section>
-      {hasActiveFilters && (
-        <div className="discover-active-filters" role="group" aria-label="当前筛选条件">
-          <span className="discover-active-label">当前条件</span>
-          {q.trim() && (
-            <button
-              type="button"
-              className="discover-filter-chip"
-              aria-label={`移除关键词筛选：${q}`}
-              onClick={() => updateParams({ q: '' })}
-            >
-              <span className="discover-filter-value">关键词：{q}</span>
-              <span className="discover-filter-remove" aria-hidden="true">×</span>
-            </button>
+            </>
           )}
-          {selectedTags.map((tagValue) => (
-            <button
-              type="button"
-              className="discover-filter-chip"
-              aria-label={`移除标签筛选：${tagValue}`}
-              key={tagValue}
-              onClick={() => updateTags(selectedTags.filter((value) => value !== tagValue))}
-            >
-              <span className="discover-filter-value">标签：{tagValue}</span>
-              <span className="discover-filter-remove" aria-hidden="true">×</span>
-            </button>
-          ))}
-          {category !== '全部' && (
-            <button
-              type="button"
-              className="discover-filter-chip"
-              aria-label={`移除分区筛选：${category}`}
-              onClick={() => chooseCategory('全部')}
-            >
-              <span className="discover-filter-value">分区：{category}</span>
-              <span className="discover-filter-remove" aria-hidden="true">×</span>
-            </button>
-          )}
-          <button type="button" className="discover-clear-all" onClick={clear}>
-            清空全部
-          </button>
         </div>
-      )}
+      </section>
       <LoadState loading={categories.loading} error={categories.error} retry={categories.refresh} />
       <DiscoverResults
         key={resultsPath}
@@ -293,16 +284,6 @@ export function Discover() {
         hasSearchTerms={searching}
         clear={clear}
         applySpellingSuggestion={(query) => updateParams({ q: query })}
-        sortControl={
-          <label className="discover-sort-control">
-            <span>排序方式</span>
-            <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
-              {q.trim() && <option value="relevance">相关度</option>}
-              <option value="latest">最新发布</option>
-              <option value="deadline">即将截止</option>
-            </select>
-          </label>
-        }
       />
     </div>
   );
@@ -323,7 +304,7 @@ function DiscoverZoneCard({ category, to }: { category: string; to: string }) {
 }
 
 function DiscoverResults({
-  path, categories, selectedCategory, groupByCategory, hasSearchTerms, clear, applySpellingSuggestion, sortControl,
+  path, categories, selectedCategory, groupByCategory, hasSearchTerms, clear, applySpellingSuggestion,
 }: {
   path: string;
   categories?: string[];
@@ -332,7 +313,6 @@ function DiscoverResults({
   hasSearchTerms: boolean;
   clear: () => void;
   applySpellingSuggestion: (query: string) => void;
-  sortControl: ReactNode;
 }) {
   const firstPage = useData<PostPage | Post[]>(path);
   const [more, setMore] = useState<PostPage & { hasMore?: boolean }>();
@@ -395,7 +375,6 @@ function DiscoverResults({
             </small>
           )}
         </div>
-        {sortControl}
       </div>
       <LoadState loading={firstPage.loading} error={firstPage.error} retry={firstPage.refresh} />
       {!firstPage.loading && !firstPage.error && visible.length === 0 && !groupByCategory && (
@@ -445,6 +424,11 @@ function DiscoverResults({
                   <span className="discover-category-empty-browse">浏览专区 <span aria-hidden="true">↗</span></span>
                 </div>
                 <div className="discover-category-empty-actions">
+                  {spellingSuggestion && hasSearchTerms && (
+                    <button className="btn" type="button" onClick={() => applySpellingSuggestion(spellingSuggestion)}>
+                      是否想搜 {spellingSuggestion}？
+                    </button>
+                  )}
                   {hasSearchTerms ? (
                     <button className="btn secondary" type="button" onClick={clear}>清空筛选</button>
                   ) : (
