@@ -186,7 +186,6 @@ export function PersonPage() {
           <div className="person-section-heading">
             <div>
               <h2>资料与连接</h2>
-              <p className="small muted">以下内容由本人主动公开</p>
             </div>
           </div>
           <section className="person-resource-section">
@@ -207,7 +206,7 @@ export function PersonPage() {
               </div>
             ) : (
               <div className="person-resource-empty">
-                <span>暂无公开的网页链接</span>
+                <span>该同学还没有公开个人的网页链接～</span>
                 {isSelf && <Link className="link" to="/profile">添加网页链接</Link>}
               </div>
             )}
@@ -216,7 +215,6 @@ export function PersonPage() {
           <section className="person-resource-section">
             <div className="person-image-heading">
               <h3>图片作品</h3>
-              <span className="small muted">点击图片可查看大图</span>
             </div>
             {imageResources.length ? (
               <div className="person-image-grid">
@@ -230,7 +228,7 @@ export function PersonPage() {
               </div>
             ) : (
               <div className="person-resource-empty">
-                <span>暂无公开的图片作品</span>
+                <span>该同学还没有公开个人的图片作品～</span>
                 {isSelf && <Link className="link" to="/profile">添加图片作品</Link>}
               </div>
             )}
@@ -258,7 +256,7 @@ export function PersonPage() {
               </div>
             ) : (
               <div className="person-resource-empty">
-                <span>暂无公开的文档资料</span>
+                <span>该同学还没有公开个人的文档资料～</span>
                 {isSelf && <Link className="link" to="/profile">添加文档资料</Link>}
               </div>
             )}
@@ -269,7 +267,6 @@ export function PersonPage() {
           <div className="person-section-heading">
             <div>
               <h2>合作记录</h2>
-              <p className="small muted">仅展示对方选择公开的内容</p>
             </div>
           </div>
           <div className="person-record-tabs" role="group" aria-label="合作记录类型">

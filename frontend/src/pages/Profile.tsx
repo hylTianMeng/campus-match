@@ -314,7 +314,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
                 {options.error && <ErrorNote error={options.error.message} />}
               </div>
             </section>
-            <section className="panel profile-edit-section">
+            <section className="panel profile-edit-section profile-edit-about">
               <div className="profile-edit-section-heading">
                 <div><span className="eyebrow">02 / ABOUT</span><h2>个人介绍</h2></div>
                 <span className="small muted">介绍你的方向与合作偏好</span>

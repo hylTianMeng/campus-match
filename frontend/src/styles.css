@@ -4518,6 +4518,9 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   margin-bottom: 18px;
   padding: 24px 26px 8px;
 }
+.profile-edit-about {
+  padding-bottom: 20px;
+}
 .profile-edit-section-heading {
   margin-bottom: 20px;
 }
@@ -4725,7 +4728,7 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 }
 .person-document-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0 18px;
 }
 .person-document-card {
@@ -4753,6 +4756,9 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 
 @media (max-width: 900px) {
   .person-link-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .person-document-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .person-image-grid {
