@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { ChatCache } from './chatCache';
 import { connectInbox } from './realtime';
-import { api, ApiError, write } from './api';
+import { api, ApiError, clearStaleData, write } from './api';
 import type { Person, User } from './types';
 
 /** localStorage 键：登录/退出/切换账号时写入版本号，用于跨标签页同步登录态。 */
@@ -67,6 +67,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const nextId = value?.id ?? null;
     if (userIdRef.current !== nextId) {
       setOpenedPeers([]);
+      clearStaleData();
       try {
         // storage 事件只在“其他标签页”触发，当前标签页不会收到，正好实现跨标签页同步。
         localStorage.setItem(SESSION_VERSION_KEY, String(Date.now()));

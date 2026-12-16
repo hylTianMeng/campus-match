@@ -5,8 +5,9 @@ import { api, useData } from '../api';
 import type { Post, SearchSuggestion } from '../types';
 import { RecruitmentSearch } from '../components/RecruitmentSearch';
 import { PostCard } from '../components/PostCard';
-import { Header, Empty, LoadState } from '../components/ui';
+import { Header, Empty, LoadState, Skeleton } from '../components/ui';
 import { orderCategories } from '../categoryOrder';
+import { useDelayedFlag } from '../loading';
 
 const zonePathByCategory: Record<string, string> = {
   课程项目: '/zone/course-projects',
@@ -28,6 +29,13 @@ interface PostPage {
   items: Post[];
   total?: number;
   spelling_suggestion?: string;
+}
+
+interface FirstPageState {
+  data: PostPage | Post[] | undefined;
+  error: Error | undefined;
+  loading: boolean;
+  refresh: () => void;
 }
 
 const POSTS_PAGE_SIZE = 20;
@@ -59,6 +67,7 @@ export function Discover() {
   });
   selectedTags.forEach((value) => resultParams.append('tag', value));
   const resultsPath = '/posts?' + resultParams;
+  const firstPage = useData<PostPage | Post[]>(resultsPath, 0, false, true);
   const availableTags = useData<string[]>(filtersOpen ? '/post-tags' : null);
   const popularTags = (availableTags.data ?? []).slice(0, 12);
   const matchingTags = tagSearch.trim()
@@ -71,6 +80,17 @@ export function Discover() {
   useEffect(() => {
     setInput(q);
   }, [q]);
+  // 首屏数据（招募列表 + 分类）就绪后才整页渲染，避免刷新时上半部分先出现、结果块随后弹入。
+  const resultsSettled = firstPage.data !== undefined || Boolean(firstPage.error);
+  const categoriesSettled = categories.data !== undefined || Boolean(categories.error);
+  const settledOnce = useRef(false);
+  if (resultsSettled && categoriesSettled) settledOnce.current = true;
+  const ready = settledOnce.current || (resultsSettled && categoriesSettled);
+  const showShell = useDelayedFlag(!ready);
+  if (!ready) {
+    if (!showShell) return null;
+    return <DiscoverShell query={q} searching={searching} grouped={category !== '全部'} />;
+  }
 
   function updateParams(updates: Record<string, string>) {
     const next = new URLSearchParams(searchParams);
@@ -155,6 +175,9 @@ export function Discover() {
         <div id="discover-filters" hidden={!filtersOpen}>
           {filtersOpen && (
             <>
+              {categories.error && (
+                <LoadState loading={false} error={categories.error} retry={categories.refresh} />
+              )}
               <div className="cattabs discover-category-filter" role="group" aria-label="招募分区">
                 {['全部', ...displayCategories].map((c) => (
                   <button
@@ -274,10 +297,9 @@ export function Discover() {
           )}
         </div>
       </section>
-      <LoadState loading={categories.loading} error={categories.error} retry={categories.refresh} />
       <DiscoverResults
-        key={resultsPath}
         path={resultsPath}
+        firstPage={firstPage}
         categories={displayCategories}
         selectedCategory={category}
         groupByCategory={category !== '全部'}
@@ -285,6 +307,44 @@ export function Discover() {
         clear={clear}
         applySpellingSuggestion={(query) => updateParams({ q: query })}
       />
+    </div>
+  );
+}
+
+function DiscoverShell({
+  query, searching, grouped,
+}: {
+  query: string;
+  searching: boolean;
+  grouped: boolean;
+}) {
+  return (
+    <div className="discover-page">
+      <Header
+        title={query ? `搜索结果：${query}` : '全部招募'}
+        sub={query ? '按关键词查看公开招募，并继续使用分类、标签和排序筛选。' : '浏览和筛选校园里的招募，找到适合自己的组队机会。'}
+      >
+        <Link className="btn" to="/publish">
+          ＋ 发布招募
+        </Link>
+      </Header>
+      <section className="panel searchbar" aria-hidden="true">
+        <div className="discover-search-form discover-shell-search">
+          <span className="skeleton-line" />
+          <span className="skeleton-line discover-shell-search-btn" />
+        </div>
+      </section>
+      <section className="discover-results" aria-label="招募结果列表">
+        <div className="sectionline discover-results-heading">
+          <div className="discover-results-title">
+            {!searching && !grouped && <h2>招募列表</h2>}
+          </div>
+        </div>
+        <div role="status" aria-live="polite">
+          <Skeleton variant="cards" count={3} />
+          <span className="sr-only">正在加载招募列表…</span>
+        </div>
+      </section>
     </div>
   );
 }
@@ -304,9 +364,10 @@ function DiscoverZoneCard({ category, to }: { category: string; to: string }) {
 }
 
 function DiscoverResults({
-  path, categories, selectedCategory, groupByCategory, hasSearchTerms, clear, applySpellingSuggestion,
+  path, firstPage, categories, selectedCategory, groupByCategory, hasSearchTerms, clear, applySpellingSuggestion,
 }: {
   path: string;
+  firstPage: FirstPageState;
   categories?: string[];
   selectedCategory: string;
   groupByCategory: boolean;
@@ -314,7 +375,6 @@ function DiscoverResults({
   clear: () => void;
   applySpellingSuggestion: (query: string) => void;
 }) {
-  const firstPage = useData<PostPage | Post[]>(path);
   const [more, setMore] = useState<PostPage & { hasMore?: boolean }>();
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<Error>();
@@ -376,7 +436,13 @@ function DiscoverResults({
           )}
         </div>
       </div>
-      <LoadState loading={firstPage.loading} error={firstPage.error} retry={firstPage.refresh} />
+      <LoadState
+        loading={firstPage.loading}
+        error={firstPage.error}
+        retry={firstPage.refresh}
+        variant="cards"
+        minHeight={280}
+      />
       {!firstPage.loading && !firstPage.error && visible.length === 0 && !groupByCategory && (
         <Empty title="没有符合条件的招募">
           <div className="actions">

@@ -74,7 +74,7 @@ async function mockChats(page: Page, rows: Row[], ownerId = 2) {
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
 }
 
 test('私信每条消息各自显示头像，不做聚合', async ({ page }) => {

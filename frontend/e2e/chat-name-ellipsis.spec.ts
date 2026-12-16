@@ -37,7 +37,7 @@ async function mockChats(page: Page, conversations: unknown[], chats: unknown[])
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
 }
 
 test('长会话名单行省略，不增高行、也不挤压时间与角标', async ({ page }) => {

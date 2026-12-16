@@ -98,7 +98,7 @@ async function mockChats(page: Page, rows: Row[]): Promise<Calls> {
 async function openDm(page: Page, data: Row[], expected = '对方十分钟前') {
   const calls = await mockChats(page, data);
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
   await page.locator('.conversations a[href="#/chats?peer=2"]').click();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
   return calls;

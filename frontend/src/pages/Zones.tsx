@@ -174,7 +174,7 @@ function CompetitionZone() {
   const posts = useData<{ items: Post[]; total: number }>('/posts?' + new URLSearchParams({
     category: zone.category, sort, public_only: 'true', include_total: 'true',
     limit: String(COMPETITION_PAGE_SIZE), offset: String(page * COMPETITION_PAGE_SIZE),
-  }));
+  }), 0, false, true);
   const ranks = new Map((heat.data ?? []).map((topic, index) => [topic.id, index]));
   const topicList = (topics.data ?? []).filter((topic) => topic.recruitment_count > 0 || topic.certification);
   topicList.sort((first, second) => {

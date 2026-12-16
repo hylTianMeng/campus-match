@@ -368,7 +368,20 @@ export function Publish() {
     errors[key] ? (
       <small id={`pf-error-${key}`} className="error" aria-hidden="true">{errors[key]}</small>
     ) : null;
-  if (loading) return <LoadState loading />;
+  if (loading)
+    return (
+      <>
+        <Header
+          title={edit ? '编辑已发布招募' : '让一个想法，找到伙伴'}
+          sub={
+            edit
+              ? '保存信息调整；时间、地点和岗位变更会通知相关申请者。'
+              : '按岗位描述合作期待。填写时会自动保存为私有草稿。'
+          }
+        />
+        <LoadState loading minHeight={360} label="正在加载招募内容…" />
+      </>
+    );
   if (loadError) return <ErrorNote error={loadError} />;
   return (
     <>

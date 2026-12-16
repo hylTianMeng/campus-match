@@ -84,7 +84,7 @@ async function setup(page: Page) {
     }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
   return model;
 }
 

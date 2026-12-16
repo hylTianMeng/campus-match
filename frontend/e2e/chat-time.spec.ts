@@ -66,7 +66,7 @@ async function mockChats(page: Page, rows: Row[], historyAfterId = 0) {
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
 }
 
 test('连续消息只显示一个时间分隔，满 5 分钟或跨日时重新显示', async ({ page }) => {

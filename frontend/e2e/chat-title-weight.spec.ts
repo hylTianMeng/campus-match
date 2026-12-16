@@ -60,7 +60,7 @@ test('左栏标题字重：分组标题 600，已读 400，选中 500，未读 6
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockChats(page, conversations, chats);
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
 
   const row = (href: string) => page.locator(`.conversations a[href="${href}"]`);
 
