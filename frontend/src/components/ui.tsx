@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useSession } from '../context';
+import { LOADING_DELAY_MS, SLOW_LOADING_MS, useDelayedFlag } from '../loading';
 export const date = (value: string) =>
   value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未填写';
 export const tagsFrom = (value: string) => [
@@ -61,8 +62,17 @@ export function Avatar({
   className?: string;
 }) {
   if (url) {
+    const size = className.includes('lg') ? 76 : 37;
     return (
-      <img className={'avatar ' + className} src={url} alt={name} referrerPolicy="no-referrer" />
+      <img
+        className={'avatar ' + className}
+        src={url}
+        alt={name}
+        width={size}
+        height={size}
+        decoding="async"
+        referrerPolicy="no-referrer"
+      />
     );
   }
   return <span className={'avatar ' + className}>{name[0]}</span>;
@@ -94,30 +104,96 @@ export function ErrorNote({ error }: { error?: Error | string }) {
     </div>
   ) : null;
 }
+export type SkeletonVariant = 'text' | 'rows' | 'cards';
+
+/** 基础骨架块：形状尽量贴近真实内容，替换时高度变化最小。 */
+export function Skeleton({
+  variant = 'text',
+  count,
+}: {
+  variant?: SkeletonVariant;
+  count?: number;
+}) {
+  const lines = count ?? (variant === 'cards' ? 3 : variant === 'rows' ? 4 : 3);
+  if (variant === 'cards')
+    return (
+      <div className="skeleton skeleton-cards" aria-hidden="true">
+        {Array.from({ length: lines }, (_, index) => (
+          <div className="skeleton-card" key={index}>
+            <span className="skeleton-line w40" />
+            <span className="skeleton-line" />
+            <span className="skeleton-line w70" />
+          </div>
+        ))}
+      </div>
+    );
+  if (variant === 'rows')
+    return (
+      <div className="skeleton skeleton-rows" aria-hidden="true">
+        {Array.from({ length: lines }, (_, index) => (
+          <div className="skeleton-row" key={index}>
+            <span className="skeleton-dot" />
+            <div className="skeleton-row-body">
+              <span className="skeleton-line w40" />
+              <span className="skeleton-line w20" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  return (
+    <div className="skeleton skeleton-text" aria-hidden="true">
+      {Array.from({ length: lines }, (_, index) => (
+        <span className="skeleton-line" key={index} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 统一加载态：延迟 LOADING_DELAY_MS 后才展示骨架，超过 SLOW_LOADING_MS 给出提示；
+ * 快速请求直接不渲染任何占位，错误态展示错误条 + 重试按钮。
+ */
 export function LoadState({
   loading,
   error,
   retry,
+  variant = 'text',
+  minHeight,
+  label = '正在加载…',
 }: {
   loading: boolean;
   error?: Error;
   retry?: () => void;
+  variant?: SkeletonVariant;
+  minHeight?: number | string;
+  label?: string;
 }) {
-  return error ? (
-    <>
-      <ErrorNote error={error} />
-      {retry && (
-        <button className="btn secondary" onClick={retry}>
-          重新加载
-        </button>
-      )}
-    </>
-  ) : loading ? (
-    <div className="empty plain" role="status">
-      <span className="loading-spinner" aria-hidden="true" />
-      正在加载…
+  const visible = useDelayedFlag(loading, LOADING_DELAY_MS);
+  const slow = useDelayedFlag(loading, SLOW_LOADING_MS);
+  if (error)
+    return (
+      <>
+        <ErrorNote error={error} />
+        {retry && (
+          <button className="btn secondary" onClick={retry}>
+            重新加载
+          </button>
+        )}
+      </>
+    );
+  if (!visible) return null;
+  return (
+    <div
+      className="loadstate"
+      role="status"
+      aria-live="polite"
+      style={minHeight === undefined ? undefined : { minHeight }}
+    >
+      <Skeleton variant={variant} />
+      <span className="sr-only">{slow ? label + '（加载时间较长，请稍候）' : label}</span>
     </div>
-  ) : null;
+  );
 }
 export function Guard({ children }: { children: ReactNode }) {
   const { user, loading, sessionError } = useSession();

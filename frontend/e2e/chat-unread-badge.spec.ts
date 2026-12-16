@@ -27,7 +27,7 @@ async function mockChats(page: Page, conversations: unknown[], chats: unknown[])
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
 }
 
 test('未读角标位于会话行右侧并与时间对齐，无未读时不显示', async ({ page }) => {

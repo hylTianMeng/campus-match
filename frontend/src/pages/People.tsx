@@ -97,7 +97,13 @@ export function PersonPage() {
     { user } = useSession(),
     [section, setSection] = useState<'posts' | 'teams'>('posts'),
     p = data.data;
-  if (!p) return <LoadState {...data} retry={data.refresh} />;
+  if (!p)
+    return (
+      <>
+        <Header title={user?.id && user.id === Number(id) ? '我的对外主页' : '同学主页'} sub="公开资料不展示校园邮箱、审核结果或申请留言。" />
+        <LoadState {...data} retry={data.refresh} minHeight={320} label="正在加载主页…" />
+      </>
+    );
   const isSelf = user?.id === p.id;
   const visiblePosts = p.public_posts;
   const visibleTeams = p.public_teams;

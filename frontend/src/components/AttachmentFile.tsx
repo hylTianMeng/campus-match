@@ -52,7 +52,7 @@ export function AttachmentFile({ filename, url }: { filename: string; url: strin
           aria-label={'查看大图：' + filename}
           onClick={openPreview}
         >
-          <img src={previewUrl} alt="" loading="lazy" onError={() => setThumbnailError(true)} />
+          <img src={previewUrl} alt="" loading="lazy" decoding="async" onError={() => setThumbnailError(true)} />
         </button>
       )}
       <span>{filename}</span>
@@ -87,7 +87,7 @@ export function AttachmentFile({ filename, url }: { filename: string; url: strin
           <div className="attachment-preview">
             {image && previewImageError && <ErrorNote error="无法加载图片预览" />}
             {image && !previewImageError && (
-              <img src={previewUrl} alt={filename} onError={() => setPreviewImageError(true)} />
+              <img src={previewUrl} alt={filename} decoding="async" onError={() => setPreviewImageError(true)} />
             )}
             {text && <TextPreview url={previewUrl} />}
           </div>

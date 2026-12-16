@@ -4939,3 +4939,99 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     align-items: flex-start;
   }
 }
+/* 全局加载体验：统一骨架屏（与 .chat-skeleton 同一套灰块风格） */
+.skeleton {
+  display: block;
+}
+.skeleton-line {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: #eeebf3;
+}
+.skeleton-line + .skeleton-line {
+  margin-top: 10px;
+}
+.skeleton-line.w20 {
+  width: 20%;
+}
+.skeleton-line.w30 {
+  width: 30%;
+}
+.skeleton-line.w40 {
+  width: 40%;
+}
+.skeleton-line.w70 {
+  width: 70%;
+}
+.skeleton-text {
+  padding: 4px 0;
+}
+.skeleton-text .skeleton-line {
+  height: 14px;
+}
+.skeleton-dot {
+  display: block;
+  width: 37px;
+  height: 37px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #eeebf3;
+}
+.skeleton-rows {
+  display: grid;
+  gap: 14px;
+}
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 0;
+}
+.skeleton-row-body {
+  flex: 1;
+  min-width: 0;
+}
+.skeleton-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.skeleton-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 22px;
+  background: white;
+  /* 与招募卡片等高，避免骨架被真实卡片替换时整块上下跳动。 */
+  min-height: 400px;
+}
+.skeleton-card .skeleton-line:first-child {
+  height: 16px;
+  width: 55%;
+}
+.loadstate {
+  padding: 8px 0;
+}
+/* 会话标题在对方信息未就绪时的占位，高度与会话名一致，避免标题栏跳动。 */
+.chat-title-skeleton {
+  display: inline-block;
+  width: 96px;
+  height: 18px;
+  border-radius: 6px;
+  background: #eeebf3;
+  vertical-align: middle;
+}
+@media (max-width: 900px) {
+  .skeleton-cards {
+    grid-template-columns: 1fr;
+  }
+}
+/* 发现页整页骨架：搜索栏占位与真实输入框等高，减小骨架切到真实页面时的跳动。 */
+.discover-shell-search .skeleton-line {
+  height: 45px;
+  border-radius: 10px;
+  margin-top: 0;
+}
+.discover-shell-search .discover-shell-search-btn {
+  width: 86px;
+}

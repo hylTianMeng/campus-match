@@ -51,7 +51,7 @@ async function mockChats(
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
 }
 
 test('会话列表显示最近消息时间：今天时限时分，昨天显示昨天，更早显示日期', async ({ page }) => {

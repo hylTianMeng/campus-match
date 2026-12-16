@@ -53,7 +53,23 @@ export function Detail() {
     [favState, setFavState] = useState<boolean | null>(null),
     [adminReason, setAdminReason] = useState('');
   const post = data.data;
-  if (!post) return <LoadState {...data} retry={data.refresh} />;
+  if (!post)
+    return (
+      <>
+        <div className="crumb">
+          <Link className="link" to="/discover">
+            全部招募
+          </Link>{' '}
+          / 招募详情
+        </div>
+        <LoadState
+          {...data}
+          retry={data.refresh}
+          minHeight={320}
+          label="正在加载招募详情…"
+        />
+      </>
+    );
   const ended = post.status === 'ended',
     own = user?.id === post.owner_id,
     isFav = favState ?? post.is_favorite,

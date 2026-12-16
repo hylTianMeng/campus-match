@@ -109,7 +109,7 @@ const statusName: Record<string, string> = {
 };
 export function OwnReports() {
   const [page, setPage] = useState(0),
-    data = useData<Report[]>('/me/reports?limit=50&offset=' + page * 50);
+    data = useData<Report[]>('/me/reports?limit=50&offset=' + page * 50, 0, false, true);
   return (
     <>
       <Header title="我的举报" sub="管理员人工核实后会发送处理结果。" />
@@ -138,6 +138,9 @@ export function ReportAdmin() {
   const data = useData<Report[]>(
     '/admin/reports?' +
       new URLSearchParams({ status, target_type: type, limit: '50', offset: String(page * 50) }),
+    0,
+    false,
+    true,
   );
   const [selected, setSelected] = useState<Report>(),
     [action, setAction] = useState('dismiss'),
@@ -320,6 +323,9 @@ export function PostAdmin() {
     [page, setPage] = useState(0),
     data = useData<ModerationPost[]>(
       '/admin/posts?' + new URLSearchParams({ q: query, limit: '50', offset: String(page * 50) }),
+      0,
+      false,
+      true,
     );
   const [selected, setSelected] = useState<ModerationPost>(),
     [reason, setReason] = useState(''),
@@ -445,6 +451,9 @@ export function PrivateMessageAdmin() {
   const data = useData<ConversationSummary[]>(
     '/admin/conversations?' +
       new URLSearchParams({ q: query, limit: '50', offset: String(page * 50) }),
+    0,
+    false,
+    true,
   );
   const [pair, setPair] = useState<{
     first_user_id: number;
@@ -708,6 +717,9 @@ export function GroupChatAdmin() {
     [page, setPage] = useState(0);
   const data = useData<AdminChat[]>(
     '/admin/chats?' + new URLSearchParams({ q: query, limit: '50', offset: String(page * 50) }),
+    0,
+    false,
+    true,
   );
   const [selected, setSelected] = useState<AdminChat>(),
     [reason, setReason] = useState(''),
@@ -1024,6 +1036,9 @@ export function ActionHistory({ access = false }: { access?: boolean }) {
   const [page, setPage] = useState(0),
     data = useData<(Action & Audit)[]>(
       (access ? '/admin/message-audits' : '/admin/actions') + '?limit=50&offset=' + page * 50,
+      0,
+      false,
+      true,
     );
   return (
     <>

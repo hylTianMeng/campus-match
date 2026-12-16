@@ -71,7 +71,12 @@ function needsRefresh(path: string, change: { type: string; peer_id?: number; ch
   );
 }
 
-export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh = false) {
+export function useData<T>(
+  path: string | null,
+  poll = 0,
+  preserveDataOnRefresh = false,
+  keepPreviousData = false,
+) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<Error>();
   const [loading, setLoading] = useState(true);
@@ -81,12 +86,16 @@ export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh 
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   useEffect(() => {
     const current = ++generation.current;
-    const resetData = !preserveDataOnRefresh || previousPath.current !== path;
+    const pathChanged = previousPath.current !== path;
+    // keepPreviousData：切换查询条件（如翻页）时先保留旧数据，直到新数据返回。
+    const resetData = !path || (pathChanged ? !keepPreviousData : !preserveDataOnRefresh);
     previousPath.current = path;
     if (resetData) setData(undefined);
     setError(undefined);
-    setLoading(Boolean(path) && resetData);
+    setLoading(Boolean(path) && (resetData || data === undefined));
     if (!path) return;
+    // 取消已过期的请求，避免离开页面或切换筛选后旧响应继续占用连接。
+    const controller = new AbortController();
     let dirty = false;
     let inFlight = false;
     async function load() {
@@ -96,13 +105,13 @@ export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh 
       }
       inFlight = true;
       try {
-        const value = await api<T>(path!);
+        const value = await api<T>(path!, { signal: controller.signal });
         if (current === generation.current) {
           setData(value);
           setError(undefined);
         }
       } catch (e) {
-        if (current === generation.current) setError(e as Error);
+        if (current === generation.current && !controller.signal.aborted) setError(e as Error);
       } finally {
         inFlight = false;
         if (dirty && current === generation.current) {
@@ -125,15 +134,18 @@ export function useData<T>(path: string | null, poll = 0, preserveDataOnRefresh 
       : undefined;
     return () => {
       generation.current++;
+      controller.abort();
       stopTimer?.();
       unsubscribe?.();
     };
-  }, [path, poll, version, preserveDataOnRefresh]);
+  }, [path, poll, version, preserveDataOnRefresh, keepPreviousData]);
   const matchesPath = previousPath.current === path;
+  // 保留旧数据时，切换查询条件后仍返回上一次的结果，避免列表先清空再出现。
+  const keep = keepPreviousData && Boolean(path) && data !== undefined;
   return {
-    data: matchesPath ? data : undefined,
-    error: matchesPath ? error : undefined,
-    loading: matchesPath ? loading : Boolean(path),
+    data: matchesPath || keep ? data : undefined,
+    error: matchesPath || keep ? error : undefined,
+    loading: matchesPath ? loading : keep ? false : Boolean(path),
     refresh,
   };
 }
@@ -142,6 +154,18 @@ export const MESSAGE_POLL_MS = 10000;
 export const refreshInbox = () => window.dispatchEvent(new Event('inbox-changed'));
 
 const staleData = new Map<string, unknown>();
+const STALE_CACHE_LIMIT = 40;
+
+function rememberStale(key: string, value: unknown) {
+  staleData.delete(key);
+  staleData.set(key, value);
+  while (staleData.size > STALE_CACHE_LIMIT) staleData.delete(staleData.keys().next().value!);
+}
+
+/** 退出登录 / 切换账号时清空上一身份的界面缓存，避免残留到下一个用户。 */
+export function clearStaleData() {
+  staleData.clear();
+}
 
 /**
  * 与 useData 相同，但先用上次成功加载的数据渲染，
@@ -150,7 +174,7 @@ const staleData = new Map<string, unknown>();
 export function useStaleData<T>(path: string | null, cacheKey: string, poll = 0) {
   const result = useData<T>(path, poll, true);
   useEffect(() => {
-    if (result.data !== undefined) staleData.set(cacheKey, result.data);
+    if (result.data !== undefined) rememberStale(cacheKey, result.data);
   }, [cacheKey, result.data]);
   const cached = staleData.get(cacheKey) as T | undefined;
   return { ...result, data: result.data ?? cached };

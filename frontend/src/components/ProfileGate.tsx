@@ -1,11 +1,30 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useSession } from '../context';
-import { Modal, ErrorNote } from './ui';
+import { LOADING_DELAY_MS, useDelayedFlag } from '../loading';
+import { Modal, ErrorNote, Skeleton } from './ui';
 
 const allowed = new Set(['/profile', '/auth', '/register', '/forgot', '/terms', '/privacy']);
+
+/** 会话加载超过阈值后才显示的页面框架骨架，避免整页白屏，又不在快速加载时闪一下。 */
+function LoadingShell() {
+  return (
+    <div aria-hidden="true">
+      <header className="topbar">
+        <span className="skeleton-line w20" />
+        <span className="skeleton-line w30" />
+        <span className="skeleton-dot" />
+      </header>
+      <main className="wrap">
+        <Skeleton variant="text" count={4} />
+      </main>
+    </div>
+  );
+}
+
 export function ProfileGate({ children }: { children: ReactNode }) {
   const { user, loading, sessionError } = useSession();
+  const showShell = useDelayedFlag(loading, LOADING_DELAY_MS);
   const location = useLocation();
   const { pathname } = location;
   const incompleteId = user && !user.profile_complete ? user.id : null;
@@ -25,7 +44,7 @@ export function ProfileGate({ children }: { children: ReactNode }) {
   function dismiss() {
     setPrompt(false);
   }
-  if (loading) return null;
+  if (loading) return showShell ? <LoadingShell /> : null;
   if (sessionError) return <ErrorNote error={sessionError} />;
   if (restricted) return <Navigate replace to="/profile" />;
   function intercept(e: MouseEvent) {

@@ -77,7 +77,7 @@ async function mockChats(page: Page, rows: Row[]) {
     await route.fulfill({ status: 200, json }).catch(() => {});
   });
   await page.goto('/#/chats');
-  await expect(page.getByRole('heading', { name: '联系人' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '联系人', exact: true })).toBeVisible();
 }
 
 const rows = [

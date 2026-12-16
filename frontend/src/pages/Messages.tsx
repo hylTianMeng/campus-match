@@ -7,7 +7,8 @@ import { ApiError, useData, useStaleData, write, MESSAGE_POLL_MS, refreshInbox }
 import { useSession } from '../context';
 import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
-import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, date } from '../components/ui';
+import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, Skeleton, date } from '../components/ui';
+import { useDelayedFlag } from '../loading';
 import { GroupChatView } from '../components/GroupChat';
 import { MessageBody } from '../components/MessageBody';
 import { MessageContextMenu, useMessageContextMenu } from '../components/MessageContextMenu';
@@ -43,7 +44,7 @@ function NoticeLink({ notice, onRead }: { notice: Notice; onRead: () => void }) 
 
 function Notices() {
   const [page, setPage] = useState(0);
-  const data = useData<Notice[]>('/notices?limit=50&offset=' + page * 50, MESSAGE_POLL_MS, true);
+  const data = useData<Notice[]>('/notices?limit=50&offset=' + page * 50, MESSAGE_POLL_MS, true, true);
   const [busy, setBusy] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
   const { toast } = useSession();
@@ -195,6 +196,7 @@ function unreadBadge(count: number): string {
 interface ConversationInfo extends Person {
   blocked_by_me: boolean;
   can_message: boolean;
+  can_block?: boolean;
 }
 
 export function Chats() {
@@ -246,6 +248,23 @@ export function Chats() {
     );
   }, [selectedPeer, savedConversation, setOpenedPeers, user?.id]);
   const canMessage = selectedPeer?.can_message === true;
+  // 会话列表（联系人 + 组队群聊 + 未读汇总 + 系统通知时间）属于同一功能区域，就绪后统一展示。
+  const listPending =
+    (!conversations.data && !conversations.error) ||
+    (!groups.data && !groups.error) ||
+    (!unread.data && !unread.error) ||
+    (!latestNotice.data && !latestNotice.error);
+  const showListSkeleton = useDelayedFlag(listPending);
+  // 当前会话的名称：优先会话详情，其次会话列表 / 草稿联系人；都未取到时先用骨架占位。
+  const peerName =
+    selectedPeer?.name ??
+    savedConversation?.peer.name ??
+    openedPeers.find((person) => person.id === peerId)?.name;
+  const peerSettled = !peerId || !!selectedPeer || denied || Boolean(peer.error);
+  // 会话详情已包含拉黑权限，直接传给按钮复用，避免同一接口被重复请求。
+  const blockInfo = selectedPeer
+    ? { blocked_by_me: selectedPeer.blocked_by_me, can_block: selectedPeer.can_block === true }
+    : undefined;
   const draftPeers = openedPeers.filter(
     (person) => !conversations.data?.some((conversation) => conversation.peer.id === person.id),
   );
@@ -496,6 +515,10 @@ export function Chats() {
               </button>
             )}
           </div>
+          {listPending ? (
+            showListSkeleton ? <Skeleton variant="rows" count={5} /> : null
+          ) : (
+            <>
           {visibleNotices && (
           <Link
             className={
@@ -676,6 +699,8 @@ export function Chats() {
             </>
           )}
           {noMatch && <p className="conversation-empty">没有匹配的会话</p>}
+            </>
+          )}
         </aside>
         <section className="chatmain">
           {showNotices ? (
@@ -697,13 +722,17 @@ export function Chats() {
             <>
               <div className="chathead between">
                 <h3>
-                  {selectedPeer?.name ??
-                    savedConversation?.peer.name ??
-                    openedPeers.find((p) => p.id === peerId)?.name ??
-                    '私信'}
+                  {peerName ??
+                    (peerSettled ? (
+                      '私信'
+                    ) : (
+                      <span className="chat-title-skeleton" aria-hidden="true" />
+                    ))}
                 </h3>
                 <div className="actions">
-                  {!user!.banned && <BlockButton personId={peerId} onChange={peer.refresh} />}
+                  {!user!.banned && (
+                    <BlockButton personId={peerId} onChange={peer.refresh} initial={blockInfo} />
+                  )}
                   <CloseChatButton onClose={() => setParams({})} />
                 </div>
               </div>
@@ -748,7 +777,11 @@ export function Chats() {
                 <ChatSkeleton visible={showLoading} />
                 {messages.map((m, index) => {
                   const isOwn = m.sender_id === user!.id;
-                  const sender = isOwn ? user! : (selectedPeer ?? savedConversation?.peer);
+                  const sender = isOwn
+                    ? user!
+                    : (selectedPeer ??
+                      savedConversation?.peer ??
+                      openedPeers.find((person) => person.id === peerId));
                   const showTime = needsTimeSeparator(
                     m.created_at,
                     messages[index - 1]?.created_at,

@@ -84,10 +84,21 @@ export function ReportButton({
   );
 }
 
-export function BlockButton({ personId, onChange }: { personId: number; onChange?: () => void }) {
+export function BlockButton({
+  personId,
+  onChange,
+  initial,
+}: {
+  personId: number;
+  onChange?: () => void;
+  /** 父级已经取到的会话权限信息；传了就复用，不再重复请求同一接口。 */
+  initial?: BlockInfo;
+}) {
   const { user, toast } = useSession();
-  const info = useData<{ blocked_by_me: boolean; can_block: boolean }>(
-    user && !user.is_admin && personId !== user.id ? '/conversations/' + personId : null,
+  const info = useData<BlockInfo>(
+    user && !user.is_admin && personId !== user.id && !initial
+      ? '/conversations/' + personId
+      : null,
   );
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -95,9 +106,10 @@ export function BlockButton({ personId, onChange }: { personId: number; onChange
   // 切换会话时先用上次结果占位，避免按钮先隐藏再出现的闪烁。
   const cached = blockInfoCache.get(personId);
   useEffect(() => {
-    if (info.data) blockInfoCache.set(personId, info.data);
-  }, [personId, info.data]);
-  const known = info.data ?? cached;
+    const value = info.data ?? initial;
+    if (value) blockInfoCache.set(personId, value);
+  }, [personId, info.data, initial]);
+  const known = info.data ?? initial ?? cached;
   if (!user?.verified || user.banned || user.is_admin || personId === user.id) return null;
   // 权限信息返回前先用与按钮完全一致的占位文本，切换会话时不会出现按钮隐藏再出现的闪烁。
   if (!known && !info.error) {
