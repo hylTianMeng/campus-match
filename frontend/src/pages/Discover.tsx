@@ -4,10 +4,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, useData } from '../api';
 import type { Post, SearchSuggestion } from '../types';
 import { RecruitmentSearch } from '../components/RecruitmentSearch';
+import { Combobox } from '../components/Combobox';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState, Skeleton } from '../components/ui';
 import { orderCategories } from '../categoryOrder';
 import { useDelayedFlag } from '../loading';
+
+const sortLabels: Record<string, string> = { relevance: '相关度', latest: '最新发布', deadline: '即将截止' };
 
 const zonePathByCategory: Record<string, string> = {
   课程项目: '/zone/course-projects',
@@ -281,14 +284,15 @@ export function Discover() {
                 </div>
               )}
               <div className="discover-filter-actions">
-                <label className="discover-sort-control">
-                  <span>排序方式</span>
-                  <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
-                    {q.trim() && <option value="relevance">相关度</option>}
-                    <option value="latest">最新发布</option>
-                    <option value="deadline">即将截止</option>
-                  </select>
-                </label>
+                <div className="discover-sort-control">
+                  <Combobox
+                    label="排序方式"
+                    value={sort}
+                    options={q.trim() ? ['relevance', 'latest', 'deadline'] : ['latest', 'deadline']}
+                    formatOption={option => sortLabels[option]}
+                    onChange={sort => updateParams({ sort })}
+                  />
+                </div>
                 {hasClearableState && (
                   <button type="button" className="discover-clear-all" onClick={clear}>清空搜索及筛选</button>
                 )}
