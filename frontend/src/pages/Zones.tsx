@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useData } from '../api';
 import type { Post, TopicPageData, TopicSummary } from '../types';
 import { PostCard } from '../components/PostCard';
+import { SortControl } from '../components/SortControl';
 import { Empty, Header, LoadState } from '../components/ui';
 import { TopicBadge, TopicInfo } from './Organizers';
 import { CATEGORY_ORDER } from '../categoryOrder';
@@ -141,14 +142,7 @@ function RecruitmentSort({ value, onChange }: {
   onChange: (value: RecruitmentOrder) => void;
 }) {
   return (
-    <label className="zone-sort-control">
-      <span className="small muted">排序</span>
-      <select aria-label="招募排序" value={value}
-        onChange={(event) => onChange(event.target.value as RecruitmentOrder)}>
-        <option value="latest">最新发布</option>
-        <option value="deadline">即将截止</option>
-      </select>
-    </label>
+    <SortControl label="招募排序" value={value} options={['latest', 'deadline']} onChange={onChange} />
   );
 }
 
@@ -207,14 +201,7 @@ function CompetitionZone() {
       <section className="competition-section" aria-labelledby="competition-topics">
         <div className="sectionline zone-list-heading">
           <h2 id="competition-topics">赛事主题</h2>
-          <label className="zone-sort-control">
-            <span className="small muted">排序</span>
-            <select aria-label="主题排序" value={topicSort}
-              onChange={(event) => setTopicSort(event.target.value as typeof topicSort)}>
-              <option value="activity">最近发布招募</option>
-              <option value="heat">近 7 天热度</option>
-            </select>
-          </label>
+          <SortControl label="主题排序" value={topicSort} options={['activity', 'heat']} onChange={setTopicSort} />
         </div>
         <LoadState {...topics} retry={topics.refresh} />
         {topicSort === 'heat' && (
