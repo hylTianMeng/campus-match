@@ -292,7 +292,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               </label>
             ))}
             <p className="small muted" style={{ margin: '16px 0' }}>
-              申请记录及申请补充资料仅本人和招募发布者可见。已保存的网页链接和附件会显示在对外主页。
+              申请记录及申请补充资料不会在个人主页公开。已保存的网页链接和附件会显示在对外主页。
             </p>
           </>
         ) : (
