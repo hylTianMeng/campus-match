@@ -2908,15 +2908,13 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .zone-tabs a { padding: 8px 12px; color: var(--muted); border-radius: 7px; }
 .zone-tabs a.active { color: var(--p); background: var(--light); font-weight: 700; }
 .competition-section + .competition-section { margin-top: 28px; }
-.competition-section .zone-list-heading { flex-wrap: wrap; }
 .competition-sort-note { margin: 0 0 12px; }
 .competition-pagination { justify-content: center; margin-top: 16px; }
 .zone-demand-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
 .zone-demand-item { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; }
 .zone-demand-item strong { color: var(--p); font-size: 25px; line-height: 1.2; }
 .zone-demand-item span { color: var(--muted); font-size: 13px; }
-.zone-list-heading { align-items: center; }
-.zone-sort-control { display: flex; align-items: center; gap: 8px; }
+.zone-list-heading { align-items: center; flex-wrap: wrap; }
 .topic-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
 .topic-card { display: flex; flex-direction: column; gap: 10px; position: relative; min-height: 155px; color: var(--ink); }
 .topic-card:hover { border-color: #c8b4d2; }
@@ -4181,23 +4179,23 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   color: var(--muted);
   font-size: 13px;
 }
-.discover-sort-control .field {
+.sort-control .field {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
   white-space: nowrap;
 }
-.discover-sort-control label {
+.sort-control label {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
 }
-.discover-sort-control .combo {
-  width: 138px;
+.sort-control .combo {
+  width: 148px;
   font-size: 14px;
 }
-.discover-sort-control .combo-trigger {
+.sort-control .combo-trigger {
   min-height: 38px;
   padding-block: 7px;
 }
@@ -4367,7 +4365,7 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     display: block;
     margin-top: 2px;
   }
-  .discover-sort-control .field {
+  .sort-control .field {
     flex-direction: column;
     align-items: flex-start;
     gap: 3px;
