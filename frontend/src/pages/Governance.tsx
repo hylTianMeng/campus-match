@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
 import { api, useData, write, refreshInbox } from '../api';
 import { useSession } from '../context';
+import { LOADING_DELAY_MS, useDelayedFlag } from '../loading';
 import type { Message, Person, ChatMessage, AuditedDirectMessage } from '../types';
-import { Header, LoadState, Empty, ErrorNote, Modal, Field, Badge, date } from '../components/ui';
+import { Header, LoadState, Empty, ErrorNote, Modal, Field, Badge, date, LoadingGate } from '../components/ui';
 import { BlockButton } from '../components/SafetyActions';
 import { MessageBody } from './Messages';
 import { AttachmentFile } from '../components/AttachmentFile';
@@ -44,21 +45,50 @@ function Pager({
   page,
   setPage,
   count,
+  pending = false,
 }: {
   page: number;
   setPage: (value: number) => void;
   count?: number;
+  pending?: boolean;
 }) {
+  // 翻页请求超过阈值才提示“正在加载…”，快请求不闪提示。
+  const showLoading = useDelayedFlag(pending, LOADING_DELAY_MS);
+  const [target, setTarget] = useState<number>();
+  const sawPending = useRef(false);
+  // 新一页数据就绪后再回到页面顶部：避免停在旧页底部时，新页变短导致视口被滚动夹取而“上移”。
+  useEffect(() => {
+    if (target === undefined || target !== page) {
+      sawPending.current = false;
+      return;
+    }
+    if (pending) {
+      sawPending.current = true;
+      return;
+    }
+    if (sawPending.current) {
+      sawPending.current = false;
+      setTarget(undefined);
+      window.scrollTo({ top: 0 });
+    }
+  }, [target, page, pending]);
+  function go(next: number) {
+    if (pending) return;
+    setTarget(next);
+    setPage(next);
+  }
   return (
-    <div className="actions" style={{ marginTop: 16 }}>
-      <button className="btn secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>
+    <div className="actions admin-pager" style={{ marginTop: 16 }}>
+      <button className="btn secondary" disabled={page === 0 || pending} onClick={() => go(page - 1)}>
         上一页
       </button>
-      <span>第 {page + 1} 页</span>
+      <span className="admin-pager-page" role="status" aria-live="polite">
+        {showLoading ? '正在加载…' : `第 ${page + 1} 页`}
+      </span>
       <button
         className="btn secondary"
-        disabled={count === undefined || count < 50}
-        onClick={() => setPage(page + 1)}
+        disabled={pending || count === undefined || count < 50}
+        onClick={() => go(page + 1)}
       >
         下一页
       </button>
@@ -67,12 +97,13 @@ function Pager({
 }
 
 export function BlockList() {
-  const data = useData<Person[]>('/blocks');
+  const data = useData<Person[]>('/blocks', 0, true, true);
+  const ready = data.data !== undefined || Boolean(data.error);
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="黑名单" sub="对方无法向你私信或申请你的招募，解除后旧申请保持原结果。" />
       <LoadState {...data} retry={data.refresh} />
-      {data.data?.length === 0 && <Empty />}
+      {!data.pending && data.data?.length === 0 && <Empty />}
       {!!data.data?.length && <div className="panel">
         {data.data?.map((p) => (
           <div className="row" key={p.id}>
@@ -83,7 +114,7 @@ export function BlockList() {
           </div>
         ))}
       </div>}
-    </>
+    </LoadingGate>
   );
 }
 interface Report {
@@ -109,12 +140,13 @@ const statusName: Record<string, string> = {
 };
 export function OwnReports() {
   const [page, setPage] = useState(0),
-    data = useData<Report[]>('/me/reports?limit=50&offset=' + page * 50, 0, false, true);
+    data = useData<Report[]>('/me/reports?limit=50&offset=' + page * 50, 0, true, true);
+  const ready = data.data !== undefined || Boolean(data.error);
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="我的举报" sub="管理员人工核实后会发送处理结果。" />
       <LoadState {...data} retry={data.refresh} />
-      {data.data?.length === 0 && <Empty />}
+      {!data.pending && data.data?.length === 0 && <Empty />}
       {data.data?.map((r) => (
         <div className="panel panel-stack" key={r.id}>
           <div className="between personal-report-heading">
@@ -126,8 +158,8 @@ export function OwnReports() {
           <p>{date(r.created_at)}</p>
         </div>
       ))}
-      {(page > 0 || !!data.data?.length) && <Pager page={page} setPage={setPage} count={data.data?.length} />}
-    </>
+      {(page > 0 || !!data.data?.length) && <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />}
+    </LoadingGate>
   );
 }
 
@@ -139,7 +171,7 @@ export function ReportAdmin() {
     '/admin/reports?' +
       new URLSearchParams({ status, target_type: type, limit: '50', offset: String(page * 50) }),
     0,
-    false,
+    true,
     true,
   );
   const [selected, setSelected] = useState<Report>(),
@@ -149,7 +181,7 @@ export function ReportAdmin() {
     [error, setError] = useState('');
   const { toast } = useSession();
   return (
-    <>
+    <LoadingGate ready={data.data !== undefined || Boolean(data.error)}>
       <Header title="举报管理" sub="核实后处理举报，处罚成功后记录结果。" />
       <div className="actions" style={{ marginBottom: 16 }}>
         <select
@@ -181,7 +213,7 @@ export function ReportAdmin() {
         </select>
       </div>
       <LoadState {...data} retry={data.refresh} />
-      {data.data?.length === 0 && <Empty />}
+      {!data.pending && data.data?.length === 0 && <Empty />}
       {data.data?.map((r) => (
         <div className="panel panel-stack" key={r.id}>
           <div className="between">
@@ -249,7 +281,7 @@ export function ReportAdmin() {
           )}
         </div>
       ))}
-      <Pager page={page} setPage={setPage} count={data.data?.length} />
+      <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />
       {selected && (
         <Modal title={'处理举报 #' + selected.id} onClose={() => !busy && setSelected(undefined)}>
           <form
@@ -301,7 +333,7 @@ export function ReportAdmin() {
           </form>
         </Modal>
       )}
-    </>
+    </LoadingGate>
   );
 }
 
@@ -324,7 +356,7 @@ export function PostAdmin() {
     data = useData<ModerationPost[]>(
       '/admin/posts?' + new URLSearchParams({ q: query, limit: '50', offset: String(page * 50) }),
       0,
-      false,
+      true,
       true,
     );
   const [selected, setSelected] = useState<ModerationPost>(),
@@ -333,7 +365,7 @@ export function PostAdmin() {
     [busy, setBusy] = useState(false);
   const { toast } = useSession();
   return (
-    <>
+    <LoadingGate ready={data.data !== undefined || Boolean(data.error)}>
       <Header title="招募管理" sub="独立下架限制与发布者账号状态分别保留。" />
       <form
         className="search"
@@ -373,7 +405,7 @@ export function PostAdmin() {
           </div>
         </div>
       ))}
-      <Pager page={page} setPage={setPage} count={data.data?.length} />
+      <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />
       {selected && (
         <Modal
           title={selected.taken_down ? '恢复招募' : '下架招募'}
@@ -421,7 +453,7 @@ export function PostAdmin() {
           </form>
         </Modal>
       )}
-    </>
+    </LoadingGate>
   );
 }
 
@@ -490,7 +522,7 @@ export function PrivateMessageAdmin() {
     return () => clearTimeout(timer);
   }, [audit]);
   return (
-    <>
+    <LoadingGate ready={data.data !== undefined || Boolean(data.error)}>
       <Header
         title="私信管理"
         sub="填写核查原因并记录审计后，查看指定会话。访问授权有效期 15 分钟。"
@@ -529,7 +561,7 @@ export function PrivateMessageAdmin() {
           </button>
         </div>
       ))}
-      <Pager page={page} setPage={setPage} count={data.data?.length} />
+      <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />
       <ErrorNote error={error} />
       {audit && (
         <div className="panel" style={{ marginTop: 20 }}>
@@ -658,7 +690,7 @@ export function PrivateMessageAdmin() {
           </form>
         </Modal>
       )}
-    </>
+    </LoadingGate>
   );
 }
 
@@ -718,7 +750,7 @@ export function GroupChatAdmin() {
   const data = useData<AdminChat[]>(
     '/admin/chats?' + new URLSearchParams({ q: query, limit: '50', offset: String(page * 50) }),
     0,
-    false,
+    true,
     true,
   );
   const [selected, setSelected] = useState<AdminChat>(),
@@ -735,6 +767,9 @@ export function GroupChatAdmin() {
   const [auditedChat, setAuditedChat] = useState<AdminChat>();
   const { toast } = useSession();
   const audits = useData<ChatAudit[]>('/admin/chat-audits?limit=20&offset=0');
+  // 群聊列表与最近审计都就绪后再渲染整页，避免两段内容先后弹入。
+  const ready = (data.data !== undefined || Boolean(data.error))
+    && (audits.data !== undefined || Boolean(audits.error));
   useEffect(() => {
     const chatId = Number(params.get('chat'));
     if (!chatId) return;
@@ -774,7 +809,7 @@ export function GroupChatAdmin() {
     }
   }
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header
         title="群聊管理"
         sub="查看全部组队群聊的状态；群聊在第一位成员通过招募后创立，在招募结束后满员，并临时维持7天后自动解散。若所有成员进行了群聊删除，该群聊仍可审计查看，7 天后彻底清除记录。"
@@ -791,7 +826,7 @@ export function GroupChatAdmin() {
         <button className="btn">搜索群聊</button>
       </form>
       <LoadState {...data} retry={data.refresh} />
-      {data.data?.length === 0 && <Empty />}
+      {!data.pending && data.data?.length === 0 && <Empty />}
       {data.data?.map((c) => {
         const activeMembers = c.members.filter((m) => !m.left);
         const countdown = c.scatter_at && !c.dissolved_at ? countdownParts(c.scatter_at) : '';
@@ -833,7 +868,7 @@ export function GroupChatAdmin() {
           </div>
         );
       })}
-      <Pager page={page} setPage={setPage} count={data.data?.length} />
+      <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />
       <ErrorNote error={error} />
       {audit && (
         <div className="panel" style={{ marginTop: 20 }}>
@@ -1010,7 +1045,7 @@ export function GroupChatAdmin() {
           </div>
         </div>
       ))}
-    </>
+    </LoadingGate>
   );
 }
 
@@ -1041,7 +1076,7 @@ export function ActionHistory({ access = false }: { access?: boolean }) {
       true,
     );
   return (
-    <>
+    <LoadingGate ready={data.data !== undefined || Boolean(data.error)}>
       <Header title={access ? '私信访问审计' : '处罚历史'} sub="记录按时间保留，管理员可查看。" />
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
@@ -1069,7 +1104,7 @@ export function ActionHistory({ access = false }: { access?: boolean }) {
           <div className="bodycopy">{a.reason}</div>
         </div>
       ))}
-      <Pager page={page} setPage={setPage} count={data.data?.length} />
-    </>
+      <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />
+    </LoadingGate>
   );
 }

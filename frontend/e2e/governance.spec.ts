@@ -169,7 +169,10 @@ test('post report → take down → paused application → restore with history'
   await admin.goto('/#/admin/posts');
   await admin.getByLabel('招募标题', { exact: true }).fill(post.title);
   await admin.getByRole('button', { name: '搜索', exact: true }).click();
-  await admin.getByRole('button', { name: '恢复招募', exact: true }).click();
+  await admin
+    .locator('main .panel', { hasText: post.title })
+    .getByRole('button', { name: '恢复招募', exact: true })
+    .click();
   await admin.getByLabel('操作原因').fill('已复核，恢复');
   await admin.getByRole('button', { name: '确认恢复', exact: true }).click();
   await expect(admin.getByRole('status').filter({ hasText: '操作已完成' })).toBeVisible();
