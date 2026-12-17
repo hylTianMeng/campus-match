@@ -113,7 +113,7 @@ export function ResourceEditor({
       <>
         <div className="profile-resource-header">
           <p className="small muted profile-resource-intro">
-            网页链接、图片作品和文档资料分别管理；上传后先预览，保存资料后才会在对外主页展示。
+            网页链接、图片作品和文档资料分项管理。新增或移除内容后，请保存以更新对外主页。
           </p>
           <span className="profile-resource-total">已使用 {resources.length} / {PROFILE_RESOURCE_TOTAL_LIMIT} 项</span>
         </div>
@@ -199,7 +199,7 @@ export function ResourceEditor({
                 ))}
               </div>
             ) : (
-              <p className="profile-resource-category-empty">还没有添加{activeCategory.title}。</p>
+              <p className="profile-resource-category-empty">暂无{activeCategory.title}。</p>
             )}
             <div className="profile-resource-actions">
               <button type="button" className="btn secondary profile-resource-add"
@@ -221,8 +221,8 @@ export function ResourceEditor({
           </section>
         </fieldset>
         <p className="small muted profile-resource-policy">
-          最多 10 项；附件单个不超过 5 MB。已存在的超限资料不会被自动删除。
-          {uploading ? '附件上传中…' : '移除或新增资料后需保存生效。'}
+          最多可添加 10 项，单个附件不超过 5 MB。已有超出上限的资料会保留。
+          {uploading ? '附件上传中…' : '新增或移除内容后，请保存以更新对外主页。'}
         </p>
         <ErrorNote error={error} />
       </>

@@ -131,7 +131,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
       {!user!.profile_complete && <p className="notice" role="status">请完善年级和院系信息，以继续使用平台功能。</p>}
       <Header
         title={settings ? '账号设置' : '个人资料'}
-        sub={settings ? '管理账号与资料公开范围。' : '完善你的介绍，让合作从了解开始。'}
+        sub={settings ? '管理账号与资料公开范围。' : '编辑个人资料、个人介绍和主页展示内容。'}
       >
         <Link className="btn secondary" to={'/person/' + user!.id}>
           查看对外主页
@@ -292,7 +292,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               </label>
             ))}
             <p className="small muted" style={{ margin: '16px 0' }}>
-              申请记录及申请补充资料始终保持私有。主动添加到个人主页的网页和附件会向同学展示。
+              申请记录及申请补充资料不会在个人主页公开。已保存的网页链接和附件会显示在对外主页。
             </p>
           </>
         ) : (
@@ -300,7 +300,6 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             <section className="panel profile-edit-section">
               <div className="profile-edit-section-heading">
                 <div><span className="eyebrow">01 / PROFILE</span><h2>基本资料</h2></div>
-                <span className="small muted">帮助同学快速认识你</span>
               </div>
               <div className="formgrid">
                 <Field label="昵称 *">
@@ -317,10 +316,9 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             <section className="panel profile-edit-section profile-edit-about">
               <div className="profile-edit-section-heading">
                 <div><span className="eyebrow">02 / ABOUT</span><h2>个人介绍</h2></div>
-                <span className="small muted">介绍你的方向与合作偏好</span>
               </div>
               <Field label="个人简介">
-                <textarea rows={4} placeholder="例如：正在探索人机交互，希望和不同专业的伙伴一起完成有意思的项目。"
+                <textarea rows={4} placeholder="简要介绍你的专业方向、技能或项目经验。"
                   value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
               </Field>
               <Combobox
@@ -355,8 +353,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             </section>
             <section className="panel profile-edit-section profile-edit-resources">
               <div className="profile-edit-section-heading">
-                <div><span className="eyebrow">03 / MATERIALS</span><h2>资料与连接</h2></div>
-                <span className="small muted">仅展示你主动添加的内容</span>
+                <div><span className="eyebrow">03 / LINKS & RESOURCES</span><h2>资料与链接</h2></div>
               </div>
               <ResourceEditor purpose="profile" key={user!.id} value={form.resources}
                 onChange={(resources) => setForm((current) => ({ ...current, resources }))}
@@ -375,7 +372,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               <span className="profile-save-dot" />
               <div>
                 <strong>{isDirty ? '有未保存的更改' : '资料已保存'}</strong>
-                <p>{isDirty ? '保存后才会更新到你的对外主页。' : '你的对外主页与已保存资料保持一致。'}</p>
+                <p>{isDirty ? '保存后，修改内容将更新至对外主页。' : '当前资料与对外主页一致。'}</p>
               </div>
             </div>
             <div className="actions">
