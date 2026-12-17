@@ -4181,17 +4181,25 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   color: var(--muted);
   font-size: 13px;
 }
-.discover-sort-control {
+.discover-sort-control .field {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--muted);
-  font-size: 12px;
+  margin: 0;
   white-space: nowrap;
 }
-.discover-sort-control select {
+.discover-sort-control label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.discover-sort-control .combo {
+  width: 138px;
+  font-size: 14px;
+}
+.discover-sort-control .combo-trigger {
   min-height: 38px;
-  padding: 7px 30px 7px 11px;
+  padding-block: 7px;
 }
 .discover-results-grid {
   gap: 16px;
@@ -4359,14 +4367,10 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     display: block;
     margin-top: 2px;
   }
-  .discover-sort-control {
+  .discover-sort-control .field {
     flex-direction: column;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 3px;
-  }
-  .discover-sort-control select {
-    width: 138px;
-    max-width: 42vw;
   }
   .discover-results-grid .post-card {
     padding: 16px;

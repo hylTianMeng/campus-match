@@ -5,6 +5,7 @@ type Props = {
   required?: boolean;
   value: string;
   options: string[];
+  formatOption?: (value: string) => string;
   onChange: (value: string) => void;
   searchPlaceholder?: string;
   disabled?: boolean;
@@ -15,7 +16,7 @@ function Icon({ kind }: { kind: 'chevron' | 'search' | 'check' }) {
   return <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg>;
 }
 
-export function Combobox({ label, value, options, onChange, searchPlaceholder, disabled, required }: Props) {
+export function Combobox({ label, value, options, formatOption = option => option, onChange, searchPlaceholder, disabled, required }: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -26,7 +27,7 @@ export function Combobox({ label, value, options, onChange, searchPlaceholder, d
   const [active, setActive] = useState(-1);
   const [above, setAbove] = useState(false);
   const [height, setHeight] = useState(320);
-  const matches = options.filter(option => option.includes(query.trim()));
+  const matches = options.filter(option => formatOption(option).includes(query.trim()));
   const activeId = open && matches[active] !== undefined ? id + '-option-' + active : undefined;
 
   function expand() {
@@ -107,7 +108,7 @@ export function Combobox({ label, value, options, onChange, searchPlaceholder, d
         aria-expanded={open} aria-controls={open ? id + '-list' : undefined}
         aria-activedescendant={!searchPlaceholder ? activeId : undefined} disabled={disabled}
         className="combo-trigger" data-selected={!!value} onClick={() => open ? close() : expand()} onKeyDown={keyDown}>
-        {value || '请选择' + label}<Icon kind="chevron" />
+        {value ? formatOption(value) : '请选择' + label}<Icon kind="chevron" />
       </button>
       {open && <div className="combo-panel" data-above={above} style={{ maxHeight: height }}>
         {searchPlaceholder && <div className="combo-search"><Icon kind="search" />
@@ -118,7 +119,7 @@ export function Combobox({ label, value, options, onChange, searchPlaceholder, d
         <ul id={id + '-list'} ref={list} role="listbox" aria-labelledby={id + '-label'}>
           {matches.map((option, i) => <li key={option} id={id + '-option-' + i} role="option"
             aria-selected={value === option} data-active={i === active} onPointerDown={e => e.preventDefault()}
-            onClick={() => select(option)}>{option}{value === option && <Icon kind="check" />}</li>)}
+            onClick={() => select(option)}>{formatOption(option)}{value === option && <Icon kind="check" />}</li>)}
         </ul>
         {!matches.length && <div className="combo-empty" role="status">未找到相关{label}</div>}
       </div>}
