@@ -4,7 +4,7 @@ import { CreateTopic, TopicBadge } from './Organizers';
 import { useData, write } from '../api';
 import { useSession } from '../context';
 import type { TopicSummary } from '../types';
-import { Badge, Empty, ErrorNote, Field, Header, LoadState, Modal } from '../components/ui';
+import { Badge, Empty, ErrorNote, Field, Header, LoadState, LoadingGate, Modal } from '../components/ui';
 import { sameTopicPeriod, TopicPeriodInput } from '../components/TopicPeriodInput';
 
 interface ManagedTopic extends TopicSummary {
@@ -18,7 +18,8 @@ function topicLabel(topic: Pick<TopicSummary, 'name' | 'period'>) {
 
 export function TopicManager() {
   const { toast } = useSession();
-  const topics = useData<ManagedTopic[]>('/admin/topics');
+  const topics = useData<ManagedTopic[]>('/admin/topics', 0, true, true);
+  const ready = topics.data !== undefined || Boolean(topics.error);
   const [aliasFor, setAliasFor] = useState<number | null>(null);
   const [aliasName, setAliasName] = useState('');
   const [aliasPeriod, setAliasPeriod] = useState('');
@@ -99,7 +100,7 @@ export function TopicManager() {
   }
 
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="主题管理" sub="人工整理相似主题。合并会迁移招募关联，归档会保留历史记录。">
         <button className="btn" onClick={() => setCreating(true)}>创建主题</button>
       </Header>
@@ -201,6 +202,6 @@ export function TopicManager() {
           </div>
         </Modal>
       )}
-    </>
+    </LoadingGate>
   );
 }

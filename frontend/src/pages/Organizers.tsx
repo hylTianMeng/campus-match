@@ -4,7 +4,7 @@ import { ApiError, useData, write } from '../api';
 import { useSession } from '../context';
 import type { TopicPageData, TopicSummary } from '../types';
 import { sameTopicPeriod, TopicPeriodInput } from '../components/TopicPeriodInput';
-import { Badge, Header, Field, ErrorNote, LoadState, Modal, Empty, date } from '../components/ui';
+import { Badge, Header, Field, ErrorNote, LoadState, LoadingGate, Modal, Empty, date } from '../components/ui';
 
 interface IdentityRequest {
   id: number;
@@ -158,8 +158,9 @@ function ApplyIdentity({ onClose, onSaved }: { onClose: () => void; onSaved: () 
 }
 
 export function Organizers() {
-  const home = useData<OrganizerHome>('/organizer');
+  const home = useData<OrganizerHome>('/organizer', 0, true, true);
   const data = home.data;
+  const ready = data !== undefined || Boolean(home.error);
   const [applying, setApplying] = useState(false);
   const [creatingFor, setCreatingFor] = useState<Organizer>();
   const identities = [...(data?.identities ?? [])].sort((a, b) => Number(b.active) - Number(a.active));
@@ -173,7 +174,7 @@ export function Organizers() {
   )) : [];
 
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="组织者工作台">
         <button className="btn" onClick={() => setApplying(true)}>申请组织者身份</button>
       </Header>
@@ -258,7 +259,7 @@ export function Organizers() {
         setCreatingFor(undefined);
         home.refresh();
       }} />}
-    </>
+    </LoadingGate>
   );
 }
 
@@ -625,7 +626,8 @@ function MergeForm({ topic, onClose }: { topic: TopicSummary; onClose: () => voi
 type ClaimImpact = { approved: ClaimRequest; competing: ClaimRequest[] };
 
 export function OrganizerAdmin() {
-  const data = useData<OrganizerAdminData>('/admin/organizers');
+  const data = useData<OrganizerAdminData>('/admin/organizers', 0, true, true);
+  const ready = data.data !== undefined || Boolean(data.error);
   const [params] = useSearchParams();
   const requestedView = params.get('view');
   const view = requestedView === 'history' || requestedView === 'identities' ? requestedView : 'pending';
@@ -700,12 +702,12 @@ export function OrganizerAdmin() {
     }
   }
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header
         title="组织者审核"
         sub="处理组织者身份、主题接管和合并申请。"
       >
-        <button className="btn secondary" disabled={data.loading} onClick={data.refresh}>刷新列表</button>
+        <button className="btn secondary" disabled={data.pending} onClick={data.refresh}>刷新列表</button>
       </Header>
       <nav className="tabs organizer-admin-views" aria-label="审核视图">
         <Link to="/admin/organizers" className={view === 'pending' ? 'active' : ''}
@@ -942,6 +944,6 @@ export function OrganizerAdmin() {
           </form>
         </Modal>
       )}
-    </>
+    </LoadingGate>
   );
 }

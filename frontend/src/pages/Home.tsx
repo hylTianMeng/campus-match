@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useData } from '../api';
 import { RecruitmentSearch } from '../components/RecruitmentSearch';
 import { PostCard } from '../components/PostCard';
-import { Empty, LoadState } from '../components/ui';
+import { Empty, LoadState, LoadingGate } from '../components/ui';
 import type { Post, SearchSuggestion } from '../types';
 import { ZoneEntrances } from './Zones';
 
@@ -100,7 +100,8 @@ export function Home() {
   }
 
   return (
-    <div className="home-page">
+    <LoadingGate ready={listings.data !== undefined || Boolean(listings.error)}>
+      <div className="home-page">
       <section className="home-search-section" aria-labelledby="home-title">
         <h1 id="home-title">在清华，找到你的<span>组队伙伴</span></h1>
         <div className="home-search-controls">
@@ -187,5 +188,6 @@ export function Home() {
         </nav>
       </footer>
     </div>
+    </LoadingGate>
   );
 }
