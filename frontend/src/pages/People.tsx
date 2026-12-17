@@ -191,7 +191,7 @@ export function PersonPage() {
         <section className="panel person-resources-panel">
           <div className="person-section-heading">
             <div>
-              <h2>资料与连接</h2>
+              <h2>资料与链接</h2>
             </div>
           </div>
           <section className="person-resource-section">
@@ -212,7 +212,7 @@ export function PersonPage() {
               </div>
             ) : (
               <div className="person-resource-empty">
-                <span>该同学还没有公开个人的网页链接～</span>
+                <span>暂无公开的网页链接。</span>
                 {isSelf && <Link className="link" to="/profile">添加网页链接</Link>}
               </div>
             )}
@@ -234,7 +234,7 @@ export function PersonPage() {
               </div>
             ) : (
               <div className="person-resource-empty">
-                <span>该同学还没有公开个人的图片作品～</span>
+                <span>暂无公开的图片作品。</span>
                 {isSelf && <Link className="link" to="/profile">添加图片作品</Link>}
               </div>
             )}
@@ -262,7 +262,7 @@ export function PersonPage() {
               </div>
             ) : (
               <div className="person-resource-empty">
-                <span>该同学还没有公开个人的文档资料～</span>
+                <span>暂无公开的文档资料。</span>
                 {isSelf && <Link className="link" to="/profile">添加文档资料</Link>}
               </div>
             )}
