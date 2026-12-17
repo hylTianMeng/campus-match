@@ -80,6 +80,7 @@ export function useData<T>(
   const [data, setData] = useState<T>();
   const [error, setError] = useState<Error>();
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(false);
   const [version, setVersion] = useState(0);
   const generation = useRef(0);
   const previousPath = useRef<string | null | undefined>(undefined);
@@ -93,6 +94,7 @@ export function useData<T>(
     if (resetData) setData(undefined);
     setError(undefined);
     setLoading(Boolean(path) && (resetData || data === undefined));
+    setPending(Boolean(path));
     if (!path) return;
     // 取消已过期的请求，避免离开页面或切换筛选后旧响应继续占用连接。
     const controller = new AbortController();
@@ -118,7 +120,10 @@ export function useData<T>(
           dirty = false;
           void load();
         }
-        if (current === generation.current) setLoading(false);
+        if (current === generation.current) {
+          setLoading(false);
+          setPending(false);
+        }
       }
     }
     void load();
@@ -146,6 +151,8 @@ export function useData<T>(
     data: matchesPath || keep ? data : undefined,
     error: matchesPath || keep ? error : undefined,
     loading: matchesPath ? loading : keep ? false : Boolean(path),
+    // 是否仍有请求在途：保留旧数据时 loading 为 false，据此避免空态误现。
+    pending: Boolean(path) && pending,
     refresh,
   };
 }

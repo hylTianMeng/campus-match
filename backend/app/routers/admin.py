@@ -26,7 +26,7 @@ def list_users(
     db=write_db,
 ):
     rows = db.execute(
-        "SELECT * FROM users WHERE (?='' OR instr(name,?)>0 OR instr(email,?)>0) AND (?='' OR banned=?) ORDER BY id LIMIT ? OFFSET ?",
+        "SELECT * FROM users WHERE deleted_at IS NULL AND (?='' OR instr(name,?)>0 OR instr(email,?)>0) AND (?='' OR banned=?) ORDER BY id LIMIT ? OFFSET ?",
         (q, q, q, banned, banned, limit, offset),
     ).fetchall()
     return [

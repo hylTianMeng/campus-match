@@ -8,6 +8,7 @@ import {
   Header,
   Empty,
   LoadState,
+  LoadingGate,
   Modal,
   Field,
   ErrorNote,
@@ -214,12 +215,13 @@ function ForceDeleteModal({
   );
 }
 export function Posts() {
-  const data = useData<Post[]>('/me/posts'),
+  const data = useData<Post[]>('/me/posts', 0, true, true),
     { ask, modal } = useConfirmation(data.refresh),
     { toast } = useSession(),
     [forceDelete, setForceDelete] = useState<{ id: number; title: string }>();
+  const ready = data.data !== undefined || Boolean(data.error);
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="管理发布" sub="查看招募进展，管理岗位申请。">
         <Link className="btn secondary" to="/drafts">
           草稿箱
@@ -303,13 +305,14 @@ export function Posts() {
           }}
         />
       )}
-    </>
+    </LoadingGate>
   );
 }
 export function Drafts() {
-  const data = useData<Draft[]>('/drafts'),
+  const data = useData<Draft[]>('/drafts', 0, true, true),
     { ask, modal } = useConfirmation(data.refresh),
     { toast } = useSession();
+  const ready = data.data !== undefined || Boolean(data.error);
   const copyDraft = async (d: Draft) => {
     try {
       await write('/drafts/' + d.id + '/copy', 'POST');
@@ -320,7 +323,7 @@ export function Drafts() {
     }
   };
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="草稿箱" sub="缺项也可以保存。填写时自动保存，也可以手动保存。">
         <Link className="btn" to="/publish">
           ＋ 新建招募
@@ -368,16 +371,17 @@ export function Drafts() {
         ))}
       </div>}
       {modal}
-    </>
+    </LoadingGate>
   );
 }
 export function Applications({ team = false }: { team?: boolean }) {
   const { id } = useParams(),
     owner = Boolean(id),
-    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications');
+    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications', 0, true, true);
   const { ask, modal } = useConfirmation(data.refresh),
     [banError, setBanError] = useState(''),
     rows = data.data?.filter((a) => !team || a.status === 'accepted');
+  const ready = data.data !== undefined || Boolean(data.error);
   const { toast } = useSession();
   const decide = (
     a: Application,
@@ -408,7 +412,7 @@ export function Applications({ team = false }: { team?: boolean }) {
     }
   };
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header
         title={owner ? '申请管理' : team ? '组队历史' : '当前申请'}
         sub={
@@ -583,13 +587,14 @@ export function Applications({ team = false }: { team?: boolean }) {
         </div>
       ))}
       {modal}
-    </>
+    </LoadingGate>
   );
 }
 export function Favorites() {
-  const data = useData<Post[]>('/me/favorites');
+  const data = useData<Post[]>('/me/favorites', 0, true, true);
+  const ready = data.data !== undefined || Boolean(data.error);
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="我的收藏" sub="已结束招募仍保留在收藏中。" />
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
@@ -598,6 +603,6 @@ export function Favorites() {
           <PostCard key={p.id} post={p} />
         ))}
       </div>
-    </>
+    </LoadingGate>
   );
 }

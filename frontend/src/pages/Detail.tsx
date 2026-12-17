@@ -10,6 +10,7 @@ import {
   Badge,
   Tags,
   LoadState,
+  LoadingGate,
   Modal,
   Field,
   ErrorNote,
@@ -27,7 +28,8 @@ const extras = [
 ] as const;
 export function Detail() {
   const { id } = useParams(),
-    data = useData<Post>('/posts/' + id),
+    // 收藏/申请/处理操作后的刷新保留当前详情，不清空页面。
+    data = useData<Post>('/posts/' + id, 0, true),
     { user, toast } = useSession(),
     navigate = useNavigate();
   const [join, setJoin] = useState(false),
@@ -55,7 +57,7 @@ export function Detail() {
   const post = data.data;
   if (!post)
     return (
-      <>
+      <LoadingGate ready={Boolean(data.error)}>
         <div className="crumb">
           <Link className="link" to="/discover">
             全部招募
@@ -68,7 +70,7 @@ export function Detail() {
           minHeight={320}
           label="正在加载招募详情…"
         />
-      </>
+      </LoadingGate>
     );
   const ended = post.status === 'ended',
     own = user?.id === post.owner_id,

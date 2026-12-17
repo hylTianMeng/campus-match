@@ -5037,3 +5037,9 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .discover-shell-search .discover-shell-search-btn {
   width: 86px;
 }
+/* 分页页码与加载提示占位等宽，切换文案时按钮不横移。 */
+.admin-pager-page {
+  display: inline-block;
+  min-width: 5.5em;
+  text-align: center;
+}

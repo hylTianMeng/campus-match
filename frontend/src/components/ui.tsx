@@ -195,6 +195,21 @@ export function LoadState({
     </div>
   );
 }
+/**
+ * 整页首屏门：数据就绪前不渲染内容，避免标题、操作栏先出现而列表随后弹入；
+ * 快速请求直接整页一次出现，超过延迟阈值仍未就绪时才显示列表骨架。
+ */
+export function LoadingGate({ ready, children }: { ready: boolean; children?: ReactNode }) {
+  const show = useDelayedFlag(!ready, LOADING_DELAY_MS);
+  if (ready) return <>{children}</>;
+  if (!show) return null;
+  return (
+    <div className="loadstate" role="status" aria-live="polite">
+      <Skeleton variant="rows" count={4} />
+      <span className="sr-only">正在加载…</span>
+    </div>
+  );
+}
 export function Guard({ children }: { children: ReactNode }) {
   const { user, loading, sessionError } = useSession();
   const location = useLocation();

@@ -4,7 +4,7 @@ import { useData } from '../api';
 import type { Post, TopicPageData, TopicSummary } from '../types';
 import { PostCard } from '../components/PostCard';
 import { SortControl } from '../components/SortControl';
-import { Empty, Header, LoadState } from '../components/ui';
+import { Empty, Header, LoadState, LoadingGate } from '../components/ui';
 import { TopicBadge, TopicInfo } from './Organizers';
 import { CATEGORY_ORDER } from '../categoryOrder';
 
@@ -169,6 +169,8 @@ function CompetitionZone() {
     category: zone.category, sort, public_only: 'true', include_total: 'true',
     limit: String(COMPETITION_PAGE_SIZE), offset: String(page * COMPETITION_PAGE_SIZE),
   }), 0, false, true);
+  const ready = (topics.data !== undefined || Boolean(topics.error))
+    && (posts.data !== undefined || Boolean(posts.error));
   const ranks = new Map((heat.data ?? []).map((topic, index) => [topic.id, index]));
   const topicList = (topics.data ?? []).filter((topic) => topic.recruitment_count > 0 || topic.certification);
   topicList.sort((first, second) => {
@@ -192,7 +194,7 @@ function CompetitionZone() {
   }
 
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title={zone.title} sub={zone.sub}>
         <button className="btn secondary" type="button" onClick={showRecruitments}>查看在招帖子</button>
         <Link className="btn" to={publishLink}>＋ 发布招募</Link>
@@ -263,7 +265,7 @@ function CompetitionZone() {
           </div>
         )}
       </section>
-    </>
+    </LoadingGate>
   );
 }
 
@@ -276,7 +278,7 @@ function CategoryZone({ kind }: { kind: string }) {
   const zone = zones[kind as keyof typeof zones];
   const [sort, setSort] = useState<RecruitmentOrder>('latest');
   const topicsPath = zone ? '/topics?' + new URLSearchParams({ category: zone.category }) : null;
-  const topics = useData<TopicSummary[]>(topicsPath);
+  const topics = useData<TopicSummary[]>(topicsPath, 0, true, true);
   const postsPath = zone
     ? '/posts?' + new URLSearchParams({
       category: zone.category,
@@ -286,7 +288,9 @@ function CategoryZone({ kind }: { kind: string }) {
       unthemed_only: 'true',
     })
     : null;
-  const postData = useData<Post[]>(postsPath);
+  const postData = useData<Post[]>(postsPath, 0, true, true);
+  const ready = (topics.data !== undefined || Boolean(topics.error))
+    && (postData.data !== undefined || Boolean(postData.error));
   const visiblePosts = (postData.data ?? []).filter((post) => visibleRecruitment(post, zone?.category));
   const remainingPositions = visiblePosts.reduce(
     (total, post) => total + post.roles.reduce(
@@ -307,7 +311,7 @@ function CategoryZone({ kind }: { kind: string }) {
 
   if (zone.mode === 'posts') {
     return (
-      <>
+      <LoadingGate ready={ready}>
         <Header title={zone.title} sub={zone.sub}>
           <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
         </Header>
@@ -361,12 +365,12 @@ function CategoryZone({ kind }: { kind: string }) {
             </div>
           )}
         </section>
-      </>
+      </LoadingGate>
     );
   }
 
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title={zone.title} sub={zone.sub}>
         <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
       </Header>
@@ -402,14 +406,14 @@ function CategoryZone({ kind }: { kind: string }) {
           <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
         </Empty>
       )}
-    </>
+    </LoadingGate>
   );
 }
 
 export function TopicPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const topic = useData<TopicPageData>(id ? '/topics/' + id : null);
+  const topic = useData<TopicPageData>(id ? '/topics/' + id : null, 0, true);
   const detail = topic.data;
   useEffect(() => {
     if (detail?.merged_into_id) navigate('/topic/' + detail.merged_into_id, { replace: true });
@@ -420,7 +424,13 @@ export function TopicPage() {
     return kind ? '/zone/' + kind : '/discover';
   }, [detail?.topic.category]);
 
-  if (detail?.merged_into_id) return <LoadState loading />;
+  if (!detail)
+    return (
+      <LoadingGate ready={Boolean(topic.error)}>
+        <LoadState {...topic} retry={topic.refresh} />
+      </LoadingGate>
+    );
+  if (detail.merged_into_id) return <LoadState loading />;
   return (
     <>
       <LoadState {...topic} retry={topic.refresh} />

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, write } from '../api';
 import { useSession } from '../context';
-import { Header, Empty, LoadState, ErrorNote, Modal, Field, Badge } from '../components/ui';
+import { Header, Empty, LoadState, ErrorNote, Modal, Field, Badge, LoadingGate } from '../components/ui';
 interface AdminUser {
   id: number;
   email: string;
@@ -25,7 +25,9 @@ export function Admin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const params = new URLSearchParams({ q: query, banned });
-  const data = useData<AdminUser[]>(user?.is_admin ? '/admin/users?' + params.toString() : null);
+  const path = user?.is_admin ? '/admin/users?' + params.toString() : null;
+  const data = useData<AdminUser[]>(path, 0, true, true);
+  const ready = !path || data.data !== undefined || Boolean(data.error);
   if (user?.is_admin === false) {
     return (
       <Empty title="需要管理员权限">
@@ -52,7 +54,7 @@ export function Admin() {
     }
   }
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。" />
       <form
         className="search"
@@ -179,6 +181,6 @@ export function Admin() {
           </form>
         </Modal>
       )}
-    </>
+    </LoadingGate>
   );
 }
