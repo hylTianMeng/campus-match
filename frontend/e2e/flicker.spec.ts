@@ -85,10 +85,10 @@ test('people search keeps previous results and only shows empty after an empty r
   await expect(cards).toHaveCount(initial);
   await expect(page.locator('main .empty')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '没有符合条件的同学' })).toBeVisible();
-  // 清空搜索重新加载时，上一条空态不会在请求中继续显示。
+  // 清空搜索重新加载时，上一条空态保留到新数据到达后再替换，中间不闪现空白。
   await search.getByRole('button', { name: '清空', exact: true }).click();
   await page.waitForTimeout(120);
-  await expect(page.locator('main .empty')).toHaveCount(0);
+  await expect(page.locator('main .empty')).toBeVisible();
   await expect(cards.first()).toBeVisible();
 });
 

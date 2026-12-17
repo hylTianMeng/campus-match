@@ -263,7 +263,7 @@ function CompetitionZone() {
             {recruitmentList.map((post) => <PostCard key={post.id} post={post} />)}
           </div>
         )}
-        {!posts.pending && posts.data && !recruitmentList.length && (
+        {posts.data && !recruitmentList.length && (
           <Empty title={page ? '本页暂无招募' : '暂无正在招募的队伍'}>
             {!page && <Link className="btn" to={publishLink}>发布招募</Link>}
           </Empty>
@@ -312,12 +312,12 @@ function CategoryZone({ kind }: { kind: string }) {
     ),
     0,
   );
-  const demandReady = !postData.loading && !postData.error && !postData.pending;
+  const demandReady = !postData.loading && !postData.error;
   const topicRecruitmentCount = (topics.data ?? []).reduce((total, topic) => total + topic.recruitment_count, 0);
   const topicOpenPositions = (topics.data ?? []).reduce((total, topic) => total + topic.open_positions, 0);
   const totalRecruitmentCount = visiblePosts.length + topicRecruitmentCount;
   const totalOpenPositions = remainingPositions + topicOpenPositions;
-  const allDemandReady = demandReady && !topics.loading && !topics.error && !topics.pending;
+  const allDemandReady = demandReady && !topics.loading && !topics.error;
   const zoneIsEmpty = allDemandReady && !visiblePosts.length && !topics.data?.length;
 
   if (!zone) return <Empty title="专区不存在"><Link className="btn secondary" to="/discover">返回全部招募</Link></Empty>;
@@ -367,7 +367,7 @@ function CategoryZone({ kind }: { kind: string }) {
             <RecruitmentSort value={sort} onChange={setSort} />
           </div>
           <LoadState {...postData} retry={postData.refresh} />
-          {!postData.loading && !postData.error && !topics.loading && !topics.error && !postData.pending && !topics.pending && visiblePosts.length === 0 && !topics.data?.length && (
+          {!postData.loading && !postData.error && !topics.loading && !topics.error && visiblePosts.length === 0 && !topics.data?.length && (
             <Empty title={`暂时没有${zone.category}招募`}>
               <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
             </Empty>

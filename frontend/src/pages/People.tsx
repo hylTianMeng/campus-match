@@ -51,7 +51,7 @@ export function People() {
       {!!classmates?.length && (
         <p className="people-result-count small muted" role="status">显示 {classmates.length} 位同学</p>
       )}
-      {!data.pending && classmates?.length === 0 && <Empty title={query ? '没有符合条件的同学' : '暂无可搜索的同学'} />}
+      {classmates?.length === 0 && <Empty title={query ? '没有符合条件的同学' : '暂无可搜索的同学'} />}
       <div className="people-grid">
         {classmates?.map((p) => (
           <article className="card person-card" key={p.id}>

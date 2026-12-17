@@ -41,11 +41,11 @@ test('admin user search and filter keep the previous table until new data arrive
   await expect(page.locator('main .empty')).toHaveCount(0);
   await expect(page.locator('main .empty')).toContainText('没有符合条件的用户');
 
-  // 从空态发起新搜索：加载期间不把上一条空结果显示成当前结果。
+  // 从空态发起新搜索：请求期间保留上一条结果（包括空态），新数据到达后替换，中间不闪现空白。
   await page.getByLabel('搜索用户').fill('');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await page.waitForTimeout(120);
-  await expect(page.locator('main .empty')).toHaveCount(0);
+  await expect(page.locator('main .empty')).toContainText('没有符合条件的用户');
   await expect(rows).toHaveCount(4);
 
   // 筛选：切换封禁状态时旧表格保留到新结果返回，空结果才显示空态。
@@ -56,7 +56,7 @@ test('admin user search and filter keep the previous table until new data arrive
   await expect(page.locator('main .empty')).toContainText('没有符合条件的用户');
   await page.getByLabel('封禁筛选').selectOption('');
   await page.waitForTimeout(120);
-  await expect(page.locator('main .empty')).toHaveCount(0);
+  await expect(page.locator('main .empty')).toContainText('没有符合条件的用户');
   await expect(rows).toHaveCount(4);
 });
 
@@ -222,4 +222,36 @@ test('private message admin pagination keeps the list and returns to top', async
   await expect(page.locator('main .row').first()).toContainText('用户甲50');
   await expect(page.locator('.admin-pager-page')).toContainText('第 2 页');
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
+});
+
+test('admin report status filter keeps the empty state stable while switching', async ({ page }) => {
+  await login(page, 'lin');
+  await page.route('**/api/admin/reports?**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fulfill({ json: [] });
+  });
+  await page.goto('/#/admin/reports');
+  await expect(page.locator('main .empty')).toContainText('这里还没有记录');
+
+  // 逐帧记录空态是否持续显示：切换状态筛选期间不能出现「空态消失 → 再出现」的闪烁。
+  await page.evaluate(() => {
+    const w = window as unknown as { __emptyFrames: boolean[] };
+    w.__emptyFrames = [];
+    const tick = () => {
+      w.__emptyFrames.push(Boolean(document.querySelector('main .empty')));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByLabel('举报状态').selectOption('resolved');
+  await page.waitForTimeout(150);
+  await expect(page.locator('main .empty')).toContainText('这里还没有记录');
+  await expect(page.locator('main .loadstate')).toHaveCount(0);
+  await expect(page.getByLabel('举报状态')).toHaveValue('resolved');
+  await page.waitForTimeout(600);
+  await expect(page.locator('main .empty')).toContainText('这里还没有记录');
+
+  const frames = await page.evaluate(() => (window as unknown as { __emptyFrames: boolean[] }).__emptyFrames);
+  expect(frames.length).toBeGreaterThan(5);
+  expect(frames.every(Boolean)).toBeTruthy();
 });

@@ -103,7 +103,7 @@ export function BlockList() {
     <LoadingGate ready={ready}>
       <Header title="黑名单" sub="对方无法向你私信或申请你的招募，解除后旧申请保持原结果。" />
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && <Empty />}
+      {data.data?.length === 0 && <Empty />}
       {!!data.data?.length && <div className="panel">
         {data.data?.map((p) => (
           <div className="row" key={p.id}>
@@ -146,7 +146,7 @@ export function OwnReports() {
     <LoadingGate ready={ready}>
       <Header title="我的举报" sub="管理员人工核实后会发送处理结果。" />
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && <Empty />}
+      {data.data?.length === 0 && <Empty />}
       {data.data?.map((r) => (
         <div className="panel panel-stack" key={r.id}>
           <div className="between personal-report-heading">
@@ -213,7 +213,7 @@ export function ReportAdmin() {
         </select>
       </div>
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && <Empty />}
+      {data.data?.length === 0 && <Empty />}
       {data.data?.map((r) => (
         <div className="panel panel-stack" key={r.id}>
           <div className="between">
@@ -826,7 +826,7 @@ export function GroupChatAdmin() {
         <button className="btn">搜索群聊</button>
       </form>
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && <Empty />}
+      {data.data?.length === 0 && <Empty />}
       {data.data?.map((c) => {
         const activeMembers = c.members.filter((m) => !m.left);
         const countdown = c.scatter_at && !c.dissolved_at ? countdownParts(c.scatter_at) : '';

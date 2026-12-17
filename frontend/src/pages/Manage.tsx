@@ -231,7 +231,7 @@ export function Posts() {
         </Link>
       </Header>
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && <Empty />}
+      {data.data?.length === 0 && <Empty />}
       {Boolean(data.data?.length) && (
         <div className="panel">
           {data.data?.map((p) => (
@@ -330,7 +330,7 @@ export function Drafts() {
         </Link>
       </Header>
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && (
+      {data.data?.length === 0 && (
         <Empty title="还没有草稿">
           <Link className="btn" to="/publish">
             创建招募
@@ -430,7 +430,7 @@ export function Applications({ team = false }: { team?: boolean }) {
         )}
       </Header>
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && rows?.length === 0 && <Empty />}
+      {rows?.length === 0 && <Empty />}
       {rows?.map((a) => (
         <div className="panel" key={a.id}>
           <div className="application-heading">
@@ -597,7 +597,7 @@ export function Favorites() {
     <LoadingGate ready={ready}>
       <Header title="我的收藏" sub="已结束招募仍保留在收藏中。" />
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && <Empty />}
+      {data.data?.length === 0 && <Empty />}
       <div className="grid two">
         {data.data?.map((p) => (
           <PostCard key={p.id} post={p} />

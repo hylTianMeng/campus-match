@@ -77,7 +77,7 @@ export function Admin() {
         <button className="btn">搜索</button>
       </form>
       <LoadState {...data} retry={data.refresh} />
-      {!data.pending && data.data?.length === 0 && <Empty title="没有符合条件的用户" />}
+      {data.data?.length === 0 && <Empty title="没有符合条件的用户" />}
       {Boolean(data.data?.length) && (
         <div className="panel" style={{ overflowX: 'auto' }}>
           <table>
