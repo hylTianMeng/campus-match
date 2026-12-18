@@ -77,7 +77,7 @@ test('personal message deletion, sharing and bilateral messaging restrictions', 
   await second.close();
 });
 
-test('message report → audited evidence → moderation → private notifications', async ({
+test('message report → direct evidence → moderation → private notifications', async ({
   browser,
 }) => {
   const first = await browser.newContext(),
@@ -100,19 +100,19 @@ test('message report → audited evidence → moderation → private notificatio
   await reporter.getByRole('button', { name: '提交举报', exact: true }).click();
   await expect(reporter.getByRole('status')).toContainText('举报已提交');
   await admin.goto('/#/admin/reports');
+  // 审计机制已移除：举报说明直接展示真实原因，不再出现"需审计后查看"占位。
+  await expect(
+    admin.getByText('内部证据：需要人工核实的消息', { exact: false }),
+  ).toBeVisible();
   await expect(
     admin.getByText('私信举报说明需完成会话访问审计后查看', { exact: false }),
-  ).toBeVisible();
-  await expect(admin.getByText('内部证据：需要人工核实的消息', { exact: false })).toHaveCount(0);
-  await admin.getByRole('link', { name: '填写原因后查看会话证据' }).click();
-  await admin.getByLabel('访问原因*', { exact: true }).fill('核实具体举报');
-  await admin.getByRole('button', { name: '记录审计并查看' }).click();
+  ).toHaveCount(0);
+  await admin.getByRole('link', { name: '查看会话', exact: true }).click();
   await expect(admin.getByText('需要人工核实的消息', { exact: true })).toBeVisible();
-  await expect(
-    admin.getByText('举报说明：内部证据：需要人工核实的消息', { exact: true }),
-  ).toBeVisible();
-  await admin.goto('/#/admin/audits');
-  await expect(admin.getByText('核实具体举报', { exact: true })).toBeVisible();
+  // 后台导航不再提供私信管理 / 群聊管理 / 访问审计开放入口。
+  await expect(admin.getByRole('link', { name: '访问审计', exact: true })).toHaveCount(0);
+  await expect(admin.getByRole('link', { name: '私信管理', exact: true })).toHaveCount(0);
+  await expect(admin.getByRole('link', { name: '群聊管理', exact: true })).toHaveCount(0);
   await admin.goto('/#/admin/reports');
   await admin.getByRole('button', { name: '核实并处理', exact: true }).click();
   await admin.getByLabel('处理方式').selectOption('ban');

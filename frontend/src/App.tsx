@@ -14,8 +14,7 @@ import {
   OwnReports,
   ReportAdmin,
   PostAdmin,
-  PrivateMessageAdmin,
-  GroupChatAdmin,
+  ReportEvidenceView,
   ActionHistory,
 } from './pages/Governance';
 import { Admin } from './pages/Admin';
@@ -83,31 +82,11 @@ export default function App() {
               }
             />
             <Route
-              path="admin/messages"
+              path="admin/report-view"
               element={
                 <Guard>
                   <AdminGuard>
-                    <PrivateMessageAdmin />
-                  </AdminGuard>
-                </Guard>
-              }
-            />
-            <Route
-              path="admin/chats"
-              element={
-                <Guard>
-                  <AdminGuard>
-                    <GroupChatAdmin />
-                  </AdminGuard>
-                </Guard>
-              }
-            />
-            <Route
-              path="admin/audits"
-              element={
-                <Guard>
-                  <AdminGuard>
-                    <ActionHistory access />
+                    <ReportEvidenceView />
                   </AdminGuard>
                 </Guard>
               }

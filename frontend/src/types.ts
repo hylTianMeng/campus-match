@@ -255,7 +255,3 @@ export interface ChatMessage {
   created_at: string;
   recalled_at?: string | null;
 }
-export interface AuditedDirectMessage extends Message {
-  sender_name?: string;
-  recipient_name?: string;
-}

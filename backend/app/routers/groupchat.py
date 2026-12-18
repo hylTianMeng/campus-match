@@ -20,7 +20,7 @@ from ..db import (
     CHAT_COUNTDOWN_DAYS,
 )
 from ..governance import require_interaction
-from ..schemas import MessageInput, Reason
+from ..schemas import MessageInput
 
 router = APIRouter(prefix="/api", tags=["群聊"])
 
@@ -401,183 +401,20 @@ def dissolve_chat(chat_id: int, user=Depends(student), db=write_db):
 
 
 # ---------------------------------------------------------------------------
-# 管理端：群聊治理（对齐私信的访问审计模式）
+# 管理端：群聊治理（强制解散群聊）
 # ---------------------------------------------------------------------------
-
-
-def _admin_chat_list_row(db, chat):
-    post = db.execute(
-        "SELECT title,status,owner_id,updated_at FROM posts WHERE id=?", (chat["post_id"],)
-    ).fetchone()
-    if not post:
-        return None
-    owner = db.execute(
-        "SELECT name FROM users WHERE id=?", (post["owner_id"],)
-    ).fetchone()
-    status = "retention" if chat["retention_until"] else (
-        "dissolved" if chat["dissolved_at"] else (
-            "read_only" if chat["read_only"] else (
-                "countdown" if post["status"] == "ended" else "active"
-            )
-        )
-    )
-    scatter_at = None
-    if chat["full_at"]:
-        try:
-            scatter_at = (
-                datetime.fromisoformat(chat["full_at"])
-                + timedelta(days=CHAT_COUNTDOWN_DAYS)
-            ).isoformat()
-        except ValueError:
-            scatter_at = None
-    members = db.execute(
-        """SELECT m.user_id,m.role_name,m.deleted_at,u.name
-           FROM chat_members m JOIN users u ON u.id=m.user_id
-           WHERE m.chat_id=? ORDER BY (m.user_id=?) DESC, m.user_id""",
-        (chat["id"], post["owner_id"]),
-    ).fetchall()
-    return {
-        "id": chat["id"],
-        "post_id": chat["post_id"],
-        "title": post["title"],
-        "post_status": post["status"],
-        "owner_id": post["owner_id"],
-        "owner_name": owner["name"] if owner else None,
-        "created_at": chat["created_at"],
-        "full_at": chat["full_at"],
-        "dissolved_at": chat["dissolved_at"],
-        "scatter_at": scatter_at,
-        "members": [
-            {
-                "id": row["user_id"],
-                "name": row["name"],
-                "role_name": "发布者" if row["user_id"] == post["owner_id"] else row["role_name"],
-                "is_owner": row["user_id"] == post["owner_id"],
-                "left": bool(row["deleted_at"]),
-            }
-            for row in members
-        ],
-        "member_count": db.execute(
-            "SELECT count(*) FROM chat_members WHERE chat_id=? AND deleted_at IS NULL",
-            (chat["id"],),
-        ).fetchone()[0],
-        "message_count": db.execute(
-            "SELECT count(*) FROM chat_messages WHERE chat_id=?", (chat["id"],)
-        ).fetchone()[0],
-        "status": status,
-        "retention_until": chat["retention_until"],
-        "updated_at": db.execute(
-            "SELECT max(created_at) FROM chat_messages WHERE chat_id=?", (chat["id"],)
-        ).fetchone()[0],
-    }
-
-
-@router.get("/admin/chats")
-def admin_chats(
-    q: str = "",
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    user=Depends(admin),
-    db=write_db,
-):
-    rows = db.execute(
-        """SELECT c.* FROM group_chats c JOIN posts p ON p.id=c.post_id
-           WHERE (?='' OR instr(p.title,?)>0)
-           ORDER BY c.id DESC LIMIT ? OFFSET ?""",
-        (q, q, limit, offset),
-    ).fetchall()
-    return [row for row in (_admin_chat_list_row(db, chat) for chat in rows) if row]
-
-
-def _audited_chat_messages(db, audit, after):
-    return [
-        dict(row)
-        for row in db.execute(
-            """SELECT m.id,m.sender_id,u.name AS sender_name,m.body,m.created_at,
-                      a.filename AS attachment_filename
-               FROM chat_messages m JOIN users u ON u.id=m.sender_id
-               LEFT JOIN chat_message_attachments a ON a.message_id=m.id
-               WHERE m.chat_id=? AND m.id>? ORDER BY m.id LIMIT 200""",
-            (audit["chat_id"], after),
-        )
-    ]
-
-
-@router.post("/admin/chats/{chat_id}/access")
-def open_chat(chat_id: int, data: Reason, user=Depends(admin), db=write_db):
-    """管理员查看群聊前必须留痕：写入不可篡改的访问审计，授权 15 分钟有效。"""
-    chat = require_chat(db, chat_id)
-    expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
-    audit_id = db.execute(
-        "INSERT INTO chat_access_audits(admin_id,chat_id,reason,created_at,expires_at) VALUES(?,?,?,?,?)",
-        (user["id"], chat["id"], data.reason, now(), expires),
-    ).lastrowid
-    audit = db.execute(
-        "SELECT * FROM chat_access_audits WHERE id=?", (audit_id,)
-    ).fetchone()
-    post = db.execute("SELECT * FROM posts WHERE id=?", (chat["post_id"],)).fetchone()
-    return {
-        "audit": dict(audit),
-        "chat": chat_view(db, chat, post) if post else None,
-        "messages": _audited_chat_messages(db, audit, 0),
-    }
-
-
-def require_chat_audit(db, audit_id, admin_id):
-    audit = db.execute(
-        """SELECT a.* FROM chat_access_audits a JOIN group_chats c ON c.id=a.chat_id
-           WHERE a.id=? AND a.admin_id=? AND c.created_at<=a.created_at""",
-        (audit_id, admin_id),
-    ).fetchone()
-    if not audit or audit["expires_at"] <= now():
-        raise HTTPException(403, "访问授权已失效，请重新填写原因")
-    return audit
-
-
-@router.get("/admin/chats/access/{audit_id}")
-def page_chat(
-    audit_id: int,
-    after: int = Query(0, ge=0),
-    user=Depends(admin),
-    db=write_db,
-):
-    return _audited_chat_messages(db, require_chat_audit(db, audit_id, user["id"]), after)
-
-
-@router.get("/admin/chats/access/{audit_id}/messages/{message_id}/attachment")
-def download_audited_chat_attachment(
-    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=write_db,
-):
-    audit = require_chat_audit(db, audit_id, user["id"])
-    row = db.execute(
-        """SELECT a.filename,a.content FROM chat_message_attachments a
-           JOIN chat_messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=?""",
-        (message_id, audit["chat_id"]),
-    ).fetchone()
-    return attachment_response(row, preview)
 
 
 @router.post("/admin/chats/{chat_id}/dissolve")
 def admin_dissolve_chat(chat_id: int, user=Depends(admin), db=write_db):
-    """管理员强制解散群聊。
+    """管理员强制解散群聊：立即转为只读并通知成员。
 
-    前置条件：该管理员必须先对该群聊完成“聊天内容审核”（存在未过期的访问审计），
-    然后才能解散；解散后转为只读并通知成员。
+    管理员只能通过举报证据查看入口进入群聊，因此既然能看到该群聊即可解散。
     """
     chat = require_chat(db, chat_id)
     post = chat_post(db, chat)
     if chat["dissolved_at"]:
         raise HTTPException(409, "群聊已解散")
-    audit = db.execute(
-        """SELECT id FROM chat_access_audits
-           WHERE chat_id=? AND admin_id=? AND expires_at>?
-           ORDER BY id DESC LIMIT 1""",
-        (chat_id, user["id"], now()),
-    ).fetchone()
-    if not audit:
-        raise HTTPException(
-            403, "请先通过“聊天内容审核”查看该群聊，再进行解散操作"
-        )
     db.execute(
         "UPDATE group_chats SET dissolved_by=?,dissolved_at=?,read_only=1 WHERE id=?",
         (user["id"], now(), chat_id),
@@ -595,23 +432,3 @@ def admin_dissolve_chat(chat_id: int, user=Depends(admin), db=write_db):
             target_path="/chats",
         )
     return {"ok": True}
-
-
-@router.get("/admin/chat-audits")
-def chat_access_history(
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    user=Depends(admin),
-    db=write_db,
-):
-    return [
-        dict(row)
-        for row in db.execute(
-            """SELECT a.*,u.name AS admin_name,c.post_id,p.title AS chat_title
-               FROM chat_access_audits a JOIN users u ON u.id=a.admin_id
-               LEFT JOIN group_chats c ON c.id=a.chat_id
-               LEFT JOIN posts p ON p.id=c.post_id
-               ORDER BY a.id DESC LIMIT ? OFFSET ?""",
-            (limit, offset),
-        )
-    ]

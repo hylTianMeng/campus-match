@@ -265,8 +265,3 @@ class ReportCreate(Reason):
 
 class ReportDecision(Reason):
     action: Literal["dismiss", "resolve", "ban", "take-down"]
-
-
-class ConversationAccess(Reason):
-    first_user_id: int = Field(gt=0)
-    second_user_id: int = Field(gt=0)

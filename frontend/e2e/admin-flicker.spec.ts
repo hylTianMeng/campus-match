@@ -192,38 +192,6 @@ test('admin report pagination keeps the current page, shows a delayed loading hi
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
 });
 
-test('private message admin pagination keeps the list and returns to top', async ({ page }) => {
-  await login(page, 'lin');
-  await page.route('**/api/admin/conversations?**', async (route) => {
-    const offset = Number(new URL(route.request().url()).searchParams.get('offset') ?? 0);
-    if (offset > 0) await new Promise((resolve) => setTimeout(resolve, 900));
-    const count = offset === 0 ? 50 : 8;
-    await route.fulfill({
-      json: Array.from({ length: count }, (_, i) => ({
-        first_user_id: offset + i + 1,
-        second_user_id: 1000 + offset + i,
-        first_name: '用户甲' + (offset + i),
-        second_name: '用户乙' + (offset + i),
-        message_count: 1,
-        updated_at: new Date().toISOString(),
-      })),
-    });
-  });
-  await page.goto('/#/admin/messages');
-  await expect(page.locator('main .row')).toHaveCount(50);
-
-  await page.getByRole('button', { name: '下一页', exact: true }).click();
-  await page.waitForTimeout(120);
-  await expect(page.locator('main .row')).toHaveCount(50);
-  await expect(page.locator('main .loadstate')).toHaveCount(0);
-  await expect(page.locator('.admin-pager-page')).toContainText('正在加载…');
-
-  await expect(page.locator('main .row')).toHaveCount(8);
-  await expect(page.locator('main .row').first()).toContainText('用户甲50');
-  await expect(page.locator('.admin-pager-page')).toContainText('第 2 页');
-  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
-});
-
 test('admin report status filter keeps the empty state stable while switching', async ({ page }) => {
   await login(page, 'lin');
   await page.route('**/api/admin/reports?**', async (route) => {
