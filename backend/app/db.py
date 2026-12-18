@@ -178,6 +178,10 @@ def init_db():
                     """
                 )
             db.executescript((Path(__file__).parent / "governance.sql").read_text(encoding="utf-8"))
+            # 访问审计机制已移除：旧库中可能仍存在审计表，其 append-only 触发器随表一起删除，
+            # 无需单独 DROP TRIGGER。新库由 governance.sql 创建时已不再包含审计表。
+            db.execute("DROP TABLE IF EXISTS message_access_audits")
+            db.execute("DROP TABLE IF EXISTS chat_access_audits")
             # Normalize the earlier develop representation without discarding applications.
             post_columns = {row["name"] for row in db.execute("PRAGMA table_info(posts)")}
             if {"status", "end_reason"} <= post_columns:

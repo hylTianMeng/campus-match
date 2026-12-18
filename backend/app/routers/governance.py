@@ -1,11 +1,10 @@
-"""Personal safety tools, reports, and audited moderation workflows."""
+"""Personal safety tools, reports, and moderation workflows."""
 
-from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from ..attachments import attachment_response
 from ..auth import current_user, student, admin, public_user
 from ..db import write_db, get_db_readonly, now, notify
-from ..schemas import ReportCreate, ReportDecision, Reason, ConversationAccess
+from ..schemas import ReportCreate, ReportDecision, Reason
 from ..governance import require_visible, set_user_ban, set_post_restriction
 from ..services import require_post, transition
 
@@ -158,18 +157,12 @@ def reports(
     for row in rows:
         item = dict(row)
         if row["target_type"] == "message":
-            item["reason"] = "私信举报说明需完成会话访问审计后查看"
-            if item["resolution"]:
-                item["resolution"] = "处理详情需完成会话访问审计后查看"
             msg = db.execute(
                 "SELECT sender_id,recipient_id FROM messages WHERE id=?",
                 (row["target_id"],),
             ).fetchone()
             item["conversation"] = dict(msg) if msg else None
         elif row["target_type"] == "chat_message":
-            item["reason"] = "群聊举报说明需完成群聊访问审计后查看"
-            if item["resolution"]:
-                item["resolution"] = "处理详情需完成群聊访问审计后查看"
             msg = db.execute(
                 "SELECT m.chat_id,m.sender_id,c.post_id,p.title FROM chat_messages m JOIN group_chats c ON c.id=m.chat_id JOIN posts p ON p.id=c.post_id WHERE m.id=?",
                 (row["target_id"],),
@@ -280,29 +273,7 @@ def moderation_history(
     ]
 
 
-@router.get("/admin/conversations")
-def admin_conversations(
-    q: str = "",
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    user=Depends(admin),
-    db=write_db,
-):
-    return [
-        dict(r)
-        for r in db.execute(
-            """SELECT min(sender_id,recipient_id) AS first_user_id,
-        max(sender_id,recipient_id) AS second_user_id,u.name AS first_name,v.name AS second_name,
-        count(*) AS message_count,max(m.created_at) AS updated_at FROM messages m
-        JOIN users u ON u.id=min(sender_id,recipient_id) JOIN users v ON v.id=max(sender_id,recipient_id)
-        WHERE (?='' OR instr(u.name,?)>0 OR instr(v.name,?)>0)
-        GROUP BY first_user_id,second_user_id ORDER BY updated_at DESC LIMIT ? OFFSET ?""",
-            (q, q, q, limit, offset),
-        )
-    ]
-
-
-def audited_messages(db, audit, after):
+def _report_direct_messages(db, first_user_id, second_user_id, after):
     return [
         dict(r)
         for r in db.execute(
@@ -312,68 +283,88 @@ def audited_messages(db, audit, after):
                JOIN users su ON su.id=m.sender_id
                JOIN users ru ON ru.id=m.recipient_id
                LEFT JOIN message_attachments a ON a.message_id=m.id
-        WHERE m.id>? AND ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?)) ORDER BY m.id LIMIT 200""",
+            WHERE m.id>? AND ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?)) ORDER BY m.id LIMIT 200""",
             (
                 after,
-                audit["first_user_id"],
-                audit["second_user_id"],
-                audit["second_user_id"],
-                audit["first_user_id"],
+                first_user_id,
+                second_user_id,
+                second_user_id,
+                first_user_id,
             ),
         )
     ]
 
 
-@router.post("/admin/conversations/access")
-def open_conversation(
-    data: ConversationAccess, user=Depends(admin), db=write_db
-):
-    first, second = sorted((data.first_user_id, data.second_user_id))
-    if (
-        first == second
-        or not db.execute(
-            "SELECT 1 FROM messages WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?)",
-            (first, second, second, first),
-        ).fetchone()
-    ):
-        raise HTTPException(404, "会话不存在")
-    expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
-    audit_id = db.execute(
-        "INSERT INTO message_access_audits(admin_id,first_user_id,second_user_id,reason,created_at,expires_at) VALUES(?,?,?,?,?,?)",
-        (user["id"], first, second, data.reason, now(), expires),
-    ).lastrowid
-    audit = db.execute(
-        "SELECT * FROM message_access_audits WHERE id=?", (audit_id,)
+def _report_conversation(db, first_user_id, second_user_id):
+    row = db.execute(
+        "SELECT u.name AS first_name,v.name AS second_name FROM users u JOIN users v ON v.id=? WHERE u.id=?",
+        (second_user_id, first_user_id),
     ).fetchone()
-    return {"audit": dict(audit), "messages": audited_messages(db, audit, 0)}
+    return {
+        "first_user_id": first_user_id,
+        "second_user_id": second_user_id,
+        "first_name": row["first_name"] if row else None,
+        "second_name": row["second_name"] if row else None,
+    }
 
 
-def require_conversation_audit(db, audit_id, admin_id):
-    audit = db.execute(
-        "SELECT * FROM message_access_audits WHERE id=? AND admin_id=?",
-        (audit_id, admin_id),
-    ).fetchone()
-    if not audit or audit["expires_at"] <= now():
-        raise HTTPException(403, "访问授权已失效，请重新填写原因")
-    return audit
+def _report_chat_messages(db, chat_id, after):
+    return [
+        dict(row)
+        for row in db.execute(
+            """SELECT m.id,m.sender_id,u.name AS sender_name,m.body,m.created_at,
+                      a.filename AS attachment_filename
+               FROM chat_messages m JOIN users u ON u.id=m.sender_id
+               LEFT JOIN chat_message_attachments a ON a.message_id=m.id
+               WHERE m.chat_id=? AND m.id>? ORDER BY m.id LIMIT 200""",
+            (chat_id, after),
+        )
+    ]
 
 
-@router.get("/admin/conversations/access/{audit_id}")
-def page_conversation(
-    audit_id: int,
+@router.get("/admin/reports/{report_id}/messages")
+def report_direct_messages(
+    report_id: int,
     after: int = Query(0, ge=0),
     user=Depends(admin),
     db=write_db,
 ):
-    return audited_messages(db, require_conversation_audit(db, audit_id, user["id"]), after)
+    report = db.execute(
+        "SELECT * FROM reports WHERE id=? AND target_type='message'", (report_id,)
+    ).fetchone()
+    if not report:
+        raise HTTPException(404, "举报不存在或不是消息举报")
+    message = db.execute(
+        "SELECT sender_id,recipient_id FROM messages WHERE id=?", (report["target_id"],)
+    ).fetchone()
+    if not message:
+        raise HTTPException(404, "被举报的消息不存在")
+    first, second = sorted((message["sender_id"], message["recipient_id"]))
+    return {
+        "conversation": _report_conversation(db, first, second),
+        "messages": _report_direct_messages(db, first, second, after),
+    }
 
 
-@router.get("/admin/conversations/access/{audit_id}/messages/{message_id}/attachment")
-def audited_direct_message_attachment(
-    audit_id: int, message_id: int, preview: bool = False, user=Depends(admin), db=write_db,
+@router.get("/admin/reports/{report_id}/message-attachment/{message_id}")
+def report_direct_message_attachment(
+    report_id: int,
+    message_id: int,
+    preview: bool = False,
+    user=Depends(admin),
+    db=write_db,
 ):
-    audit = require_conversation_audit(db, audit_id, user["id"])
-    first, second = audit["first_user_id"], audit["second_user_id"]
+    report = db.execute(
+        "SELECT * FROM reports WHERE id=? AND target_type='message'", (report_id,)
+    ).fetchone()
+    if not report:
+        raise HTTPException(404, "举报不存在或不是消息举报")
+    message = db.execute(
+        "SELECT sender_id,recipient_id FROM messages WHERE id=?", (report["target_id"],)
+    ).fetchone()
+    if not message:
+        raise HTTPException(404, "被举报的消息不存在")
+    first, second = sorted((message["sender_id"], message["recipient_id"]))
     row = db.execute(
         """SELECT a.filename,a.content FROM message_attachments a JOIN messages m ON m.id=a.message_id
            WHERE m.id=? AND ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?))""",
@@ -382,60 +373,63 @@ def audited_direct_message_attachment(
     return attachment_response(row, preview)
 
 
-@router.get("/admin/message-audits")
-def access_history(
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
+@router.get("/admin/reports/{report_id}/chat-messages")
+def report_chat_messages(
+    report_id: int,
+    after: int = Query(0, ge=0),
     user=Depends(admin),
     db=write_db,
 ):
-    return [
-        dict(r)
-        for r in db.execute(
-            "SELECT a.*,u.name AS admin_name FROM message_access_audits a JOIN users u ON u.id=a.admin_id ORDER BY a.id DESC LIMIT ? OFFSET ?",
-            (limit, offset),
-        )
-    ]
+    report = db.execute(
+        "SELECT * FROM reports WHERE id=? AND target_type='chat_message'", (report_id,)
+    ).fetchone()
+    if not report:
+        raise HTTPException(404, "举报不存在或不是群聊消息举报")
+    chat_message = db.execute(
+        "SELECT chat_id FROM chat_messages WHERE id=?", (report["target_id"],)
+    ).fetchone()
+    if not chat_message:
+        raise HTTPException(404, "被举报的群聊消息不存在")
+    chat = db.execute(
+        "SELECT c.*,p.owner_id,p.title FROM group_chats c JOIN posts p ON p.id=c.post_id WHERE c.id=?",
+        (chat_message["chat_id"],),
+    ).fetchone()
+    if not chat:
+        raise HTTPException(404, "群聊不存在")
+    return {
+        "chat": {
+            "chat_id": chat["id"],
+            "post_id": chat["post_id"],
+            "title": chat["title"],
+            "owner_id": chat["owner_id"],
+            "dissolved_at": chat["dissolved_at"],
+            "read_only": bool(chat["read_only"]),
+        },
+        "messages": _report_chat_messages(db, chat["id"], after),
+    }
 
 
-@router.get("/admin/reports/{report_id}/evidence")
-def report_evidence(
-    report_id: int, audit_id: int, user=Depends(admin), db=write_db
+@router.get("/admin/reports/{report_id}/chat-message-attachment/{message_id}")
+def report_chat_message_attachment(
+    report_id: int,
+    message_id: int,
+    preview: bool = False,
+    user=Depends(admin),
+    db=write_db,
 ):
     report = db.execute(
-        "SELECT * FROM reports WHERE id=? AND target_type IN ('message','chat_message')",
-        (report_id,),
+        "SELECT * FROM reports WHERE id=? AND target_type='chat_message'", (report_id,)
     ).fetchone()
-    if report and report["target_type"] == "chat_message":
-        chat_message = db.execute(
-            "SELECT chat_id,sender_id FROM chat_messages WHERE id=?",
-            (report["target_id"],),
-        ).fetchone()
-        audit = db.execute(
-            "SELECT * FROM chat_access_audits WHERE id=? AND admin_id=?",
-            (audit_id, user["id"]),
-        ).fetchone()
-        if (
-            not report
-            or not chat_message
-            or not audit
-            or audit["expires_at"] <= now()
-            or audit["chat_id"] != chat_message["chat_id"]
-        ):
-            raise HTTPException(403, "需要有效的群聊访问授权")
-        return {"reason": report["reason"], "resolution": report["resolution"]}
-    audit = db.execute(
-        "SELECT * FROM message_access_audits WHERE id=? AND admin_id=?",
-        (audit_id, user["id"]),
+    if not report:
+        raise HTTPException(404, "举报不存在或不是群聊消息举报")
+    chat_message = db.execute(
+        "SELECT chat_id FROM chat_messages WHERE id=?", (report["target_id"],)
     ).fetchone()
-    if not report or not audit or audit["expires_at"] <= now():
-        raise HTTPException(403, "需要有效会话访问授权")
-    message = db.execute(
-        "SELECT sender_id,recipient_id FROM messages WHERE id=?", (report["target_id"],)
+    if not chat_message:
+        raise HTTPException(404, "被举报的群聊消息不存在")
+    row = db.execute(
+        """SELECT a.filename,a.content FROM chat_message_attachments a
+           JOIN chat_messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=?""",
+        (message_id, chat_message["chat_id"]),
     ).fetchone()
-    if not message or sorted((message["sender_id"], message["recipient_id"])) != [
-        audit["first_user_id"],
-        audit["second_user_id"],
-    ]:
-        raise HTTPException(403, "授权会话与举报不匹配")
-    return {"reason": report["reason"], "resolution": report["resolution"]}
+    return attachment_response(row, preview)
