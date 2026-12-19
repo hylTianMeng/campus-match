@@ -50,9 +50,9 @@ test('course zone shows public recruitment without a topic', async ({ page }) =>
     const category = params.get('category') ?? '';
     expect(params.get('public_only')).toBe('true');
     expect(params.get('unthemed_only')).toBe('true');
-    return route.fulfill({ json: [
+    return route.fulfill({ json: { total: 1, open_positions: 3, items: [
       makePost(1, category, `${category}无主题招募`, '2026-12-04T10:00:00Z', '2026-12-20T10:00:00Z'),
-    ] });
+    ] } });
   });
 
   await page.goto('/#/zone/course-projects');
@@ -71,7 +71,7 @@ test('competition topics stay above a single recruitment list when sorting', asy
   await page.route('**/api/topics?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
     expect(params.get('public_only')).toBe('true');
-    if (params.get('for_posting') === 'true') return route.fulfill({ json: topics });
+    if (params.get('activity') === 'true') return route.fulfill({ json: topics });
     expect(params.get('period')).toBe('week');
     return route.fulfill({ json: [{ ...topics[1], recruitment_count: 1, open_positions: 1 }] });
   });
@@ -117,7 +117,7 @@ test('competition topics stay above a single recruitment list when sorting', asy
 test('three category zones browse public posts, summarize demand and share navigation', async ({
   page,
 }) => {
-  const requests: { category: string; publicOnly: string | null; includeTotal: boolean }[] = [];
+  const requests: { category: string; publicOnly: string | null; includeTotal: boolean; includeOpenPositions: boolean }[] = [];
   await page.route('**/api/topics?*', route => route.fulfill({ json: [] }));
   await page.route('**/api/categories', route => route.fulfill({ json: categories }));
   await page.route('**/api/post-tags', route => route.fulfill({ json: [] }));
@@ -126,13 +126,19 @@ test('three category zones browse public posts, summarize demand and share navig
     const category = url.searchParams.get('category') ?? '';
     const sort = url.searchParams.get('sort') ?? 'latest';
     const includeTotal = url.searchParams.get('include_total') === 'true';
-    requests.push({ category, publicOnly: url.searchParams.get('public_only'), includeTotal });
+    requests.push({
+      category, publicOnly: url.searchParams.get('public_only'), includeTotal,
+      includeOpenPositions: url.searchParams.get('include_open_positions') === 'true',
+    });
     const posts = [
       makePost(1, category, '最新发布招募', '2026-12-04T10:00:00Z', '2026-12-20T10:00:00Z'),
       makePost(2, category, '即将截止招募', '2026-12-03T10:00:00Z', '2026-12-10T10:00:00Z'),
     ];
     const items = category === '兴趣活动' ? [] : sort === 'deadline' ? posts.slice().reverse() : posts;
-    await route.fulfill({ json: includeTotal ? { items, total: items.length } : items });
+    const openPositions = items.reduce((total, post) => total + post.roles.reduce(
+      (sum, role) => sum + (role.accepting ? Math.max(role.capacity - role.accepted, 0) : 0), 0,
+    ), 0);
+    await route.fulfill({ json: includeTotal ? { items, total: items.length, open_positions: openPositions } : items });
   });
 
   await page.goto('/#/zone/academic-research');
@@ -178,11 +184,13 @@ test('three category zones browse public posts, summarize demand and share navig
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBeTruthy();
 
-  const zoneRequests = requests.filter((request) => !request.includeTotal);
+  const zoneRequests = requests.filter((request) => request.includeOpenPositions);
   expect(zoneRequests.length).toBeGreaterThanOrEqual(4);
   expect(zoneRequests.every((request) => categories.includes(request.category))).toBeTruthy();
   expect(zoneRequests.every((request) => request.publicOnly === 'true')).toBeTruthy();
+  expect(zoneRequests.every((request) => request.includeTotal)).toBeTruthy();
   expect(
-    requests.some((request) => request.category === '公益实践' && request.includeTotal && request.publicOnly === 'true'),
+    requests.some((request) => request.category === '公益实践' && request.includeTotal
+      && !request.includeOpenPositions && request.publicOnly === 'true'),
   ).toBeTruthy();
 });

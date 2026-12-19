@@ -1,6 +1,7 @@
 """Topic discovery, topic pages, and administrator lifecycle controls."""
 
 from datetime import datetime, timedelta, timezone
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -8,7 +9,7 @@ from ..auth import admin, optional_user
 from ..organizer_service import active_organizer, manages_topic, organizer_identities, record
 from ..db import write_db, get_db_readonly, now
 from ..schemas import TopicAliasCreate, TopicArchive, TopicBatchMerge, TopicMerge, TopicPeriodEdit
-from ..services import post_view
+from ..services import OPEN_POSITIONS_BY_POST, post_views
 from ..topic_service import (
     PERIOD_REQUIRED_CATEGORIES,
     TOPIC_CATEGORIES,
@@ -30,18 +31,15 @@ def _visible_posts_sql(is_admin: bool) -> tuple[str, list[int]]:
     )
 
 
-def _topic_counts(db, category: str, is_admin: bool):
+def _topic_counts(db, category: str, is_admin: bool, include_archived: bool = False):
     visibility, parameters = _visible_posts_sql(is_admin)
     rows = db.execute(
         "SELECT p.topic_id,count(DISTINCT p.id) AS recruitment_count,"
         "coalesce(sum(rs.vacancies),0) AS open_positions,max(p.created_at) AS latest_at "
         "FROM posts p JOIN topics t ON t.id=p.topic_id JOIN users u ON u.id=p.owner_id "
-        "LEFT JOIN (SELECT r.post_id,sum(CASE WHEN r.accepting=1 "
-        "THEN max(r.capacity-coalesce(a.accepted,0),0) ELSE 0 END) AS vacancies "
-        "FROM roles r LEFT JOIN (SELECT role_id,count(*) AS accepted FROM applications "
-        "WHERE status='accepted' GROUP BY role_id) a ON a.role_id=r.id GROUP BY r.post_id) rs ON rs.post_id=p.id "
-        f"WHERE t.category=? AND t.status='active' AND {visibility} GROUP BY p.topic_id",
-        [category, *parameters],
+        f"LEFT JOIN ({OPEN_POSITIONS_BY_POST}) rs ON rs.post_id=p.id "
+        f"WHERE t.category=? AND (t.status='active' OR (? AND t.status='archived')) AND {visibility} GROUP BY p.topic_id",
+        [category, include_archived, *parameters],
     ).fetchall()
     return {row["topic_id"]: dict(row) for row in rows}
 
@@ -117,25 +115,30 @@ def list_topics(
     period: str = Query("week", pattern="^(day|week)$"),
     for_posting: bool = False,
     public_only: bool = False,
+    activity: bool = False,
+    include_archived: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
 ):
     if category not in TOPIC_CATEGORIES:
         raise HTTPException(422, "该分类暂不支持主题专区")
     include_private = bool(user and user["is_admin"] and not public_only)
-    summaries = _topic_counts(db, category, include_private)
-    use_heat = category == "学科竞赛" and not for_posting
+    include_archived = include_archived and not for_posting
+    summaries = _topic_counts(db, category, include_private, include_archived)
+    use_heat = category == "学科竞赛" and not for_posting and not activity
     heat = _heat_counts(db, category, period, include_private) if use_heat else {}
     topics = db.execute(
-        "SELECT * FROM topics WHERE category=? AND status='active' ORDER BY name,period,id",
-        (category,),
+        "SELECT * FROM topics WHERE category=? AND (status='active' OR (? AND status='archived')) ORDER BY name,period,id",
+        (category, include_archived),
     ).fetchall()
     result = []
     for topic in topics:
         summary = summaries.get(topic["id"], {})
         hot = heat.get(topic["id"], {})
+        if topic["status"] == "archived" and not summary:
+            continue
         payload = topic_payload(topic)
-        if not for_posting:
+        if not for_posting and topic["status"] == "active":
             if use_heat and not hot.get("recruitment_count") and not payload['certification']:
                 continue
             if not use_heat and not summary.get("recruitment_count") and not payload['certification']:
@@ -169,7 +172,13 @@ def list_topics(
 
 
 @router.get("/topics/{topic_id}")
-def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_readonly)):
+def topic_detail(
+    topic_id: int,
+    limit: int = Query(100, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    user=Depends(optional_user),
+    db=Depends(get_db_readonly),
+):
     topic = db.execute("SELECT * FROM topics WHERE id=?", (topic_id,)).fetchone()
     if not topic:
         raise HTTPException(404, "主题不存在")
@@ -178,10 +187,21 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         return {"topic": topic_payload(topic), "merged_into_id": target["id"] if target else None, "posts": []}
     is_admin = bool(user and user["is_admin"])
     visibility, parameters = _visible_posts_sql(is_admin)
+    matching_posts = f" FROM posts p JOIN users u ON u.id=p.owner_id WHERE p.topic_id=? AND {visibility}"
+    count = db.execute("SELECT count(*)" + matching_posts, [topic_id, *parameters]).fetchone()[0]
     rows = db.execute(
-        "SELECT p.* FROM posts p JOIN users u ON u.id=p.owner_id "
-        f"WHERE p.topic_id=? AND {visibility} ORDER BY p.created_at DESC,p.id DESC LIMIT 100",
-        [topic_id, *parameters],
+        "SELECT p.*" + matching_posts + " ORDER BY p.created_at DESC,p.id DESC LIMIT ? OFFSET ?",
+        [topic_id, *parameters, limit, offset],
+    ).fetchall()
+    merged_sources = db.execute(
+        """WITH RECURSIVE sources(id) AS (
+            SELECT id FROM topics WHERE merged_into_id=?
+            UNION SELECT t.id FROM topics t JOIN sources s ON t.merged_into_id=s.id
+        )
+        SELECT t.* FROM topics t JOIN sources s ON s.id=t.id
+        WHERE t.description<>'' OR t.official_url<>'' OR json_array_length(t.resources_json)>0
+        ORDER BY t.name,t.id""",
+        (topic_id,),
     ).fetchall()
     my_claims = {}
     if user and not user['banned']:
@@ -193,19 +213,19 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         ):
             my_claims.setdefault(claim['identity_id'], dict(claim))
     claim_identities = []
-    if topic['status'] == 'active' and topic['certification'] == 'platform' and not topic['organization_key'] and user and user['verified']:
+    if topic['status'] == 'active' and topic['certification'] == 'platform' and not topic['organization_id'] and user and user['verified']:
         claim_identities = [
             {'id': row['id'], 'organization': row['organization']}
             for row in organizer_identities(db, user, active=True)
             if my_claims.get(row['id'], {}).get('status') != 'pending'
         ]
-    organizer = active_organizer(db, topic['organization_key'])
+    organizer = active_organizer(db, topic['organization_id'])
     if organizer and organizer['banned']:
         organizer = None
     return {
         "topic": topic_payload(topic, include_resources=True),
         "organizer": {'id': organizer['user_id'], 'name': organizer['name']} if organizer else None,
-        "maintenance_status": 'maintained' if organizer else 'unmaintained' if topic['organization_key'] else 'unassigned',
+        "maintenance_status": 'maintained' if organizer else 'unmaintained' if topic['organization_id'] else 'unassigned',
         "can_edit": bool(user and not user['banned'] and (user['is_admin'] or (
             manages_topic(db, user, topic) and topic['status'] == 'active'))),
         "can_request_merge": manages_topic(db, user, topic) and topic['status'] == 'active',
@@ -213,21 +233,29 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         "claim_identities": claim_identities,
         "my_claims": list(my_claims.values()),
         "merged_into_id": None,
-        "recruitment_count": len(rows),
-        "posts": [post_view(db, post, user) for post in rows],
+        "recruitment_count": count,
+        "posts": post_views(db, rows, user),
+        "merged_sources": [topic_payload(source, include_resources=True) for source in merged_sources],
     }
 
 
 @router.get("/admin/topics")
 def admin_topics(user=Depends(admin), db=write_db):
     rows = db.execute(
-        "SELECT t.*,count(DISTINCT p.id) AS post_count FROM topics t "
+        "SELECT t.*,count(p.id) AS post_count,"
+        "count(CASE WHEN p.status='open' THEN 1 END) AS active_post_count FROM topics t "
         "LEFT JOIN posts p ON p.topic_id=t.id GROUP BY t.id "
         "ORDER BY CASE t.status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END,t.category,t.name,t.period"
     ).fetchall()
     result = []
     for topic in rows:
-        item = {**topic_payload(topic), "post_count": topic["post_count"], "organization_key": topic["organization_key"]}
+        item = {
+            **topic_payload(topic),
+            "post_count": topic["post_count"],
+            "active_post_count": topic["active_post_count"],
+            "has_information": bool(topic["description"] or topic["official_url"] or json.loads(topic["resources_json"])),
+            "organization_key": topic["organization_key"],
+        }
         item["aliases"] = [dict(alias) for alias in db.execute(
             "SELECT id,name,period FROM topic_aliases WHERE topic_id=? ORDER BY name,period", (topic["id"],)
         )]
@@ -292,7 +320,7 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
         raise HTTPException(422, "主题不能合并到自身或自己的合并目标")
     if not same_period(source["period"], target["period"]):
         raise HTTPException(422, "只能合并同学期或同届次的主题")
-    if source["organization_key"] and source["organization_key"] != target["organization_key"]:
+    if source["organization_id"] and source["organization_id"] != target["organization_id"]:
         raise HTTPException(409, "有负责组织的主题只能合并至同一组织的主题")
 
     source_key = (source["normalized_name"], source["normalized_period"])

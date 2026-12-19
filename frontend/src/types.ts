@@ -150,7 +150,7 @@ export interface TopicSummary {
   description: string;
   official_url: string;
   resources?: ResourceItem[];
-  organization_key?: string;
+  organization_id?: number | null;
   certification: '' | 'platform' | 'organizer';
   certified_at: string | null;
   organization: string;
@@ -176,6 +176,7 @@ export interface TopicPageData {
   merged_into_id: number | null;
   recruitment_count: number;
   posts: Post[];
+  merged_sources?: TopicSummary[];
 }
 export interface Draft {
   id: number;

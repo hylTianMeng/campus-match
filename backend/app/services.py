@@ -9,6 +9,15 @@ from .auth import public_user, avatar_url
 from .governance import require_interaction, post_visible, blocked
 
 
+OPEN_POSITIONS_BY_POST = """
+    SELECT r.post_id,sum(max(r.capacity-coalesce(a.accepted,0),0)) AS vacancies
+    FROM roles r LEFT JOIN (
+        SELECT role_id,count(*) AS accepted FROM applications WHERE status='accepted' GROUP BY role_id
+    ) a ON a.role_id=r.id
+    WHERE r.accepting=1 GROUP BY r.post_id
+"""
+
+
 def require_post(db, post_id):
     post = db.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
     if not post:
@@ -292,6 +301,9 @@ def decide(db, app_id, user, action, reason, allow_reapply=True):
     ).fetchone():
         raise HTTPException(409, "该用户已被此招募录取")
     role = db.execute("SELECT * FROM roles WHERE id=?", (app["role_id"],)).fetchone()
+    mismatch = academic_mismatch(applicant, json.loads(role["grades"]), json.loads(role["schools"]))
+    if mismatch:
+        raise HTTPException(409, mismatch.replace("你的", "申请者的", 1))
     accepted = db.execute(
         "SELECT count(*) FROM applications WHERE role_id=? AND status='accepted'",
         (role["id"],),

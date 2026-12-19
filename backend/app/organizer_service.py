@@ -49,33 +49,57 @@ def migrate_organizer_tables(db):
         for topic in topics:
             db.execute('UPDATE topics SET organization_key=?,organization_label=? WHERE id=?',
                        (normalize_topic_part(topic['organization']), topic['organization'], topic['id']))
-    db.execute("UPDATE topics SET certification='organizer' WHERE organization_key<>'' AND certification<>'organizer'")
+    for table in ('topics', 'organizer_identities', 'organizer_requests', 'topic_identity_events'):
+        columns = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
+        if 'organization_id' not in columns:
+            db.execute(f'ALTER TABLE {table} ADD COLUMN organization_id INTEGER REFERENCES organizations(id)')
+        if table == 'organizer_requests' and 'new_organization' not in columns:
+            db.execute('ALTER TABLE organizer_requests ADD COLUMN new_organization INTEGER NOT NULL DEFAULT 0')
+    for table, label in (('organizer_identities', 'organization'), ('topics', 'organization_label')):
+        db.execute(f"""
+            INSERT OR IGNORE INTO organizations(name,name_key,legacy_key)
+            SELECT {label},organization_key,organization_key FROM {table}
+            WHERE organization_id IS NULL AND organization_key<>'' ORDER BY id
+        """)
+    for table in ('topics', 'organizer_identities', 'organizer_requests'):
+        db.execute(f"""
+            UPDATE {table} SET organization_id=(
+                SELECT id FROM organizations WHERE legacy_key={table}.organization_key
+            ) WHERE organization_id IS NULL AND organization_key<>''
+            """ + (' AND new_organization=0' if table == 'organizer_requests' else ''))
+    db.execute('DROP INDEX IF EXISTS organizer_pending_org')
+    db.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS organizer_pending_organization
+        ON organizer_requests(user_id,organization_key,new_organization) WHERE status='pending'
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS organizer_identity_organization ON organizer_identities(organization_id)')
+    db.execute("UPDATE topics SET certification='organizer' WHERE organization_id IS NOT NULL AND certification<>'organizer'")
     occupied = set()
     for identity in db.execute(
         'SELECT i.* FROM organizer_identities i JOIN users u ON u.id=i.user_id '
         'WHERE i.revoked_at IS NULL ORDER BY (u.deleted_at IS NOT NULL OR u.banned<>0), i.id'
     ).fetchall():
-        if not identity_active(identity):
+        key = identity['organization_id']
+        if key is None or not identity_active(identity):
             continue
-        key = identity['organization_key']
         if key in occupied:
             migrated_at = now()
             db.execute('UPDATE organizer_identities SET revoked_at=? WHERE id=?', (migrated_at, identity['id']))
             db.execute(
-                'INSERT INTO topic_identity_events(user_id,action,detail,created_at) VALUES(?,?,?,?)',
-                (identity['user_id'], 'organizer.deduplicated', identity['organization'], migrated_at),
+                'INSERT INTO topic_identity_events(user_id,organization_id,action,detail,created_at) VALUES(?,?,?,?,?)',
+                (identity['user_id'], key, 'organizer.deduplicated', identity['organization'], migrated_at),
             )
         else:
             occupied.add(key)
 
 
-def active_organizer(db, organization_key):
-    if not organization_key:
+def active_organizer(db, organization_id):
+    if organization_id is None:
         return None
     return next((row for row in db.execute(
         'SELECT i.*,u.name,u.banned,u.deleted_at FROM organizer_identities i '
-        'JOIN users u ON u.id=i.user_id WHERE i.organization_key=? AND i.revoked_at IS NULL '
-        'AND u.deleted_at IS NULL ORDER BY i.id', (organization_key,),
+        'JOIN users u ON u.id=i.user_id WHERE i.organization_id=? AND i.revoked_at IS NULL '
+        'AND u.deleted_at IS NULL ORDER BY i.id', (organization_id,),
     ) if identity_active(row)), None)
 
 
@@ -84,7 +108,7 @@ def organizer_identities(db, user, *, active=False):
         return []
     rows = db.execute('SELECT * FROM organizer_identities WHERE user_id=? ORDER BY id', (user['id'],)).fetchall()
     if active:
-        return [row for row in rows if identity_active(row)]
+        return [row for row in rows if row['organization_id'] is not None and identity_active(row)]
     return rows
 
 
@@ -106,12 +130,17 @@ def require_identity(db, user, identity_id):
 
 
 def manages_topic(db, user, topic):
-    return bool(topic['organization_key'] and any(
-        identity['organization_key'] == topic['organization_key']
+    return bool(topic['organization_id'] and any(
+        identity['organization_id'] == topic['organization_id']
         for identity in organizer_identities(db, user, active=True)
     ))
 
 
-def record(db, actor, action, detail, *, topic_id=None, user_id=None):
-    db.execute('INSERT INTO topic_identity_events(actor_id,user_id,topic_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',
-               (actor['id'], user_id, topic_id, action, detail, now()))
+def record(db, actor, action, detail, *, topic_id=None, user_id=None, organization_id=None):
+    if organization_id is None and topic_id is not None:
+        topic = db.execute('SELECT organization_id FROM topics WHERE id=?', (topic_id,)).fetchone()
+        organization_id = topic['organization_id'] if topic else None
+    db.execute(
+        'INSERT INTO topic_identity_events(actor_id,user_id,topic_id,organization_id,action,detail,created_at) VALUES(?,?,?,?,?,?,?)',
+        (actor['id'], user_id, topic_id, organization_id, action, detail, now()),
+    )

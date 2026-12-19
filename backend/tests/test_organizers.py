@@ -343,6 +343,52 @@ def test_only_one_current_organizer_per_organization(client):
                        json={'valid_days': 30, 'reason': '续期'}).status_code == 409
 
 
+def test_banned_organizer_can_be_replaced_and_org_survives_rename(client):
+    name = '待交接组织'
+    identity(client, organization=name)
+    first = current_identity(client)
+    official = topic(client, identity_id=first['id'])
+    organization_id = official['organization_id']
+    login(client, 'lin')
+    assert client.post(f"/api/admin/users/{first['user_id']}/ban", json={'reason': '管理测试'}).status_code == 200
+    entry = next(row for row in client.get('/api/admin/organizers').json()['organizers'] if row['id'] == first['id'])
+    assert entry['banned'] and not entry['active']
+    assert client.post(f"/api/admin/organizer-identities/{first['id']}/revoke",
+                       json={'reason': '交接给新代表'}).status_code == 200
+    assert client.post(f"/api/admin/organizations/{organization_id}/rename",
+                       json={'name': '组织新名称', 'reason': '组织更名'}).status_code == 200
+    identity(client, name='zhou', organization='组织新名称')
+    detail = client.get(f"/api/topics/{official['id']}").json()
+    assert detail['topic']['organization'] == '组织新名称'
+    assert detail['topic']['organization_id'] == organization_id and detail['can_edit']
+    assert detail['organizer']['id'] == current_identity(client)['user_id']
+    init_db()
+    assert current_identity(client)['organization_id'] == organization_id
+    login(client, 'lin')
+    events = client.get('/api/admin/organizers').json()['events']
+    assert {'organizer.revoked', 'organization.renamed', 'organizer.approved'} <= {
+        row['action'] for row in events if row['organization_id'] == organization_id
+    }
+
+
+def test_same_name_organizations_have_separate_management_rights(client):
+    identity(client, organization='同名组织')
+    first = current_identity(client)
+    official = topic(client, identity_id=first['id'])
+    proof = {'organization': '同名组织', 'statement': '独立成员及活动', 'proof_url': 'https://example.test/team'}
+    login(client, 'zhou')
+    request = client.post('/api/organizer/requests', json={**proof, 'new_organization': True})
+    assert request.status_code == 201, request.text
+    login(client, 'lin')
+    approved = client.post(f"/api/admin/organizer-requests/{request.json()['id']}/review",
+                           json={'approve': True, 'reason': '核实为不同组织', 'valid_days': 30})
+    assert approved.status_code == 200, approved.text
+    login(client, 'zhou')
+    assert current_identity(client)['organization_id'] != first['organization_id']
+    assert client.patch(f"/api/topics/{official['id']}/info", json={'description': '修改'}).status_code == 403
+    assert client.post('/api/organizer/requests', json=proof).status_code == 422
+
+
 def test_topic_resources_creation_edit_and_attachment_visibility(client):
     identity(client)
     organizer = current_identity(client)

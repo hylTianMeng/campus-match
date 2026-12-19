@@ -1,4 +1,4 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { createHashRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from 'react-router-dom';
 import { SessionProvider } from './context';
 import { Layout, PersonalLayout } from './components/Layout';
 import { ProfileGate } from './components/ProfileGate';
@@ -27,11 +27,7 @@ import { Chats } from './pages/Messages';
 import { TopicManager } from './pages/TopicManager';
 import { Organizers, OrganizerAdmin } from './pages/Organizers';
 import { TopicPage, Zone } from './pages/Zones';
-export default function App() {
-  return (
-    <SessionProvider>
-      <HashRouter>
-        <Routes>
+const router = createHashRouter(createRoutesFromElements(
           <Route element={<ProfileGate><Layout /></ProfileGate>}>
             <Route index element={<Home />} />
             <Route path="discover" element={<Discover />} />
@@ -178,8 +174,12 @@ export default function App() {
             </Route>
             <Route path="*" element={<Empty title="页面不存在" />} />
           </Route>
-        </Routes>
-      </HashRouter>
+));
+
+export default function App() {
+  return (
+    <SessionProvider>
+      <RouterProvider router={router} />
     </SessionProvider>
   );
 }

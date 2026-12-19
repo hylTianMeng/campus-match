@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, useData, write } from '../api';
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, ApiError, useData, write } from '../api';
 import { useSession } from '../context';
 import type { Draft, Post, PostInput, RoleInput, InformationItem, ResourceItem, TopicSummary } from '../types';
 import { Header, Field, ErrorNote, LoadState, LoadingGate, Modal, tagsFrom } from '../components/ui';
@@ -79,6 +79,8 @@ export function Publish() {
     [loadError, setLoadError] = useState(''),
     [confirmNoRoles, setConfirmNoRoles] = useState(false);
   const [topicMode, setTopicMode] = useState<'none' | 'existing' | 'new'>('none');
+  const [existingTopicId, setExistingTopicId] = useState<number>();
+  const [archivedTopicId, setArchivedTopicId] = useState<number | null>();
   const informationItems = form.extras.items ?? [];
   const recruitmentResources = (informationItems.filter((item) => item.type !== 'text') as ResourceItem[])
     .map((item) => item.filename || !item.attachment_id ? item : { ...item, filename: attachmentNames[item.attachment_id] });
@@ -132,12 +134,14 @@ export function Publish() {
     setRevision(0);
     setSaveStatus('idle');
     setAutoError('');
+    setExistingTopicId(undefined);
   }
   useEffect(() => {
     let active = true;
     scope.current++;
     setLoading(true);
     setLoadError('');
+    setArchivedTopicId(undefined);
     draftIdRef.current = undefined;
     publishing.current = false;
     const load = async () => {
@@ -149,6 +153,7 @@ export function Publish() {
           ));
           if (active) setEnded(p.status === 'ended');
           if (active) setEndReason(p.end_reason ?? '');
+          if (active && p.topic_status === 'archived') setArchivedTopicId(p.topic_id);
           originalDeadline.current = p.deadline;
           originalEventTime.current = p.event_time;
           if (active)
@@ -203,6 +208,7 @@ export function Publish() {
     markChanged();
   };
   function markChanged() {
+    setExistingTopicId(undefined);
     latestRevision.current++;
     setRevision(latestRevision.current);
     if (!edit) setSaveStatus('pending');
@@ -225,6 +231,15 @@ export function Publish() {
     set('topic_id', null);
     set('topic_name', null);
     set('topic_period', null);
+    set('topic_description', '');
+    set('topic_resources', []);
+  }
+  function selectTopic(id: number, topic?: TopicSummary) {
+    setTopicMode('existing');
+    set('topic_id', id);
+    set('topic_name', topic?.name ?? form.topic_name ?? null);
+    set('topic_period', topic?.period ?? form.topic_period ?? null);
+    set('topic_description', '');
     set('topic_resources', []);
   }
   const setRole = (index: number, values: Partial<RoleInput>) =>
@@ -302,13 +317,42 @@ export function Publish() {
   useEffect(() => {
     if (edit) return;
     const warnIfUnsaved = (event: BeforeUnloadEvent) => {
-      if (latestRevision.current <= savedRevision.current) return;
+      if (!uploading && latestRevision.current <= Math.max(0, savedRevision.current)) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnIfUnsaved);
     return () => window.removeEventListener('beforeunload', warnIfUnsaved);
-  }, [edit]);
+  }, [edit, uploading]);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    !edit && (uploading || latestRevision.current > Math.max(0, savedRevision.current)) && (
+      currentLocation.pathname !== nextLocation.pathname ||
+      currentLocation.search !== nextLocation.search
+    ),
+  );
+  const leaving = useRef(false);
+  const latestDraft = useRef({ form, revision, blocker });
+  latestDraft.current = { form, revision, blocker };
+  useEffect(() => {
+    if (blocker.state !== 'blocked' || uploading || busy || leaving.current) return;
+    leaving.current = true;
+    setError('');
+    async function saveAndLeave() {
+      try {
+        while (latestRevision.current > Math.max(0, savedRevision.current)) {
+          const snapshot = latestDraft.current;
+          await persistDraft(snapshot.form, snapshot.revision);
+        }
+        latestDraft.current.blocker.proceed?.();
+      } catch (e) {
+        setError((e as Error).message);
+        latestDraft.current.blocker.reset?.();
+      } finally {
+        leaving.current = false;
+      }
+    }
+    void saveAndLeave();
+  }, [blocker, uploading, busy, form, revision]);
   async function saveDraft() {
     setBusy(true);
     setError('');
@@ -320,21 +364,6 @@ export function Publish() {
     } finally {
       setBusy(false);
     }
-  }
-  async function leaveTo(path: string) {
-    if (busy || uploading) return;
-    if (!edit && revision > savedRevision.current) {
-      setBusy(true);
-      try {
-        await persistDraft(form, revision);
-      } catch (e) {
-        setError((e as Error).message);
-        setBusy(false);
-        return;
-      }
-      setBusy(false);
-    }
-    navigate(path);
   }
   function validateAll(): Record<string, string> {
     const errs: Record<string, string> = {};
@@ -427,14 +456,7 @@ export function Publish() {
         }
       >
         {!edit && (
-          <Link
-            className="btn secondary"
-            to="/drafts"
-            onClick={(event) => {
-              event.preventDefault();
-              void leaveTo('/drafts');
-            }}
-          >
+          <Link className="btn secondary" to="/drafts">
             草稿箱
           </Link>
         )}
@@ -529,10 +551,14 @@ export function Publish() {
               edit ? 'PATCH' : 'POST',
               body,
             );
+            savedRevision.current = latestRevision.current;
             toast(edit ? '招募已保存' : '招募已发布');
             navigate('/detail/' + p.id);
           } catch (e) {
             setError((e as Error).message);
+            if (e instanceof ApiError && e.status === 409) {
+              setExistingTopicId((e.detail as { topic_id?: number } | undefined)?.topic_id);
+            }
             publishing.current = false;
             allowNoRoles.current = false;
             if (!edit && revision > savedRevision.current)
@@ -588,13 +614,7 @@ export function Publish() {
                           clearTopic('new');
                         } else if (e.target.value) {
                           const selected = topicOptions.data?.find((item) => item.id === Number(e.target.value));
-                          if (selected) {
-                            setTopicMode('existing');
-                            set('topic_id', selected.id);
-                            set('topic_name', selected.name);
-                            set('topic_period', selected.period);
-                            set('topic_resources', []);
-                          }
+                          if (selected) selectTopic(selected.id, selected);
                         } else {
                           clearTopic();
                         }
@@ -602,7 +622,7 @@ export function Publish() {
                     >
                       <option value="">暂不关联主题</option>
                       {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
-                      <option value={form.topic_id}>{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}（已归档）</option>
+                      <option value={form.topic_id}>{form.topic_name || `主题 #${form.topic_id}`}{form.topic_period ? ` · ${form.topic_period}` : ''}{form.topic_id === archivedTopicId ? '（已归档）' : ''}</option>
                       )}
                       {topicOptions.data?.map((item) => (
                         <option key={item.id} value={item.id}>{item.name}{item.period ? ' · ' + item.period : ''}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 官方认证' : ''}</option>
@@ -959,6 +979,12 @@ export function Publish() {
           </aside>
         </div>
         <ErrorNote error={error} />
+        {existingTopicId && (
+          <button type="button" className="btn secondary" onClick={() => {
+            selectTopic(existingTopicId, topicOptions.data?.find((item) => item.id === existingTopicId));
+            setError('');
+          }}>改用已有主题</button>
+        )}
         <div className="footbar">
           <span className="small muted">
             {edit
@@ -976,14 +1002,7 @@ export function Publish() {
                 }`}
           </span>
           <div className="actions">
-            <Link
-              className="btn ghost"
-              to="/posts"
-              onClick={(event) => {
-                event.preventDefault();
-                void leaveTo('/posts');
-              }}
-            >
+            <Link className="btn ghost" to="/posts">
               返回
             </Link>
             {!edit && (

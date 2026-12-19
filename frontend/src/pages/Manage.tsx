@@ -513,7 +513,7 @@ export function Applications({ team = false }: { team?: boolean }) {
               ))}
             </div>
           )}
-          {owner && a.status === 'withdrawn' && (
+          {owner && (a.status === 'withdrawn' || a.status === 'rejected') && (
             <div className="actions" style={{ marginTop: 12 }}>
               <button
                 className={a.reapply_banned ? 'btn' : 'btn secondary'}

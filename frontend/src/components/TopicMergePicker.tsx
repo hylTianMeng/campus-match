@@ -37,7 +37,7 @@ export function TopicMergePicker({ target, topics, selected, onChange, busy }: {
           const reason = topic.status !== 'active' ? '主题已归档或合并'
             : topic.category !== target.category ? '分类不同'
               : !sameTopicPeriod(topic.period, target.period) ? '学期不同'
-                : topic.organization && (topic.organization_key ?? topic.organization) !== (target.organization_key ?? target.organization)
+                : topic.organization_id && topic.organization_id !== target.organization_id
                   ? '所属组织不同' : '';
           const checked = selected.includes(topic.id);
           return (

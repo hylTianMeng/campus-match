@@ -40,6 +40,11 @@ def test_course_topics_are_optional_normalized_and_listed(client):
         topic_name="思想道德与法治", topic_period="2026年秋季学期",
     )
     assert first["topic_id"] == second["topic_id"]
+    conflict = client.post("/api/posts", json={
+        **payload, "topic_name": "思想道德与法治", "topic_period": "2026年秋季学期",
+        "topic_description": "有新介绍，不能静默复用已存在的主题",
+    })
+    assert conflict.status_code == 409 and conflict.json()["detail"]["topic_id"] == first["topic_id"]
 
     topics = client.get("/api/topics", params={"category": "课程项目"}).json()
     assert len(topics) == 1
@@ -160,3 +165,45 @@ def test_research_topics_still_do_not_require_a_period(client):
         f"/api/admin/topics/{post['topic_id']}/period", json={"period": "2026年秋季学期"}
     )
     assert rejected.status_code == 422
+
+
+def test_topic_pagination_archiving_and_merge_keep_recruitment_accessible(client):
+    login(client, "chen")
+    category = "课程项目"
+    first = create_post(client, category=category, title="来源招募", topic_name="来源主题")
+    second = create_post(client, category=category, title="目标招募", topic_name="目标主题")
+    login(client, "lin")
+    source, target = first["topic_id"], second["topic_id"]
+    source_path = f"/api/topics/{source}"
+    assert client.patch(source_path + "/info", json={
+        "description": "来源主题介绍", "official_url": "https://example.test/source",
+    }).status_code == 200
+    certification = f"/api/admin/topics/{source}/certification"
+    assert client.post(certification, json={"certification": "platform", "reason": "核实"}).status_code == 200
+    assert client.patch(source_path + "/info", json={"official_url": "", "resources": []}).status_code == 422
+    assert client.post(f"/api/admin/topics/{source}/merge", json={"target_topic_id": target}).status_code == 200
+    assert client.patch(f"/api/admin/topics/{target}", json={"archived": True}).status_code == 200
+    client.cookies.clear()
+    query = {"category": category, "include_archived": True, "public_only": True}
+    assert next(t for t in client.get("/api/topics", params=query).json() if t["id"] == target)["recruitment_count"] == 2
+    assert not any(t["id"] == target for t in client.get("/api/topics", params={**query, "for_posting": True}).json())
+    pages = [client.get(f"/api/topics/{target}", params={"limit": 1, "offset": i}).json() for i in range(2)]
+    assert all(page["recruitment_count"] == 2 for page in pages)
+    assert {page["posts"][0]["id"] for page in pages} == {first["id"], second["id"]}
+    assert pages[0]["merged_sources"][0]["description"] == "来源主题介绍"
+    assert pages[0]["merged_sources"][0]["official_url"] == "https://example.test/source"
+
+
+def test_zone_vacancies_include_all_pages_and_only_accepting_roles(client):
+    login(client, "chen")
+    for index in range(2):
+        assert client.post("/api/posts", json={
+            "title": f"名单统计 {index}", "description": "岗位名额", "category": "课程项目",
+            "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+            "roles": [{"name": "开放岗位", "capacity": 2}, {"name": "暂停岗位", "capacity": 4, "accepting": False}],
+        }).status_code == 201
+    result = client.get("/api/posts", params={
+        "category": "课程项目", "public_only": True, "unthemed_only": True, "q": "名单统计",
+        "limit": 1, "offset": 1, "include_total": True, "include_open_positions": True,
+    }).json()
+    assert result["total"] == 2 and result["open_positions"] == 4 and len(result["items"]) == 1
