@@ -259,8 +259,10 @@ class Reason(Input):
 
 
 class ReportCreate(Reason):
-    target_type: Literal["post", "user", "message", "chat_message"]
+    target_type: Literal["post", "message", "chat_message"]
     target_id: int = Field(gt=0)
+    subject_user_id: Optional[int] = Field(default=None, gt=0)
+    subject_message_id: Optional[int] = Field(default=None, gt=0)
 
 
 class ReportDecision(Reason):

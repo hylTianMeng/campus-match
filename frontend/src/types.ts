@@ -255,3 +255,8 @@ export interface ChatMessage {
   created_at: string;
   recalled_at?: string | null;
 }
+export interface CommonChat {
+  chat_id: number;
+  post_id: number;
+  title: string;
+}

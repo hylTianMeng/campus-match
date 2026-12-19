@@ -60,6 +60,22 @@ def person(person_id: int, user=Depends(verified_viewer), db=Depends(get_db_read
         ]
         if person["public_teams"]
         else None,
+        "common_chats": [
+            dict(r)
+            for r in db.execute(
+                """SELECT c.id AS chat_id, c.post_id, p.title
+                   FROM chat_members me
+                   JOIN chat_members them ON them.chat_id = me.chat_id AND them.user_id = ?
+                   JOIN group_chats c ON c.id = me.chat_id AND c.retention_until IS NULL
+                   JOIN posts p ON p.id = c.post_id
+                   WHERE me.user_id = ? AND me.deleted_at IS NULL
+                     AND them.deleted_at IS NULL AND them.user_id <> ?
+                   ORDER BY c.id DESC""",
+                (person_id, user["id"], user["id"]),
+            )
+        ]
+        if person_id != user["id"]
+        else None,
     }
 
 

@@ -1,0 +1,31 @@
+sequenceDiagram
+    autonumber
+    participant U as 用户(举报者)
+    participant F as 前端 PersonPage/右键菜单
+    participant P as GET /people/{id}
+    participant R as POST /reports
+    participant A as 管理员 GET /admin/reports*
+    participant D as SQLite
+
+    U->>F: 进入对方主页 / 右键消息点举报
+    F->>P: GET /people/{id}
+    P->>D: 查 posts + common_chats
+    P-->>F: {posts, common_chats, ...}
+
+    U->>F: 选举报类型(招募/私信/群聊) + 具体目标 + 理由
+    F->>R: POST /reports {target_type, target_id, subject_user_id?, subject_message_id?, reason}
+    R->>D: 按分支校验 + INSERT reports
+    R-->>F: {id, status}
+
+    Note over A,D: 管理员侧核验
+    A->>D: GET /admin/reports
+    D-->>A: 列表(附 conversation / chat / subject_message_id)
+    alt message 会话举报
+        A->>D: GET /admin/reports/{id}/messages?after=
+        D-->>A: {conversation, messages[], subject_message_id}
+    else chat_message 群聊举报
+        A->>D: GET /admin/reports/{id}/chat-messages?after=
+        D-->>A: {chat, messages[], subject_message_id}
+    else post 招募举报
+        A->>D: 前端跳 /detail/{target_id}
+    end

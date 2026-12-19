@@ -12,8 +12,9 @@ CREATE TABLE IF NOT EXISTS hidden_conversations(
 );
 CREATE TABLE IF NOT EXISTS reports(
  id INTEGER PRIMARY KEY, reporter_id INTEGER NOT NULL REFERENCES users(id),
- target_type TEXT NOT NULL CHECK(target_type IN ('post','user','message','chat_message')), target_id INTEGER NOT NULL,
+ target_type TEXT NOT NULL CHECK(target_type IN ('post','message','chat_message')), target_id INTEGER NOT NULL,
  subject_user_id INTEGER NOT NULL REFERENCES users(id), post_id INTEGER,
+ subject_message_id INTEGER,
  reason TEXT NOT NULL, target_summary TEXT NOT NULL,
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','resolved','dismissed')),
  resolution TEXT NOT NULL DEFAULT '', action TEXT NOT NULL DEFAULT '',

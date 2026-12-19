@@ -1354,7 +1354,13 @@ def test_chat_message_report_direct_evidence(client):
     message_id = client.get(f"/api/chats/{chat_id}/messages").json()[0]["id"]
     report = client.post(
         "/api/reports",
-        json={"target_type": "chat_message", "target_id": message_id, "reason": "群聊中发布不当内容"},
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "subject_message_id": message_id,
+            "reason": "群聊中发布不当内容",
+        },
     )
     assert report.status_code == 201, report.text
     login(client, "lin")
@@ -1367,6 +1373,49 @@ def test_chat_message_report_direct_evidence(client):
     body = evidence.json()
     assert body["chat"]["chat_id"] == chat_id and body["chat"]["title"] == post["title"]
     assert body["messages"][0]["body"] == "违规内容示例"
+    assert body["subject_message_id"] == message_id
+
+
+def test_chat_report_from_profile_and_subject_validation(client):
+    _post, _app = accept_into(client)
+    login(client, "shen")
+    chat_id = group_of(client)["id"]
+    # 主页「群聊」入口：target_id 是群聊 id，subject 是对方（群主 chen）。
+    report = client.post(
+        "/api/reports",
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "reason": "主页群聊举报",
+        },
+    )
+    assert report.status_code == 201, report.text
+    # 被举报人必须是群聊成员。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "chat_message", "target_id": chat_id, "subject_user_id": 4, "reason": "非成员"},
+        ).status_code
+        == 404
+    )
+    # 群聊举报必须显式指定被举报人。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "chat_message", "target_id": chat_id, "reason": "缺 subject"},
+        ).status_code
+        == 422
+    )
+    # 非群聊成员不可举报该群聊。
+    login(client, "zhou")
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "chat_message", "target_id": chat_id, "subject_user_id": 2, "reason": "外人举报"},
+        ).status_code
+        == 403
+    )
 
 
 def test_chat_message_report_direct_view_and_attachment(client):
@@ -1389,7 +1438,13 @@ def test_chat_message_report_direct_view_and_attachment(client):
     login(client, "shen")
     report = client.post(
         "/api/reports",
-        json={"target_type": "chat_message", "target_id": message_id, "reason": "群聊附件核查"},
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "subject_message_id": message_id,
+            "reason": "群聊附件核查",
+        },
     )
     assert report.status_code == 201, report.text
     report_id = report.json()["id"]
@@ -1503,7 +1558,13 @@ def test_chat_message_single_side_delete(client):
     login(client, "shen")
     report = client.post(
         "/api/reports",
-        json={"target_type": "chat_message", "target_id": message_id, "reason": "核查"},
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "subject_message_id": message_id,
+            "reason": "核查",
+        },
     )
     assert report.status_code == 201, report.text
     login(client, "lin")

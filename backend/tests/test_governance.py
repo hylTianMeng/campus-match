@@ -231,7 +231,8 @@ def test_message_report_direct_view_and_permissions(client):
         "/api/reports",
         json={
             "target_type": "message",
-            "target_id": message_id,
+            "target_id": 2,
+            "subject_message_id": message_id,
             "reason": "quoted sensitive-private-content",
         },
     ).json()["id"]
@@ -245,6 +246,7 @@ def test_message_report_direct_view_and_permissions(client):
     assert result["conversation"]["second_user_id"] == 3
     assert result["messages"][0]["body"] == "sensitive-private-content"
     assert result["messages"][0]["sender_name"] == "陈书宁"
+    assert result["subject_message_id"] == message_id
     # 举报列表直接返回真实 reason，不再替换为审计占位文案
     report = next(
         r for r in client.get("/api/admin/reports").json() if r["id"] == report_id
@@ -267,6 +269,42 @@ def test_message_report_view_type_validation(client):
     assert client.get("/api/admin/reports/99999/messages").status_code == 404
 
 
+def test_profile_conversation_report_requires_existing_conversation(client):
+    # 主页「消息（私信）」入口：target_id 直接是对方 peer，不携带消息锚点。
+    login(client, "chen")
+    send(client, 3, "existing-conversation")
+    login(client, "shen")
+    report = client.post(
+        "/api/reports",
+        json={"target_type": "message", "target_id": 2, "reason": "主页会话举报"},
+    )
+    assert report.status_code == 201, report.text
+    # 双方尚无任何消息时不可举报会话。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "message", "target_id": 4, "reason": "无会话"},
+        ).status_code
+        == 404
+    )
+    # 不能举报自己。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "message", "target_id": 3, "reason": "自己"},
+        ).status_code
+        == 422
+    )
+    # 不存在的 peer 返回 404。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "message", "target_id": 99999, "reason": "不存在"},
+        ).status_code
+        == 404
+    )
+
+
 def test_concurrent_report_resolution_and_message_retry(client):
     login(client, "chen")
     cookie = client.cookies.get("campus_session")
@@ -281,7 +319,7 @@ def test_concurrent_report_resolution_and_message_retry(client):
     assert len(set(ids)) == 1
     login(client, "shen")
     report_id = client.post(
-        "/api/reports", json={"target_type": "user", "target_id": 2, "reason": "issue"}
+        "/api/reports", json={"target_type": "message", "target_id": 2, "reason": "issue"}
     ).json()["id"]
     login(client)
     cookie = client.cookies.get("campus_session")
@@ -387,6 +425,73 @@ def test_real_legacy_schema_migration_preserves_records(tmp_path, monkeypatch):
         )
 
 
+def test_legacy_report_migration_rebuilds_to_conversation_and_chat(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    path = tmp_path / "legacy-reports.sqlite3"
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    schema = (Path(__file__).parents[1] / "app/schema.sql").read_text(encoding="utf-8")
+    with sqlite3.connect(path) as db:
+        db.executescript(schema)
+        db.executescript(
+            """
+            CREATE TABLE reports(
+                id INTEGER PRIMARY KEY,
+                reporter_id INTEGER NOT NULL,
+                target_type TEXT NOT NULL CHECK(target_type IN ('post','user','message','chat_message')),
+                target_id INTEGER NOT NULL,
+                subject_user_id INTEGER NOT NULL,
+                post_id INTEGER,
+                reason TEXT NOT NULL,
+                target_summary TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','resolved','dismissed')),
+                resolution TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL DEFAULT '',
+                admin_id INTEGER,
+                created_at TEXT NOT NULL,
+                resolved_at TEXT
+            );
+            CREATE UNIQUE INDEX one_pending_report ON reports(reporter_id,target_type,target_id) WHERE status='pending';
+            """
+        )
+        db.executemany(
+            "INSERT INTO users(id,email,password_hash,name) VALUES(?,?,?,?)",
+            [(2, "chen@legacy.test", "x", "旧陈"), (3, "shen@legacy.test", "x", "旧沈")],
+        )
+        db.execute(
+            "INSERT INTO posts(id,owner_id,title,category,description,deadline,created_at,updated_at) VALUES(10,2,'旧招募','课程项目','旧描述',?,?,?)",
+            (now(), now(), now()),
+        )
+        db.execute(
+            "INSERT INTO messages(id,sender_id,recipient_id,body,created_at) VALUES(100,2,3,'旧私信',?)",
+            (now(),),
+        )
+        db.execute(
+            "INSERT INTO chat_messages(id,chat_id,sender_id,body,created_at) VALUES(200,50,2,'旧群聊消息',?)",
+            (now(),),
+        )
+        db.executemany(
+            "INSERT INTO reports(id,reporter_id,target_type,target_id,subject_user_id,post_id,reason,target_summary,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            [
+                (1, 2, "user", 3, 3, None, "旧用户举报", "旧用户", "pending", now()),
+                (2, 2, "post", 10, 2, 10, "旧招募举报", "旧招募", "pending", now()),
+                (3, 2, "message", 100, 3, None, "旧私信举报", "旧私信", "pending", now()),
+                (4, 2, "chat_message", 200, 2, 10, "旧群聊举报", "旧群聊", "pending", now()),
+            ],
+        )
+    init_db()
+    init_db()
+    with connect() as db:
+        cols = {row["name"] for row in db.execute("PRAGMA table_info(reports)")}
+        assert "subject_message_id" in cols
+        assert db.execute("SELECT count(*) FROM reports WHERE target_type='user'").fetchone()[0] == 0
+        rows = {row["id"]: row for row in db.execute("SELECT * FROM reports")}
+        assert set(rows) == {2, 3, 4}
+        assert rows[2]["target_type"] == "post" and rows[2]["target_id"] == 10 and rows[2]["subject_message_id"] is None
+        assert rows[3]["target_type"] == "message" and rows[3]["target_id"] == 3 and rows[3]["subject_message_id"] == 100
+        assert rows[4]["target_type"] == "chat_message" and rows[4]["target_id"] == 50 and rows[4]["subject_message_id"] == 200
+
+
 def test_message_report_direct_view_pagination(client):
     with connect() as db:
         db.executemany(
@@ -399,7 +504,7 @@ def test_message_report_direct_view_pagination(client):
     login(client, "shen")
     report_id = client.post(
         "/api/reports",
-        json={"target_type": "message", "target_id": target_id, "reason": "pagination"},
+        json={"target_type": "message", "target_id": 2, "subject_message_id": target_id, "reason": "pagination"},
     ).json()["id"]
     login(client)
     opened = client.get(f"/api/admin/reports/{report_id}/messages").json()
@@ -663,7 +768,7 @@ def test_admin_message_report_attachment_download(client):
     login(client, "shen")
     report_id = client.post(
         "/api/reports",
-        json={"target_type": "message", "target_id": message_id, "reason": "附件核查"},
+        json={"target_type": "message", "target_id": 2, "subject_message_id": message_id, "reason": "附件核查"},
     ).json()["id"]
     login(client)
     download = f"/api/admin/reports/{report_id}/message-attachment/{message_id}"

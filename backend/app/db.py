@@ -153,24 +153,71 @@ def init_db():
             db.execute("CREATE INDEX IF NOT EXISTS posts_topic_status_created ON posts(topic_id,status,created_at)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS message_request_key ON messages(sender_id,client_id) WHERE client_id IS NOT NULL")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS notice_event_key ON notices(user_id,event_key) WHERE event_key IS NOT NULL")
-            # 群聊举报：旧库的 reports 表 CHECK 约束不含 chat_message，需整表重建。
+            # 举报类型收敛：旧库 reports 无 subject_message_id 列时整表重建，并把
+            # message / chat_message 的 target_id 反查成会话 peer / 群聊 chat_id，
+            # 原消息 id 落到锚点列 subject_message_id；旧 user 类型举报直接删除
+            # （封禁/下架历史已存于 admin_actions / post_actions）。
             reports_sql = db.execute(
                 "SELECT sql FROM sqlite_master WHERE type='table' AND name='reports'"
             ).fetchone()
-            if reports_sql and "chat_message" not in reports_sql["sql"]:
+            if reports_sql and "subject_message_id" not in {
+                row["name"] for row in db.execute("PRAGMA table_info(reports)")
+            }:
                 db.executescript(
                     """
                     CREATE TABLE reports_rebuilt(
-                        id INTEGER PRIMARY KEY, reporter_id INTEGER NOT NULL REFERENCES users(id),
-                        target_type TEXT NOT NULL CHECK(target_type IN ('post','user','message','chat_message')),
+                        id INTEGER PRIMARY KEY,
+                        reporter_id INTEGER NOT NULL REFERENCES users(id),
+                        target_type TEXT NOT NULL CHECK(target_type IN ('post','message','chat_message')),
                         target_id INTEGER NOT NULL,
-                        subject_user_id INTEGER NOT NULL REFERENCES users(id), post_id INTEGER,
-                        reason TEXT NOT NULL, target_summary TEXT NOT NULL,
+                        subject_user_id INTEGER NOT NULL REFERENCES users(id),
+                        post_id INTEGER,
+                        subject_message_id INTEGER,
+                        reason TEXT NOT NULL,
+                        target_summary TEXT NOT NULL,
                         status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','resolved','dismissed')),
-                        resolution TEXT NOT NULL DEFAULT '', action TEXT NOT NULL DEFAULT '',
-                        admin_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL, resolved_at TEXT
+                        resolution TEXT NOT NULL DEFAULT '',
+                        action TEXT NOT NULL DEFAULT '',
+                        admin_id INTEGER REFERENCES users(id),
+                        created_at TEXT NOT NULL,
+                        resolved_at TEXT
                     );
-                    INSERT INTO reports_rebuilt SELECT * FROM reports;
+
+                    -- 1) post 原样迁移（subject_message_id 置 NULL）
+                    INSERT INTO reports_rebuilt(
+                        id,reporter_id,target_type,target_id,subject_user_id,post_id,subject_message_id,
+                        reason,target_summary,status,resolution,action,admin_id,created_at,resolved_at)
+                    SELECT id,reporter_id,'post',target_id,subject_user_id,post_id,NULL,
+                           reason,target_summary,status,resolution,action,admin_id,created_at,resolved_at
+                    FROM reports WHERE target_type='post';
+
+                    -- 2) message：旧 target_id=消息id → 新 target_id=会话对方 peer；原消息 id 落到锚点列
+                    INSERT INTO reports_rebuilt(
+                        id,reporter_id,target_type,target_id,subject_user_id,post_id,subject_message_id,
+                        reason,target_summary,status,resolution,action,admin_id,created_at,resolved_at)
+                    SELECT r.id,r.reporter_id,'message',
+                           CASE WHEN m.sender_id=r.reporter_id THEN m.recipient_id ELSE m.sender_id END,
+                           r.subject_user_id,NULL,r.target_id,
+                           r.reason,r.target_summary,r.status,r.resolution,r.action,r.admin_id,r.created_at,r.resolved_at
+                    FROM reports r JOIN messages m ON m.id=r.target_id
+                    WHERE r.target_type='message';
+
+                    -- 3) chat_message：旧 target_id=消息id → 新 target_id=群聊 chat_id；原消息 id 落到锚点列
+                    INSERT INTO reports_rebuilt(
+                        id,reporter_id,target_type,target_id,subject_user_id,post_id,subject_message_id,
+                        reason,target_summary,status,resolution,action,admin_id,created_at,resolved_at)
+                    SELECT r.id,r.reporter_id,'chat_message',
+                           m.chat_id,r.subject_user_id,r.post_id,r.target_id,
+                           r.reason,r.target_summary,r.status,r.resolution,r.action,r.admin_id,r.created_at,r.resolved_at
+                    FROM reports r JOIN chat_messages m ON m.id=r.target_id
+                    WHERE r.target_type='chat_message';
+
+                    -- 4) 同一会话/群聊的旧 pending 举报合并为最早一条，保证新去重键唯一。
+                    DELETE FROM reports_rebuilt WHERE status='pending' AND id NOT IN (
+                        SELECT min(id) FROM reports_rebuilt WHERE status='pending'
+                        GROUP BY reporter_id,target_type,target_id
+                    );
+
                     DROP TABLE reports;
                     ALTER TABLE reports_rebuilt RENAME TO reports;
                     CREATE UNIQUE INDEX IF NOT EXISTS one_pending_report

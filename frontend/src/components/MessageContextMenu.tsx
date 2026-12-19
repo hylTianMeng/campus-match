@@ -62,12 +62,18 @@ export function MessageContextMenu<T extends { id: number; created_at: string }>
   onDelete,
   onRecall,
   reportType,
+  reportTarget,
 }: {
   target?: MenuTarget<T>;
   onClose: () => void;
   onDelete: (message: T) => void;
   onRecall?: (message: T) => Promise<void> | void;
   reportType?: 'message' | 'chat_message';
+  reportTarget?: (message: T) => {
+    targetId: number;
+    subjectUserId?: number;
+    subjectMessageId: number;
+  };
 }) {
   const { toast } = useSession();
   const ref = useRef<HTMLDivElement>(null);
@@ -142,10 +148,10 @@ export function MessageContextMenu<T extends { id: number; created_at: string }>
           删除
         </button>
       )}
-      {!target.own && reportType && (
+      {!target.own && reportType && reportTarget && (
         <ReportButton
           type={reportType}
-          targetId={target.message.id}
+          {...reportTarget(target.message)}
           triggerClassName="msg-dot-item"
           onOpen={() => setReporting(true)}
           onClosed={() => {
