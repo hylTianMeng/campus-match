@@ -116,7 +116,7 @@ export function BlockList() {
 }
 interface Report {
   id: number;
-  target_type: 'post' | 'user' | 'message' | 'chat_message';
+  target_type: 'post' | 'message' | 'chat_message';
   target_id: number;
   target_summary: string;
   status: string;
@@ -125,9 +125,17 @@ interface Report {
   reason?: string;
   resolution?: string;
   subject_name?: string;
+  reporter_id?: number;
+  reporter_name?: string;
   admin_id?: number;
   resolved_at?: string;
-  conversation?: { sender_id: number; recipient_id: number };
+  subject_message_id?: number | null;
+  conversation?: {
+    first_user_id: number;
+    second_user_id: number;
+    first_name?: string | null;
+    second_name?: string | null;
+  };
   chat?: { chat_id: number; post_id: number; title: string };
 }
 const statusName: Record<string, string> = {
@@ -204,9 +212,8 @@ export function ReportAdmin() {
         >
           <option value="">全部类型</option>
           <option value="post">招募</option>
-          <option value="user">用户</option>
-          <option value="message">消息</option>
-          <option value="chat_message">群聊消息</option>
+          <option value="message">私信会话</option>
+          <option value="chat_message">群聊</option>
         </select>
       </div>
       <LoadState {...data} retry={data.refresh} />
@@ -220,18 +227,13 @@ export function ReportAdmin() {
             <Badge>{statusName[r.status]}</Badge>
           </div>
           <p>
-            {r.subject_name} · {date(r.created_at)}
+            举报人：{r.reporter_name ?? '#' + r.reporter_id} · {date(r.created_at)}
           </p>
           <p className="bodycopy">举报说明：{r.reason}</p>
           <div className="actions">
             {r.target_type === 'post' && (
               <Link className="link" to={'/detail/' + r.target_id}>
                 查看招募
-              </Link>
-            )}
-            {r.target_type === 'user' && (
-              <Link className="link" to="/admin">
-                进入用户管理
               </Link>
             )}
             {r.conversation && (
@@ -522,7 +524,11 @@ function ReportDirectView({ reportId }: { reportId: number }) {
     setBusy(true);
     setError('');
     try {
-      const result = await api<{ conversation: ReportConversation; messages: ReportDirectMessage[] }>(
+      const result = await api<{
+        conversation: ReportConversation;
+        messages: ReportDirectMessage[];
+        subject_message_id?: number | null;
+      }>(
         '/admin/reports/' + reportId + '/messages' + (after ? '?after=' + after : ''),
       );
       setConversation(result.conversation);
@@ -599,7 +605,11 @@ function ReportChatView({ reportId }: { reportId: number }) {
     setBusy(true);
     setError('');
     try {
-      const result = await api<{ chat: ReportChat; messages: ChatMessage[] }>(
+      const result = await api<{
+        chat: ReportChat;
+        messages: ChatMessage[];
+        subject_message_id?: number | null;
+      }>(
         '/admin/reports/' + reportId + '/chat-messages' + (after ? '?after=' + after : ''),
       );
       setChat(result.chat);

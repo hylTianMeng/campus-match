@@ -991,6 +991,7 @@ export function Chats() {
         target={messageMenu.target}
         onClose={messageMenu.close}
         reportType="message"
+        reportTarget={(m) => ({ targetId: peerId, subjectMessageId: m.id })}
         onDelete={(message) => void removeMessage(message.id)}
         onRecall={(message) => recallMessage(message.id)}
       />

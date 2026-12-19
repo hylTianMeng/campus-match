@@ -1,8 +1,8 @@
-import { ReportButton, BlockButton } from '../components/SafetyActions';
+import { PersonReportButton, BlockButton } from '../components/SafetyActions';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useData } from '../api';
-import type { Person, Post, ResourceItem } from '../types';
+import type { CommonChat, Person, Post, ResourceItem } from '../types';
 import { useSession } from '../context';
 import { Header, Tags, LoadState, LoadingGate, Empty, Avatar, SafeLink } from '../components/ui';
 import { PostCard } from '../components/PostCard';
@@ -91,6 +91,7 @@ interface PublicProfile extends Person {
   public_teams: boolean;
   posts: Post[] | null;
   teams: { post_id: number; title: string; role_name: string }[] | null;
+  common_chats: CommonChat[] | null;
 }
 export function PersonPage() {
   const { id } = useParams(),
@@ -166,7 +167,7 @@ export function PersonPage() {
                     <details className="person-more-actions">
                       <summary aria-label="更多主页操作">更多</summary>
                       <div className="person-more-menu">
-                        <ReportButton type="user" targetId={p.id} />
+                        <PersonReportButton person={p} posts={p.posts ?? []} commonChats={p.common_chats ?? []} />
                         {!user.is_admin && <BlockButton personId={p.id} />}
                       </div>
                     </details>

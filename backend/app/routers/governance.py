@@ -63,43 +63,64 @@ def unblock_person(person_id: int, user=Depends(student), db=write_db):
 @router.post("/reports", status_code=201)
 def create_report(data: ReportCreate, user=Depends(student), db=write_db):
     post_id = None
+    subject_message_id = None
     if data.target_type == "post":
         post = require_post(db, data.target_id)
         require_visible(db, post, user)
         subject_id, summary, post_id = post["owner_id"], post["title"], post["id"]
-    elif data.target_type == "user":
-        target = db.execute(
+    elif data.target_type == "message":
+        peer = db.execute(
             "SELECT * FROM users WHERE id=? AND deleted_at IS NULL", (data.target_id,)
         ).fetchone()
-        if not target:
+        if not peer:
             raise HTTPException(404, "用户不存在")
-        subject_id, summary = target["id"], target["name"]
-    elif data.target_type == "chat_message":
-        message = db.execute(
-            """SELECT m.*,c.post_id AS chat_post_id,p.title AS chat_title FROM chat_messages m
-               JOIN group_chats c ON c.id=m.chat_id JOIN posts p ON p.id=c.post_id
-               WHERE m.id=? AND EXISTS(
-                   SELECT 1 FROM chat_members v WHERE v.chat_id=m.chat_id AND v.user_id=? AND m.id>v.history_after_id AND v.deleted_at IS NULL)""",
+        if peer["id"] == user["id"]:
+            raise HTTPException(422, "不能举报自己")
+        conv = db.execute(
+            "SELECT 1 FROM messages WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?) LIMIT 1",
+            (user["id"], peer["id"], peer["id"], user["id"]),
+        ).fetchone()
+        if not conv:
+            raise HTTPException(404, "双方暂无会话，无法举报")
+        if data.subject_message_id:
+            ok = db.execute(
+                "SELECT 1 FROM messages WHERE id=? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))",
+                (data.subject_message_id, user["id"], peer["id"], peer["id"], user["id"]),
+            ).fetchone()
+            if not ok:
+                raise HTTPException(404, "消息不存在或不属于该会话")
+            subject_message_id = data.subject_message_id
+        subject_id, summary = peer["id"], f"私信会话（与 {peer['name']}）"
+    else:
+        chat = db.execute(
+            "SELECT c.id,c.post_id,p.title FROM group_chats c JOIN posts p ON p.id=c.post_id WHERE c.id=? AND c.retention_until IS NULL",
+            (data.target_id,),
+        ).fetchone()
+        if not chat:
+            raise HTTPException(404, "群聊不存在")
+        member = db.execute(
+            "SELECT 1 FROM chat_members WHERE chat_id=? AND user_id=? AND deleted_at IS NULL",
             (data.target_id, user["id"]),
         ).fetchone()
-        if not message:
-            raise HTTPException(404, "消息不存在或不可举报")
-        subject_id, summary = message["sender_id"], f"群聊消息 #{message['id']}（{message['chat_title']}）"
-        post_id = message["chat_post_id"]
-    else:
-        message = db.execute(
-            "SELECT * FROM messages WHERE id=? AND (sender_id=? OR recipient_id=?)",
-            (data.target_id, user["id"], user["id"]),
+        if not member:
+            raise HTTPException(403, "你不在该群聊中")
+        if data.subject_user_id is None:
+            raise HTTPException(422, "群聊举报需指定被举报人")
+        subject = db.execute(
+            "SELECT 1 FROM chat_members WHERE chat_id=? AND user_id=?",
+            (data.target_id, data.subject_user_id),
         ).fetchone()
-        if (
-            not message
-            or db.execute(
-                "SELECT 1 FROM message_deletions WHERE user_id=? AND message_id=?",
-                (user["id"], data.target_id),
+        if not subject:
+            raise HTTPException(404, "被举报人不在该群聊中")
+        if data.subject_message_id:
+            ok = db.execute(
+                "SELECT 1 FROM chat_messages WHERE id=? AND chat_id=?",
+                (data.subject_message_id, data.target_id),
             ).fetchone()
-        ):
-            raise HTTPException(404, "消息不存在或不可举报")
-        subject_id, summary = message["sender_id"], f"私信消息 #{message['id']}"
+            if not ok:
+                raise HTTPException(404, "消息不存在或不属于该群聊")
+            subject_message_id = data.subject_message_id
+        subject_id, summary, post_id = data.subject_user_id, f"群聊「{chat['title']}」", chat["post_id"]
     if subject_id == user["id"]:
         raise HTTPException(422, "不能举报自己的内容")
     old = db.execute(
@@ -109,13 +130,14 @@ def create_report(data: ReportCreate, user=Depends(student), db=write_db):
     if old:
         return {"id": old["id"], "status": "pending"}
     report_id = db.execute(
-        "INSERT INTO reports(reporter_id,target_type,target_id,subject_user_id,post_id,reason,target_summary,created_at) VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT INTO reports(reporter_id,target_type,target_id,subject_user_id,post_id,subject_message_id,reason,target_summary,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
         (
             user["id"],
             data.target_type,
             data.target_id,
             subject_id,
             post_id,
+            subject_message_id,
             data.reason,
             summary,
             now(),
@@ -150,24 +172,30 @@ def reports(
     db=write_db,
 ):
     rows = db.execute(
-        "SELECT r.*,u.name AS subject_name FROM reports r JOIN users u ON u.id=r.subject_user_id WHERE (?='' OR r.status=?) AND (?='' OR r.target_type=?) ORDER BY r.id DESC LIMIT ? OFFSET ?",
+        "SELECT r.*,u.name AS subject_name,ru.name AS reporter_name FROM reports r JOIN users u ON u.id=r.subject_user_id JOIN users ru ON ru.id=r.reporter_id WHERE (?='' OR r.status=?) AND (?='' OR r.target_type=?) ORDER BY r.id DESC LIMIT ? OFFSET ?",
         (status, status, target_type, target_type, limit, offset),
     ).fetchall()
+    def _name(user_id):
+        row = db.execute("SELECT name FROM users WHERE id=?", (user_id,)).fetchone()
+        return row["name"] if row else None
+
     result = []
     for row in rows:
         item = dict(row)
         if row["target_type"] == "message":
-            msg = db.execute(
-                "SELECT sender_id,recipient_id FROM messages WHERE id=?",
-                (row["target_id"],),
-            ).fetchone()
-            item["conversation"] = dict(msg) if msg else None
+            first, second = sorted((row["reporter_id"], row["target_id"]))
+            item["conversation"] = {
+                "first_user_id": first,
+                "second_user_id": second,
+                "first_name": _name(first),
+                "second_name": _name(second),
+            }
         elif row["target_type"] == "chat_message":
-            msg = db.execute(
-                "SELECT m.chat_id,m.sender_id,c.post_id,p.title FROM chat_messages m JOIN group_chats c ON c.id=m.chat_id JOIN posts p ON p.id=c.post_id WHERE m.id=?",
+            chat = db.execute(
+                "SELECT c.id AS chat_id, c.post_id, p.title FROM group_chats c JOIN posts p ON p.id=c.post_id WHERE c.id=?",
                 (row["target_id"],),
             ).fetchone()
-            item["chat"] = dict(msg) if msg else None
+            item["chat"] = dict(chat) if chat else None
         result.append(item)
     return result
 
@@ -334,15 +362,11 @@ def report_direct_messages(
     ).fetchone()
     if not report:
         raise HTTPException(404, "举报不存在或不是消息举报")
-    message = db.execute(
-        "SELECT sender_id,recipient_id FROM messages WHERE id=?", (report["target_id"],)
-    ).fetchone()
-    if not message:
-        raise HTTPException(404, "被举报的消息不存在")
-    first, second = sorted((message["sender_id"], message["recipient_id"]))
+    first, second = sorted((report["reporter_id"], report["target_id"]))
     return {
         "conversation": _report_conversation(db, first, second),
         "messages": _report_direct_messages(db, first, second, after),
+        "subject_message_id": report["subject_message_id"],
     }
 
 
@@ -359,12 +383,7 @@ def report_direct_message_attachment(
     ).fetchone()
     if not report:
         raise HTTPException(404, "举报不存在或不是消息举报")
-    message = db.execute(
-        "SELECT sender_id,recipient_id FROM messages WHERE id=?", (report["target_id"],)
-    ).fetchone()
-    if not message:
-        raise HTTPException(404, "被举报的消息不存在")
-    first, second = sorted((message["sender_id"], message["recipient_id"]))
+    first, second = sorted((report["reporter_id"], report["target_id"]))
     row = db.execute(
         """SELECT a.filename,a.content FROM message_attachments a JOIN messages m ON m.id=a.message_id
            WHERE m.id=? AND ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?))""",
@@ -385,14 +404,9 @@ def report_chat_messages(
     ).fetchone()
     if not report:
         raise HTTPException(404, "举报不存在或不是群聊消息举报")
-    chat_message = db.execute(
-        "SELECT chat_id FROM chat_messages WHERE id=?", (report["target_id"],)
-    ).fetchone()
-    if not chat_message:
-        raise HTTPException(404, "被举报的群聊消息不存在")
     chat = db.execute(
         "SELECT c.*,p.owner_id,p.title FROM group_chats c JOIN posts p ON p.id=c.post_id WHERE c.id=?",
-        (chat_message["chat_id"],),
+        (report["target_id"],),
     ).fetchone()
     if not chat:
         raise HTTPException(404, "群聊不存在")
@@ -406,6 +420,7 @@ def report_chat_messages(
             "read_only": bool(chat["read_only"]),
         },
         "messages": _report_chat_messages(db, chat["id"], after),
+        "subject_message_id": report["subject_message_id"],
     }
 
 
@@ -422,14 +437,9 @@ def report_chat_message_attachment(
     ).fetchone()
     if not report:
         raise HTTPException(404, "举报不存在或不是群聊消息举报")
-    chat_message = db.execute(
-        "SELECT chat_id FROM chat_messages WHERE id=?", (report["target_id"],)
-    ).fetchone()
-    if not chat_message:
-        raise HTTPException(404, "被举报的群聊消息不存在")
     row = db.execute(
         """SELECT a.filename,a.content FROM chat_message_attachments a
            JOIN chat_messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=?""",
-        (message_id, chat_message["chat_id"]),
+        (message_id, report["target_id"]),
     ).fetchone()
     return attachment_response(row, preview)
