@@ -10,6 +10,8 @@ import { TopicMergePicker } from '../components/TopicMergePicker';
 
 interface ManagedTopic extends TopicSummary {
   post_count: number;
+  active_post_count: number;
+  has_information: boolean;
   aliases: { id: number; name: string; period: string }[];
 }
 
@@ -26,6 +28,7 @@ export function TopicManager() {
   const [aliasPeriod, setAliasPeriod] = useState('');
   const [editingPeriod, setEditingPeriod] = useState<ManagedTopic | null>(null);
   const [pendingMerge, setPendingMerge] = useState<ManagedTopic | null>(null);
+  const [pendingArchive, setPendingArchive] = useState<ManagedTopic | null>(null);
   const [mergeSources, setMergeSources] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,6 +39,7 @@ export function TopicManager() {
     try {
       await write('/admin/topics/' + topic.id, 'PATCH', { archived: topic.status !== 'archived' });
       toast(topic.status === 'archived' ? '主题已恢复' : '主题已归档');
+      setPendingArchive(null);
       topics.refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -139,7 +143,11 @@ export function TopicManager() {
                       更正学期 / 届次
                     </button>
                   )}
-                  <button className="btn secondary" disabled={busy} onClick={() => void archive(topic)}>
+                  <button className="btn secondary" disabled={busy} onClick={() => {
+                    setError('');
+                    if (topic.status === 'archived') void archive(topic);
+                    else setPendingArchive(topic);
+                  }}>
                     {topic.status === 'archived' ? '恢复使用' : '归档主题'}
                   </button>
                   <button
@@ -184,10 +192,28 @@ export function TopicManager() {
         <Modal title="合并主题" onClose={() => !busy && setPendingMerge(null)}>
           <p>合并到：{topicLabel(pendingMerge)}。相关招募和别名会迁移到目标主题，原链接会跳转。</p>
           <TopicMergePicker target={pendingMerge} topics={topics.data ?? []} selected={mergeSources} onChange={setMergeSources} busy={busy} />
+          {!!mergeSources.length && (
+            <ul>
+              {topics.data?.filter((topic) => mergeSources.includes(topic.id)).map((topic) => (
+                <li key={topic.id}>{topicLabel(topic)} · 迁移 {topic.post_count} 条招募
+                  {topic.has_information && ' · 介绍和资料保留在目标页的来源资料中'}</li>
+              ))}
+            </ul>
+          )}
           <ErrorNote error={error} />
           <div className="actions">
             <button className="btn secondary" disabled={busy} onClick={() => setPendingMerge(null)}>取消</button>
             <button className="btn danger" disabled={busy || !mergeSources.length} onClick={() => void merge()}>{busy ? '处理中…' : '确认合并'}</button>
+          </div>
+        </Modal>
+      )}
+      {pendingArchive && (
+        <Modal title="归档主题" onClose={() => !busy && setPendingArchive(null)}>
+          <p>{topicLabel(pendingArchive)}归档后停止接收新招募，现有资料和 {pendingArchive.active_post_count} 条在招帖仍可查看。</p>
+          <ErrorNote error={error} />
+          <div className="actions">
+            <button className="btn secondary" disabled={busy} onClick={() => setPendingArchive(null)}>取消</button>
+            <button className="btn danger" disabled={busy} onClick={() => void archive(pendingArchive)}>确认归档</button>
           </div>
         </Modal>
       )}

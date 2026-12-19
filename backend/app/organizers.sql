@@ -1,3 +1,7 @@
+CREATE TABLE IF NOT EXISTS organizations(
+ id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL, legacy_key TEXT NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS organizations_name_key ON organizations(name_key);
 CREATE TABLE IF NOT EXISTS organizer_requests(
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  organization TEXT NOT NULL, organization_key TEXT NOT NULL, title TEXT NOT NULL, statement TEXT NOT NULL, proof_url TEXT NOT NULL DEFAULT '',
@@ -7,7 +11,6 @@ CREATE TABLE IF NOT EXISTS organizer_requests(
  created_at TEXT NOT NULL, reviewed_at TEXT
 );
 DROP INDEX IF EXISTS organizer_pending;
-CREATE UNIQUE INDEX IF NOT EXISTS organizer_pending_org ON organizer_requests(user_id,organization_key) WHERE status='pending';
 CREATE TABLE IF NOT EXISTS organizer_identities(
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  organization_key TEXT NOT NULL, organization TEXT NOT NULL, title TEXT NOT NULL,

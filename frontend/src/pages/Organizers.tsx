@@ -14,6 +14,8 @@ interface IdentityRequest {
   user_id: number;
   user_name?: string;
   organization: string;
+  organization_id?: number | null;
+  new_organization?: number;
   statement: string;
   proof_url: string;
   filename: string | null;
@@ -25,7 +27,7 @@ interface IdentityRequest {
 interface MergeRequest {
   id: number;
   target_id: number;
-  sources: { id: number; name: string }[];
+  sources: { id: number; name: string; post_count?: number; has_information?: number }[];
   target_name: string;
   user_name?: string;
   statement: string;
@@ -37,9 +39,10 @@ interface Organizer {
   id: number;
   name?: string;
   organization: string;
-  organization_key: string;
+  organization_id: number;
   expires_at: string;
   active: boolean;
+  banned?: number;
   revoked_at: string | null;
 }
 interface ClaimRequest {
@@ -58,16 +61,17 @@ interface ClaimRequest {
 interface OrganizerHome {
   identities: Organizer[];
   requests: IdentityRequest[];
-  topics: (TopicSummary & { organization_key: string })[];
+  topics: TopicSummary[];
   merges: MergeRequest[];
   claims: ClaimRequest[];
 }
 interface OrganizerAdminData {
   requests: IdentityRequest[];
   organizers: Organizer[];
+  organizations: { id: number; name: string }[];
   merges: MergeRequest[];
   claims: ClaimRequest[];
-  events: { id: number; actor_name: string; action: string; detail: string; created_at: string }[];
+  events: { id: number; actor_name: string; action: string; detail: string; created_at: string; organization_id?: number | null }[];
 }
 const statusText: Record<string, string> = {
   pending: '待审核',
@@ -130,6 +134,7 @@ function ApplyIdentity({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [proof, setProof] = useState<File>();
+  const [newOrganization, setNewOrganization] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -138,7 +143,11 @@ function ApplyIdentity({ onClose, onSaved }: { onClose: () => void; onSaved: () 
     setError('');
     try {
       await write('/organizer/requests', 'POST', {
-        ...fields,
+        organization: fields.organization,
+        statement: fields.statement,
+        proof_url: fields.proof_url,
+        organization_id: fields.organization_id ? Number(fields.organization_id) : null,
+        new_organization: newOrganization,
         proof: proof ? await encodeFile(proof) : null,
       });
       toast('身份申请已提交');
@@ -153,6 +162,13 @@ function ApplyIdentity({ onClose, onSaved }: { onClose: () => void; onSaved: () 
     <Modal title="申请组织者身份" onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="topic-info-form">
         <Field label="组织名称"><input name="organization" required maxLength={100} /></Field>
+        <Field label="已有组织编号（同名组织须填写）">
+          <input name="organization_id" type="number" min={1} step={1} disabled={newOrganization} />
+        </Field>
+        <label className="small">
+          <input type="checkbox" checked={newOrganization} onChange={(event) => setNewOrganization(event.target.checked)} />
+          登记独立的同名组织
+        </label>
         <Field label="申请说明"><textarea name="statement" required maxLength={3000} /></Field>
         <p className="small muted">请至少提供一项证明。证明仅本人和管理员可查看。</p>
         <Field label="证明链接"><input name="proof_url" type="url" maxLength={1000} /></Field>
@@ -200,7 +216,7 @@ export function Organizers() {
             {!identities.length && <p className="notice">身份审核通过后，可在这里创建和管理该组织的主题。</p>}
             <div className="organizer-grid">
               {identities.map((identity) => {
-                const topics = data.topics.filter((topic) => topic.organization_key === identity.organization_key);
+                const topics = data.topics.filter((topic) => topic.organization_id === identity.organization_id);
                 topics.sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active'));
                 return (
                   <article className="panel organizer-card" key={identity.id}>
@@ -210,6 +226,7 @@ export function Organizers() {
                         {identity.revoked_at ? '已撤销' : identity.active ? '有效' : '已到期'}
                       </Badge>
                     </div>
+                    <p className="small muted">组织编号 #{identity.organization_id}</p>
                     <p className="small muted">有效期至 {new Date(identity.expires_at).toLocaleDateString('zh-CN')}</p>
                     {identity.active && (
                       <>
@@ -370,28 +387,10 @@ function CreateTopic({
   );
 }
 
-export function TopicInfo({ detail, refresh }: { detail: TopicPageData; refresh: () => void }) {
-  const { user, toast } = useSession();
-  const [editing, setEditing] = useState(false);
-  const topic = detail.topic;
+function TopicResources({ topic }: { topic: TopicSummary }) {
   const resources = topic.resources ?? [];
   return (
-    <section className="panel topic-information">
-      <h2>主题介绍</h2>
-      <dl className="topic-facts">
-        <div><dt>负责组织</dt><dd>{topic.organization || '暂无'}</dd></div>
-        <div>
-          <dt>组织者</dt>
-          <dd>{detail.organizer
-            ? <Link to={'/person/' + detail.organizer.id}>{detail.organizer.name} · 查看个人主页</Link>
-            : '暂无'}</dd>
-        </div>
-        <div>
-          <dt>主题认证</dt>
-          <dd>{certificationText[topic.certification]}</dd>
-        </div>
-      </dl>
-      <p className="topic-description">{topic.description || '暂未补充主题介绍。'}</p>
+    <>
       {topic.official_url && <p><a href={topic.official_url} target="_blank" rel="noreferrer">官方链接 ↗</a></p>}
       {!!resources.length && (
         <ul className="organizer-topic-list">
@@ -404,6 +403,39 @@ export function TopicInfo({ detail, refresh }: { detail: TopicPageData; refresh:
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+export function TopicInfo({ detail, refresh }: { detail: TopicPageData; refresh: () => void }) {
+  const { user, toast } = useSession();
+  const [editing, setEditing] = useState(false);
+  const topic = detail.topic;
+  return (
+    <section className="panel topic-information">
+      <h2>主题介绍</h2>
+      <dl className="topic-facts">
+        <div><dt>负责组织</dt><dd>{topic.organization || '暂无'}{topic.organization_id && <small> · #{topic.organization_id}</small>}</dd></div>
+        <div>
+          <dt>组织者</dt>
+          <dd>{detail.organizer
+            ? <Link to={'/person/' + detail.organizer.id}>{detail.organizer.name} · 查看个人主页</Link>
+            : '暂无'}</dd>
+        </div>
+        <div>
+          <dt>主题认证</dt>
+          <dd>{certificationText[topic.certification]}</dd>
+        </div>
+      </dl>
+      <p className="topic-description">{topic.description || '暂未补充主题介绍。'}</p>
+      <TopicResources topic={topic} />
+      {detail.merged_sources?.map((source) => (
+        <details key={source.id}>
+          <summary>合并来源资料 · {source.name}</summary>
+          {source.description && <p className="topic-description">{source.description}</p>}
+          <TopicResources topic={source} />
+        </details>
+      ))}
       {(detail.can_request_merge || detail.can_claim) && <Link to="/organizer">前往组织者工作台</Link>}
       {user?.is_admin && detail.can_edit && (
         <div className="actions">
@@ -602,7 +634,7 @@ function MergeForm({ topic, onClose, onSaved }: { topic: TopicSummary; onClose: 
     <Modal title="申请合并主题" onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="topic-info-form">
         <p>合并到：{[topic.name, topic.period].filter(Boolean).join(' · ')}</p>
-        <p className="small muted">审核通过后，来源主题的招募和别名将迁移至目标主题，原链接会跳转。</p>
+        <p className="small muted">审核通过后，招募和别名会迁移至目标主题，原链接会跳转。来源介绍和资料会在目标页保留。</p>
         <LoadState {...data} retry={data.refresh} />
         {data.data && <TopicMergePicker target={topic} topics={data.data} selected={selected} onChange={setSelected} busy={busy} />}
         <Field label="合并理由"><textarea name="statement" required maxLength={2000} /></Field>
@@ -629,11 +661,13 @@ export function OrganizerAdmin() {
     approve?: boolean;
     claimImpact?: ClaimImpact;
     identity?: Organizer;
+    mergeImpact?: MergeRequest;
   }>();
   const [reason, setReason] = useState('');
   const [validDays, setValidDays] = useState(365);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [renaming, setRenaming] = useState<{ id: number; name: string }>();
   const visible = (item: { status: string }) => (item.status === 'pending') === (view === 'pending');
   const requests = data.data?.requests.filter(visible) ?? [];
   const claims = data.data?.claims.filter(visible) ?? [];
@@ -642,7 +676,10 @@ export function OrganizerAdmin() {
     ? [...data.data.requests, ...data.data.claims, ...data.data.merges].filter((item) => item.status === 'pending').length
     : undefined;
   const identities = view === 'identities' ? (data.data?.organizers ?? [])
-    .filter((identity) => identityStatus === 'all' || identity.active === (identityStatus === 'active'))
+    .filter((identity) => identityStatus === 'all'
+      || (identityStatus === 'active' && identity.active)
+      || (identityStatus === 'banned' && identity.banned)
+      || (identityStatus === 'expired' && !identity.active && !identity.banned))
     .sort((a, b) => Number(b.active) - Number(a.active) || a.expires_at.localeCompare(b.expires_at))
     : [];
   const claimsByTopic = new Map<number, ClaimRequest[]>();
@@ -655,6 +692,7 @@ export function OrganizerAdmin() {
   function choose(path: string, label: string, approve?: boolean, details?: {
     claimImpact?: ClaimImpact;
     identity?: Organizer;
+    mergeImpact?: MergeRequest;
   }) {
     setReason('');
     setValidDays(365);
@@ -691,6 +729,23 @@ export function OrganizerAdmin() {
       setBusy(false);
     }
   }
+  async function rename(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!renaming || busy) return;
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    setBusy(true);
+    setError('');
+    try {
+      await write('/admin/organizations/' + renaming.id + '/rename', 'POST', fields);
+      setRenaming(undefined);
+      toast('组织名称已更新');
+      data.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <LoadingGate ready={ready}>
       <Header
@@ -721,6 +776,8 @@ export function OrganizerAdmin() {
             <h3>
               {r.user_name} · {r.organization} · {statusText[r.status]}
             </h3>
+            {!!r.new_organization && <p className="small muted">申请登记独立的同名组织</p>}
+            {r.organization_id && <p className="small muted">组织编号 #{r.organization_id}</p>}
             <p>{r.statement}</p>
             <IdentityEvidence request={r} />
             {r.reason && <p>审核说明：{r.reason}</p>}
@@ -763,6 +820,7 @@ export function OrganizerAdmin() {
               <option value="all">全部状态</option>
               <option value="active">有效</option>
               <option value="expired">已到期</option>
+              <option value="banned">账号已封禁</option>
             </select>
           )}
         </div>
@@ -773,16 +831,16 @@ export function OrganizerAdmin() {
                 <div>
                   <div className="identity-name">
                     <h3>{identity.name}</h3>
-                    <Badge color={identity.active ? 'green' : 'gray'}>{identity.active ? '有效' : '已到期'}</Badge>
+                    <Badge color={identity.active ? 'green' : 'gray'}>{identity.banned ? '账号已封禁' : identity.active ? '有效' : '已到期'}</Badge>
                   </div>
-                  <p className="muted">{identity.organization}</p>
+                  <p className="muted">{identity.organization} · #{identity.organization_id}</p>
                 </div>
                 <div className="identity-expiry">
                   <span className="muted small">到期时间</span>
                   <time dateTime={identity.expires_at}>{date(identity.expires_at)}</time>
                 </div>
                 <div className="identity-actions">
-                  <button className="btn secondary" onClick={() => choose(
+                  <button className="btn secondary" disabled={Boolean(identity.banned)} onClick={() => choose(
                     '/admin/organizer-identities/' + identity.id + '/validity',
                     '调整组织者身份有效期', undefined, { identity },
                   )}>调整有效期</button>
@@ -796,6 +854,19 @@ export function OrganizerAdmin() {
           </ul>
         ) : <p className="muted">{data.data.organizers.length ? '当前筛选下没有组织者身份。' : '暂无可调整的组织者身份。'}</p>}
       </section>}
+      {view === 'identities' && !!data.data?.organizations.length && (
+        <section className="panel">
+          <h2>组织</h2>
+          <div className="identity-list">
+            {data.data.organizations.map((organization) => (
+              <article key={organization.id} className="identity-row">
+                <span>{organization.name} · #{organization.id}</span>
+                <button className="btn secondary" onClick={() => { setError(''); setRenaming(organization); }}>修改名称</button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
       {view !== 'identities' && !!claims.length && <section className="panel">
         <h2>主题接管申请</h2>
         {[...claimsByTopic].map(([topicId, group]) => (
@@ -852,6 +923,7 @@ export function OrganizerAdmin() {
                       '/admin/topic-merge-requests/' + r.id + '/review',
                       '通过合并申请并迁移来源主题招募',
                       true,
+                      { mergeImpact: r },
                     )
                   }
                 >
@@ -875,10 +947,21 @@ export function OrganizerAdmin() {
         {data.data?.events.map((e) => (
           <p key={e.id}>
             {new Date(e.created_at).toLocaleString('zh-CN')} · {e.actor_name} · {e.action} ·{' '}
-            {e.detail}
+            {e.organization_id && <>组织 #{e.organization_id} · </>}{e.detail}
           </p>
         ))}
       </details>}
+      {renaming && (
+        <Modal title="修改组织名称" onClose={() => !busy && setRenaming(undefined)}>
+          <form className="topic-info-form" onSubmit={rename}>
+            <p>组织编号 #{renaming.id}，现有主题与组织者身份会更新显示名称。</p>
+            <Field label="新名称"><input name="name" defaultValue={renaming.name} required maxLength={100} /></Field>
+            <Field label="操作原因"><textarea name="reason" required maxLength={1000} /></Field>
+            <ErrorNote error={error} />
+            <button className="btn" disabled={busy}>{busy ? '保存中…' : '保存名称'}</button>
+          </form>
+        </Modal>
+      )}
       {operation && (
         <Modal title={operation.label} onClose={() => !busy && setOperation(undefined)}>
           <form className="topic-info-form" onSubmit={submit}>
@@ -901,6 +984,17 @@ export function OrganizerAdmin() {
                     </ul>
                   </>
                 )}
+              </div>
+            )}
+            {operation.mergeImpact && (
+              <div className="notice">
+                <p>合并到「{operation.mergeImpact.target_name}」。</p>
+                <ul>
+                  {operation.mergeImpact.sources.map((source) => (
+                    <li key={source.id}>{source.name} · 迁移 {source.post_count ?? 0} 条招募
+                      {!!source.has_information && ' · 介绍和资料保留在目标主题'}</li>
+                  ))}
+                </ul>
               </div>
             )}
             {((operation.path.includes('/organizer-requests/') && operation.approve) ||

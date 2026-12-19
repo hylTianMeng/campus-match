@@ -1065,6 +1065,54 @@ def test_draft_copy_duplicates_payload_with_suffix(client):
     assert client.post(f"/api/drafts/{draft['id']}/copy", json={}).status_code == 404
 
 
+def test_draft_attachments_can_be_published_from_each_copy(client):
+    login(client, "chen")
+    file = {"filename": "draft.txt", "content_base64": base64.b64encode(b"draft file").decode()}
+    old_file = client.post("/api/attachments", json=file).json()["id"]
+    new_file = client.post("/api/attachments", json=file).json()["id"]
+    topic_file = client.post("/api/topic-attachments", json=file).json()["id"]
+    payload = {
+        "title": "附件副本", "description": "说明", "category": "课程项目", "roles": [],
+        "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "attachment_id": old_file,
+        "extras": {"items": [{"type": "attachment", "title": "招募文档", "attachment_id": new_file}]},
+        "topic_name": "原主题", "topic_period": "2030年秋季学期",
+        "topic_resources": [{"type": "attachment", "title": "主题文档", "attachment_id": topic_file}],
+    }
+    draft_id = client.post("/api/drafts", json={"payload": payload}).json()["id"]
+    legacy_copy_id = client.post("/api/drafts", json={"payload": payload}).json()["id"]
+    copy_id = client.post(f"/api/drafts/{draft_id}/copy", json={}).json()["id"]
+    copy = next(d["payload"] for d in client.get("/api/drafts").json() if d["id"] == copy_id)
+    assert copy["attachment_id"] != old_file
+    assert copy["extras"]["items"][0]["attachment_id"] != new_file
+    assert copy["topic_resources"][0]["attachment_id"] != topic_file
+    for index, (draft, contents) in enumerate(((draft_id, payload), (copy_id, copy), (legacy_copy_id, payload))):
+        response = client.post("/api/posts", json={**contents, "draft_id": draft, "topic_name": f"主题副本 {index}"})
+        assert response.status_code == 201, response.text
+        post = response.json()
+        assert all(client.get(f"/api/posts/{post['id']}/attachments/{a['id']}").content == b"draft file"
+                   for a in post["attachments"])
+
+
+def test_accept_rechecks_current_role_restrictions(client):
+    login(client, "chen")
+    post = new_post(client, (2,))
+    applicant = login(client, "shen")
+    application = apply(client, post)
+    school = next(s for s in client.get("/api/role-options").json()["schools"] if s != applicant["dept"])
+    login(client, "chen")
+    role = {"id": post["roles"][0]["id"], "name": "岗位", "capacity": 2, "schools": [school]}
+    path = f"/api/posts/{post['id']}"
+    patch = {"title": post["title"], "description": post["description"], "roles": [role]}
+    assert client.patch(path, json=patch).status_code == 200
+    rejected = decision(client, application)
+    assert rejected.status_code == 409 and "学院" in rejected.json()["detail"]
+    assert client.get(path + "/applications").json()[0]["status"] == "pending"
+    role["schools"] = []
+    assert client.patch(path, json=patch).status_code == 200
+    assert decision(client, application).status_code == 200
+
+
 # ---------------------------------------------------------------------------
 # D 模块扩展：组队成功后的临时群聊
 # ---------------------------------------------------------------------------

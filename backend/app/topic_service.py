@@ -164,8 +164,11 @@ def resolve_post_topic(
         if target and same_period(target["period"], period) and target["status"] != "active":
             raise HTTPException(409, "该主题已归档，请选择其他主题")
         if target and same_period(target["period"], period):
-            if resources:
-                raise HTTPException(409, '该主题已存在，请选择已有主题或修改新主题名称')
+            if resources or description.strip():
+                raise HTTPException(409, {
+                    'message': '已有同名主题。可选择该主题发布，或修改新主题名称以保留介绍和资料。',
+                    'topic_id': target['id'],
+                })
             return target["id"]
     if category in PERIOD_REQUIRED_CATEGORIES and not standard_period:
         canonical_period(period)
@@ -185,8 +188,11 @@ def resolve_post_topic(
             (category, normalized_name, normalized_period),
         ).fetchone()
         if topic and topic["status"] == "active":
-            if resources:
-                raise HTTPException(409, '该主题已存在，请选择已有主题或修改新主题名称') from exc
+            if resources or description.strip():
+                raise HTTPException(409, {
+                    'message': '已有同名主题。可选择该主题发布，或修改新主题名称以保留介绍和资料。',
+                    'topic_id': topic['id'],
+                }) from exc
             return topic["id"]
         raise HTTPException(409, "创建主题失败，请刷新后重试") from exc
     if resources:
@@ -201,6 +207,7 @@ def topic_payload(topic, *, include_resources=False):
         "certification": topic["certification"],
         "certified_at": topic["certified_at"],
         "organization": topic["organization_label"],
+        "organization_id": topic["organization_id"],
         "id": topic["id"],
         "category": topic["category"],
         "name": topic["name"],

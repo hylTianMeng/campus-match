@@ -38,6 +38,34 @@ test('public discovery, search, mobile navigation and no overflow', async ({ pag
   expect(errors).toEqual([]);
 });
 
+test('leaving the publish page saves the latest draft through links and browser back', async ({ page }) => {
+  await login(page, 'chen');
+  const nav = page.getByRole('navigation', { name: '主导航' });
+  const openPublish = () => nav.getByRole('link', { name: '发布招募', exact: true }).click();
+  await openPublish();
+  await page.route('**/api/drafts', async (route) => {
+    if (route.request().method() === 'POST')
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    await route.continue();
+  });
+  const title = page.getByLabel('招募标题 *', { exact: true });
+  const verifyDraft = async (draftTitle: string) => {
+    const drafts = await (await page.request.get('/api/drafts')).json();
+    expect(drafts.some((draft: { payload: { title: string } }) => draft.payload.title === draftTitle)).toBe(true);
+  };
+  const linkDraft = '站内链接离开时保存';
+  await title.fill(linkDraft);
+  await nav.getByRole('link', { name: '找同学' }).click();
+  await expect(page).toHaveURL(/#\/people$/);
+  await verifyDraft(linkDraft);
+  await openPublish();
+  const backDraft = '浏览器后退时保存';
+  await title.fill(backDraft);
+  await page.goBack({ waitUntil: 'commit' });
+  await expect(page).toHaveURL(/#\/people$/);
+  await verifyDraft(backDraft);
+});
+
 test('real draft → publish → apply → owner approval → notification', async ({ browser }) => {
   const ownerContext = await browser.newContext(),
     applicantContext = await browser.newContext();
@@ -63,7 +91,7 @@ test('real draft → publish → apply → owner approval → notification', asy
   await owner.getByRole('button', { name: '手动保存草稿' }).click();
   await expect(owner.getByRole('status').filter({ hasText: '草稿已保存' })).toHaveText('草稿已保存');
   await owner.getByRole('link', { name: '草稿箱', exact: true }).click();
-  await owner.getByRole('link', { name: '继续编辑' }).click();
+  await owner.locator('.row').filter({ hasText: title }).getByRole('link', { name: '继续编辑' }).click();
   await expect(owner.getByLabel('招募标题 *', { exact: true })).toHaveValue(title);
   await owner.getByRole('tab', { name: /文档资料/ }).click();
   await preview.click();
@@ -197,7 +225,7 @@ test('profile offers configured schools and saves undergraduate and graduate gra
   await grade.press('ArrowDown');
   await grade.press('Enter');
   await page.getByRole('button', { name: '保存资料' }).click();
-  await expect(page.getByText('资料已保存')).toBeVisible();
+  await expect(page.getByRole('main').getByText('资料已保存', { exact: true })).toBeVisible();
   await page.reload();
   await expect(school).toHaveText('环境学院');
   await expect(grade).toHaveText('大三');
@@ -205,7 +233,7 @@ test('profile offers configured schools and saves undergraduate and graduate gra
   await grade.click();
   await page.getByRole('option', { name: '研究生', exact: true }).click();
   await page.getByRole('button', { name: '保存资料' }).click();
-  await expect(page.getByText('资料已保存')).toBeVisible();
+  await expect(page.getByRole('main').getByText('资料已保存', { exact: true })).toBeVisible();
   await page.reload();
   await expect(grade).toHaveText('研究生');
 
@@ -276,7 +304,7 @@ test('incomplete profile gates registration, login, navigation and business APIs
   await page.getByRole('option', { name: '大二' }).click();
   expect((await page.request.get('/api/people')).status()).toBe(403);
   await save.click();
-  await expect(page.getByText('资料已保存')).toBeVisible();
+  await expect(page.getByRole('main').getByText('资料已保存', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#\/profile$/);
   await expect(page.getByText('请完善年级和院系信息，以继续使用平台功能。')).toHaveCount(0);
   expect((await page.request.get('/api/people')).status()).toBe(200);
