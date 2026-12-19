@@ -135,6 +135,7 @@ export interface PostInput {
   topic_name?: string | null;
   topic_period?: string | null;
   topic_description?: string;
+  topic_resources?: ResourceItem[];
   description: string;
   place: string;
   deadline: string;
@@ -148,6 +149,8 @@ export interface PostInput {
 export interface TopicSummary {
   description: string;
   official_url: string;
+  resources?: ResourceItem[];
+  organization_key?: string;
   certification: '' | 'platform' | 'organizer';
   certified_at: string | null;
   organization: string;
@@ -166,9 +169,9 @@ export interface TopicSummary {
 export interface TopicPageData {
   can_edit: boolean;
   can_request_merge: boolean;
+  can_claim: boolean;
   maintenance_status: 'unassigned' | 'maintained' | 'unmaintained';
-  claim_identities: { id: number; organization: string; title: string }[];
-  my_claims: { identity_id: number; organization: string; status: string; reason: string }[];
+  organizer: { id: number; name: string } | null;
   topic: TopicSummary;
   merged_into_id: number | null;
   recruitment_count: number;

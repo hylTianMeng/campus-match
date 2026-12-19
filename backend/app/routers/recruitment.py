@@ -313,6 +313,7 @@ def create(data: PostCreate, user=Depends(student), db=write_db):
         db, data.category, topic_id=data.topic_id, name=data.topic_name,
         period=data.topic_period, creator_id=user["id"],
         description=data.topic_description,
+        resources=data.topic_resources,
     )
     created_at = now()
     post_id = db.execute(
@@ -361,7 +362,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=write_db):
     require_owner(post, user)
     require_interaction(db, post)
     fields = data.model_fields_set
-    topic_edit = bool({"topic_id", "topic_name", "topic_period"} & fields)
+    topic_edit = bool({"topic_id", "topic_name", "topic_period"} & fields or data.topic_resources)
     place = data.place if "place" in fields else post["place"]
     tags = data.tags if "tags" in fields else json.loads(post["tags"])
     extras = data.extras if "extras" in fields else json.loads(post["extras"])
@@ -390,12 +391,12 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=write_db):
     if data.category is not None and not db.execute("SELECT 1 FROM categories WHERE name=?", (data.category,)).fetchone():
         raise HTTPException(422, "请选择系统类别")
     next_category = data.category if data.category is not None else post["category"]
-    topic_fields = {"topic_id", "topic_name", "topic_period"} & fields
-    if topic_fields:
+    if topic_edit:
         topic_id = resolve_post_topic(
             db, next_category, topic_id=data.topic_id, name=data.topic_name,
             period=data.topic_period, creator_id=user["id"],
             description=data.topic_description,
+            resources=data.topic_resources,
             allow_archived=data.topic_id is not None and data.topic_id == post["topic_id"],
         )
     elif next_category != post["category"]:

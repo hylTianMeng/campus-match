@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import admin, optional_user
-from ..organizer_service import manages_topic, organizer_identities, record, topic_maintenance_status
+from ..organizer_service import active_organizer, manages_topic, organizer_identities, record
 from ..db import write_db, get_db_readonly, now
-from ..schemas import TopicAliasCreate, TopicArchive, TopicMerge, TopicPeriodEdit
+from ..schemas import TopicAliasCreate, TopicArchive, TopicBatchMerge, TopicMerge, TopicPeriodEdit
 from ..services import post_view
 from ..topic_service import (
     PERIOD_REQUIRED_CATEGORIES,
@@ -136,7 +136,7 @@ def list_topics(
         hot = heat.get(topic["id"], {})
         payload = topic_payload(topic)
         if not for_posting:
-            if use_heat and not hot.get("recruitment_count"):
+            if use_heat and not hot.get("recruitment_count") and not payload['certification']:
                 continue
             if not use_heat and not summary.get("recruitment_count") and not payload['certification']:
                 continue
@@ -193,18 +193,23 @@ def topic_detail(topic_id: int, user=Depends(optional_user), db=Depends(get_db_r
         ):
             my_claims.setdefault(claim['identity_id'], dict(claim))
     claim_identities = []
-    if topic['status'] == 'active' and not topic['organization_key'] and user and user['verified']:
+    if topic['status'] == 'active' and topic['certification'] == 'platform' and not topic['organization_key'] and user and user['verified']:
         claim_identities = [
-            {'id': row['id'], 'organization': row['organization'], 'title': row['title']}
+            {'id': row['id'], 'organization': row['organization']}
             for row in organizer_identities(db, user, active=True)
             if my_claims.get(row['id'], {}).get('status') != 'pending'
         ]
+    organizer = active_organizer(db, topic['organization_key'])
+    if organizer and organizer['banned']:
+        organizer = None
     return {
-        "topic": topic_payload(topic),
-        "maintenance_status": topic_maintenance_status(db, topic),
+        "topic": topic_payload(topic, include_resources=True),
+        "organizer": {'id': organizer['user_id'], 'name': organizer['name']} if organizer else None,
+        "maintenance_status": 'maintained' if organizer else 'unmaintained' if topic['organization_key'] else 'unassigned',
         "can_edit": bool(user and not user['banned'] and (user['is_admin'] or (
             manages_topic(db, user, topic) and topic['status'] == 'active'))),
         "can_request_merge": manages_topic(db, user, topic) and topic['status'] == 'active',
+        "can_claim": bool(claim_identities),
         "claim_identities": claim_identities,
         "my_claims": list(my_claims.values()),
         "merged_into_id": None,
@@ -222,7 +227,7 @@ def admin_topics(user=Depends(admin), db=write_db):
     ).fetchall()
     result = []
     for topic in rows:
-        item = {**topic_payload(topic), "post_count": topic["post_count"]}
+        item = {**topic_payload(topic), "post_count": topic["post_count"], "organization_key": topic["organization_key"]}
         item["aliases"] = [dict(alias) for alias in db.execute(
             "SELECT id,name,period FROM topic_aliases WHERE topic_id=? ORDER BY name,period", (topic["id"],)
         )]
@@ -307,6 +312,15 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
     db.execute("UPDATE topics SET updated_at=? WHERE id=?", (now(), target["id"]))
     record(db, user, 'topic.merged', f'来源主题 #{source["id"]}；目标主题 #{target["id"]}', topic_id=target['id'])
     return {"ok": True, "topic_id": target["id"]}
+
+
+@router.post("/admin/topics/merge")
+def merge_topics(data: TopicBatchMerge, user=Depends(admin), db=write_db):
+    if len(data.source_ids) != len(set(data.source_ids)):
+        raise HTTPException(422, "每个来源主题只可选择一次")
+    for source_id in data.source_ids:
+        merge_topic(source_id, data, user, db)
+    return {"ok": True, "topic_id": data.target_topic_id}
 
 
 @router.patch("/admin/topics/{topic_id}/period")

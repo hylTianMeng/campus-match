@@ -47,10 +47,10 @@ test('real draft → publish → apply → owner approval → notification', asy
   await owner.goto('/#/publish');
   const title = '端到端测试：校园协作';
   await owner.getByLabel('招募标题 *', { exact: true }).fill(title);
-  await owner.getByRole('button', { name: '＋ 添加自定义信息' }).click();
-  await owner.getByLabel('信息标题 *').fill('项目说明');
-  await owner.getByLabel('信息属性 *').selectOption('attachment');
-  await owner.getByLabel('附件内容 *').setInputFiles({
+  await owner.getByRole('tab', { name: /文档资料/ }).click();
+  await owner.getByRole('button', { name: /添加文档资料/ }).click();
+  await owner.getByLabel('资料标题 *').fill('项目说明');
+  await owner.getByLabel('文档文件 *').setInputFiles({
     name: '项目说明.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('项目讨论安排'),
@@ -65,6 +65,7 @@ test('real draft → publish → apply → owner approval → notification', asy
   await owner.getByRole('link', { name: '草稿箱', exact: true }).click();
   await owner.getByRole('link', { name: '继续编辑' }).click();
   await expect(owner.getByLabel('招募标题 *', { exact: true })).toHaveValue(title);
+  await owner.getByRole('tab', { name: /文档资料/ }).click();
   await preview.click();
   await expect(attachmentDialog.getByText('项目讨论安排')).toBeVisible();
   await attachmentDialog.getByRole('button', { name: '关闭弹窗' }).click();
@@ -79,8 +80,8 @@ test('real draft → publish → apply → owner approval → notification', asy
     .slice(0, 16);
   await owner.getByLabel('招募截止时间 *').fill(local);
   await owner.getByLabel('招募者联系方式（选填）').fill('contact@example.test');
-  await owner.getByRole('button', { name: '＋ 添加自定义信息' }).click();
-  await owner.getByLabel('信息标题 *').nth(1).fill('预期成果');
+  await owner.getByRole('button', { name: /添加文字说明/ }).click();
+  await owner.getByLabel('说明标题 *').fill('预期成果');
   await owner.getByLabel('文字内容 *').fill('一份可以演示的作品');
   await owner.getByRole('button', { name: '正式发布招募' }).click();
   await expect(owner.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -88,6 +89,7 @@ test('real draft → publish → apply → owner approval → notification', asy
   await expect(owner.getByText('一份可以演示的作品', { exact: true })).toBeVisible();
   await expect(owner.getByRole('link', { name: /项目说明.txt/ })).toBeVisible();
   await owner.getByRole('link', { name: '编辑招募' }).click();
+  await owner.getByRole('tab', { name: /文档资料/ }).click();
   await preview.click();
   await expect(attachmentDialog.getByText('项目讨论安排')).toBeVisible();
   await owner.goto(detail);
