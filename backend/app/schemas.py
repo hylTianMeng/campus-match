@@ -156,6 +156,7 @@ class PostEdit(Input):
     topic_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     topic_period: Optional[str] = Field(default=None, min_length=1, max_length=60)
     topic_description: str = Field(default='', max_length=10000)
+    topic_resources: List[ResourceItem] = Field(default_factory=list, max_length=10)
     deadline: Optional[datetime] = None
     event_time: Optional[str] = Field(default=None, max_length=80)
     roles: Optional[List[RoleEdit]] = Field(default=None, max_length=20)
@@ -199,6 +200,10 @@ class TopicAliasCreate(Input):
 
 class TopicMerge(Input):
     target_topic_id: int = Field(gt=0)
+
+
+class TopicBatchMerge(TopicMerge):
+    source_ids: List[int] = Field(min_length=1)
 
 
 class TopicArchive(Input):

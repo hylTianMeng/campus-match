@@ -1,6 +1,7 @@
 """Shared topic identity and lifecycle helpers."""
 
 import re
+import json
 import unicodedata
 import sqlite3
 
@@ -10,6 +11,31 @@ from .db import now
 
 TOPIC_CATEGORIES = {"课程项目", "学科竞赛", "学术科研", "兴趣活动", "公益实践"}
 PERIOD_REQUIRED_CATEGORIES = {"课程项目", "学科竞赛"}
+
+
+def save_topic_resources(db, topic_id, user_id, resources):
+    items = []
+    attached = set()
+    for resource in resources:
+        item = resource.model_dump()
+        if resource.type == 'attachment':
+            attachment_id = resource.attachment_id
+            row = db.execute(
+                'SELECT filename FROM topic_attachments WHERE id=? AND '
+                '(topic_id=? OR (topic_id IS NULL AND owner_id=?))',
+                (attachment_id, topic_id, user_id),
+            ).fetchone()
+            if not row or attachment_id in attached:
+                raise HTTPException(422, '主题附件不存在、重复或无权使用')
+            item['filename'] = row['filename']
+            attached.add(attachment_id)
+        items.append(item)
+    for row in db.execute('SELECT id FROM topic_attachments WHERE topic_id=?', (topic_id,)).fetchall():
+        if row['id'] not in attached:
+            db.execute('DELETE FROM topic_attachments WHERE id=?', (row['id'],))
+    db.executemany('UPDATE topic_attachments SET topic_id=? WHERE id=?',
+                   [(topic_id, attachment_id) for attachment_id in attached])
+    db.execute('UPDATE topics SET resources_json=? WHERE id=?', (json.dumps(items, ensure_ascii=False), topic_id))
 
 
 def normalize_topic_part(value: str) -> str:
@@ -69,10 +95,13 @@ def resolve_post_topic(
     required: bool = False,
     allow_archived: bool = False,
     description: str = '',
+    resources=(),
 ):
     """Resolve an existing topic or create the user's new topic in the post transaction."""
     name = (name or "").strip()
     period = (period or "").strip()
+    if resources and (topic_id is not None or not name):
+        raise HTTPException(422, '主题资料只能随新主题一起创建')
     if category not in TOPIC_CATEGORIES:
         if topic_id is not None or name or period:
             raise HTTPException(422, "该分类暂不支持关联主题")
@@ -135,6 +164,8 @@ def resolve_post_topic(
         if target and same_period(target["period"], period) and target["status"] != "active":
             raise HTTPException(409, "该主题已归档，请选择其他主题")
         if target and same_period(target["period"], period):
+            if resources:
+                raise HTTPException(409, '该主题已存在，请选择已有主题或修改新主题名称')
             return target["id"]
     if category in PERIOD_REQUIRED_CATEGORIES and not standard_period:
         canonical_period(period)
@@ -147,7 +178,6 @@ def resolve_post_topic(
             (category, name, period, normalized_name, normalized_period, creator_id, created, created),
         ).lastrowid
         db.execute('UPDATE topics SET description=? WHERE id=?', (description, topic_id))
-        return topic_id
     except sqlite3.IntegrityError as exc:
         # A concurrent request may have created the same topic after the lookup.
         topic = db.execute(
@@ -155,12 +185,17 @@ def resolve_post_topic(
             (category, normalized_name, normalized_period),
         ).fetchone()
         if topic and topic["status"] == "active":
+            if resources:
+                raise HTTPException(409, '该主题已存在，请选择已有主题或修改新主题名称') from exc
             return topic["id"]
         raise HTTPException(409, "创建主题失败，请刷新后重试") from exc
+    if resources:
+        save_topic_resources(db, topic_id, creator_id, resources)
+    return topic_id
 
 
-def topic_payload(topic):
-    return {
+def topic_payload(topic, *, include_resources=False):
+    payload = {
         "description": topic["description"],
         "official_url": topic["official_url"],
         "certification": topic["certification"],
@@ -173,3 +208,6 @@ def topic_payload(topic):
         "status": topic["status"],
         "merged_into_id": topic["merged_into_id"],
     }
+    if include_resources:
+        payload['resources'] = json.loads(topic['resources_json'])
+    return payload

@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import { useState } from 'react';
 
 export const topicPeriodPattern = '[0-9]{4}年(秋季学期|春季学期|暑假|夏季学期|寒假)';
 
@@ -9,15 +9,38 @@ export function sameTopicPeriod(first: string, second: string) {
   return key(first) === key(second);
 }
 
-export function TopicPeriodInput(props: ComponentProps<'input'>) {
+const terms = ['春季学期', '夏季学期', '暑假', '秋季学期', '寒假'];
+const finalYear = new Date().getFullYear() + 5;
+const years = Array.from({ length: finalYear - 1999 }, (_, index) => String(finalYear - index));
+
+export function TopicPeriodInput({ name, value, defaultValue = '', onChange, 'aria-invalid': invalid }: {
+  name?: string;
+  value?: string;
+  defaultValue?: string;
+  onChange?: (period: string) => void;
+  'aria-invalid'?: boolean;
+}) {
+  const [draft, setDraft] = useState(defaultValue);
+  const period = value ?? draft;
+  const [, year = '', rawTerm = ''] = period.normalize('NFKC').match(/^([0-9]{4})?\s*年?\s*(.*)$/) ?? [];
+  const term = rawTerm.replace(/^([秋春夏])季?$/, '$1季学期');
+  function update(nextYear: string, nextTerm: string) {
+    const next = nextYear || nextTerm ? `${nextYear}年${nextTerm}` : '';
+    setDraft(next);
+    onChange?.(next);
+  }
   return (
-    <input
-      required
-      maxLength={10}
-      pattern={topicPeriodPattern}
-      placeholder="例如 2026年秋季学期"
-      title="填写四位年份和时段，例如 2026年秋季学期；可用时段为秋季学期、春季学期、暑假、夏季学期、寒假"
-      {...props}
-    />
+    <span className="topic-period-selects">
+      <select aria-label="年份" aria-invalid={invalid} value={year} required onChange={(event) => update(event.target.value, term)}>
+        <option value="">选择年份</option>
+        {year && !years.includes(year) && <option value={year}>{year}年</option>}
+        {years.map((item) => <option key={item} value={item}>{item}年</option>)}
+      </select>
+      <select aria-label="学期" aria-invalid={invalid} value={terms.includes(term) ? term : ''} required onChange={(event) => update(year, event.target.value)}>
+        <option value="">选择学期</option>
+        {terms.map((item) => <option key={item}>{item}</option>)}
+      </select>
+      {name && <input type="hidden" name={name} value={year && terms.includes(term) ? `${year}年${term}` : ''} />}
+    </span>
   );
 }

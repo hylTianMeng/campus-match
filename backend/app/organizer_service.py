@@ -22,6 +22,8 @@ def migrate_organizer_tables(db):
             if name not in existing:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {name} {definition}')
                 legacy_topics |= table == 'topics' and name == 'organization_key'
+    if not any(row['name'] == 'resources_json' for row in db.execute('PRAGMA table_info(topics)')):
+        db.execute("ALTER TABLE topics ADD COLUMN resources_json TEXT NOT NULL DEFAULT '[]'")
     request_columns = {r['name'] for r in db.execute('PRAGMA table_info(organizer_requests)')}
     if request_columns and 'organization_key' not in request_columns:
         db.execute("ALTER TABLE organizer_requests ADD COLUMN organization_key TEXT NOT NULL DEFAULT ''")
@@ -47,6 +49,34 @@ def migrate_organizer_tables(db):
         for topic in topics:
             db.execute('UPDATE topics SET organization_key=?,organization_label=? WHERE id=?',
                        (normalize_topic_part(topic['organization']), topic['organization'], topic['id']))
+    db.execute("UPDATE topics SET certification='organizer' WHERE organization_key<>'' AND certification<>'organizer'")
+    occupied = set()
+    for identity in db.execute(
+        'SELECT i.* FROM organizer_identities i JOIN users u ON u.id=i.user_id '
+        'WHERE i.revoked_at IS NULL ORDER BY (u.deleted_at IS NOT NULL OR u.banned<>0), i.id'
+    ).fetchall():
+        if not identity_active(identity):
+            continue
+        key = identity['organization_key']
+        if key in occupied:
+            migrated_at = now()
+            db.execute('UPDATE organizer_identities SET revoked_at=? WHERE id=?', (migrated_at, identity['id']))
+            db.execute(
+                'INSERT INTO topic_identity_events(user_id,action,detail,created_at) VALUES(?,?,?,?)',
+                (identity['user_id'], 'organizer.deduplicated', identity['organization'], migrated_at),
+            )
+        else:
+            occupied.add(key)
+
+
+def active_organizer(db, organization_key):
+    if not organization_key:
+        return None
+    return next((row for row in db.execute(
+        'SELECT i.*,u.name,u.banned,u.deleted_at FROM organizer_identities i '
+        'JOIN users u ON u.id=i.user_id WHERE i.organization_key=? AND i.revoked_at IS NULL '
+        'AND u.deleted_at IS NULL ORDER BY i.id', (organization_key,),
+    ) if identity_active(row)), None)
 
 
 def organizer_identities(db, user, *, active=False):
@@ -80,17 +110,6 @@ def manages_topic(db, user, topic):
         identity['organization_key'] == topic['organization_key']
         for identity in organizer_identities(db, user, active=True)
     ))
-
-
-def topic_maintenance_status(db, topic):
-    if not topic['organization_key']:
-        return 'unassigned'
-    identities = db.execute(
-        'SELECT i.* FROM organizer_identities i JOIN users u ON u.id=i.user_id '
-        'WHERE i.organization_key=? AND i.revoked_at IS NULL AND u.banned=0 AND u.deleted_at IS NULL',
-        (topic['organization_key'],),
-    )
-    return 'maintained' if any(identity_active(row) for row in identities) else 'unmaintained'
 
 
 def record(db, actor, action, detail, *, topic_id=None, user_id=None):

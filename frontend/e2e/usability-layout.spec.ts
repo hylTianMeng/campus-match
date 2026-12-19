@@ -16,11 +16,14 @@ test('long topic names and tablet admin navigation stay inside the viewport', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(741);
 
   const name = 'InterdisciplinaryCampusAccessibility'.repeat(2) + Date.now();
-  const response = await page.request.post('/api/topics', { data: { name, category: '公益实践' } });
+  const response = await page.request.post('/api/posts', { data: {
+    topic_name: name, category: '公益实践', title: '布局测试招募', description: '测试长主题名称',
+    deadline: new Date(Date.now() + 7 * 86400000).toISOString(), roles: [],
+  } });
   expect(response.ok()).toBeTruthy();
-  const topic = await response.json();
+  const { topic_id: topicId } = await response.json();
   await page.setViewportSize({ width: 320, height: 780 });
-  await page.goto('/#/topic/' + topic.id);
+  await page.goto('/#/topic/' + topicId);
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: '公益实践专区', exact: true })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

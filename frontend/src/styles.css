@@ -3922,8 +3922,51 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .topic-claim-status { margin: 18px 0; }
 .organizer-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+.organizer-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 840px) {
+  .organizer-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 741px) {
+  .topbar:not(.organizer-topbar) {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  }
+  .topbar:not(.organizer-topbar) .brand { justify-self: start; }
+  .topbar:not(.organizer-topbar) .account { justify-self: end; }
+}
+.topic-period-selects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.topic-merge-picker summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.topic-merge-picker fieldset {
+  max-height: 270px;
+  overflow-y: auto;
+  margin: 4px 0 0;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.topic-merge-picker label {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 8px 0;
+}
+.topic-merge-picker input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--p);
 }
 #my-organizations { margin-bottom: 12px; }
 .organizer-card { margin-bottom: 0; overflow-wrap: anywhere; }
