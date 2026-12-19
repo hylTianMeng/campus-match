@@ -63,10 +63,8 @@ export function Home() {
   const [searchText, setSearchText] = useState('');
   const [highFiving, setHighFiving] = useState(false);
   const publishNavigationTimer = useRef<number | null>(null);
-  const listings = useData<Post[]>('/posts?sort=latest&limit=9');
-  const posts = listings.data ?? [];
-  const newPosts = posts.slice(0, 6);
-  const hotPreviewPosts = posts.length > 6 ? posts.slice(6, 9) : posts.slice(0, 3);
+  const listings = useData<Post[]>('/posts?sort=latest&limit=6');
+  const newPosts = listings.data ?? [];
 
   useEffect(() => () => {
     if (publishNavigationTimer.current !== null) {
@@ -145,7 +143,7 @@ export function Home() {
 
       <section className="home-section home-recruitments" aria-labelledby="home-new-title">
         <div className="sectionline home-sectionline">
-          <h2 id="home-new-title">全新招募</h2>
+          <h2 id="home-new-title">最新招募</h2>
           <Link className="link home-section-link" to="/discover">查看全部 <span aria-hidden="true">→</span></Link>
         </div>
         <LoadState {...listings} retry={listings.refresh} />
@@ -157,19 +155,6 @@ export function Home() {
         {!!newPosts.length && (
           <div className="grid">
             {newPosts.map((post) => <PostCard key={post.id} post={post} showDeadline={false} />)}
-          </div>
-        )}
-      </section>
-
-      <section className="home-section home-hot-preview" aria-labelledby="home-hot-title">
-        <div className="sectionline home-sectionline">
-          <h2 id="home-hot-title">近期最热</h2>
-        </div>
-        <p className="home-hot-note">榜单预览 · 暂未接入热度排序</p>
-        {!listings.loading && !listings.error && hotPreviewPosts.length === 0 && <Empty title="暂无可展示的招募" />}
-        {!!hotPreviewPosts.length && (
-          <div className="grid">
-            {hotPreviewPosts.map((post) => <PostCard key={'hot-' + post.id} post={post} showDeadline={false} />)}
           </div>
         )}
       </section>

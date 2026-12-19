@@ -181,8 +181,8 @@ export function Detail() {
       <div className="columns">
         <section>
           <div className="panel detail-intro" data-category={post.category}>
-            <div className="between">
-              <Tags values={[post.category, ...post.tags]} />
+            <div className="detail-status">
+              <span className="post-category">{post.category}</span>
               <Badge color={takenDown ? 'red' : ended ? 'gray' : 'green'}>
                 {takenDown ? '已下架' : ended
                   ? '已结束 · ' +
@@ -195,18 +195,17 @@ export function Detail() {
             <h1 className="title">{post.title}</h1>
             {post.interaction_paused && <div className="notice warn">该招募当前暂停申请与审核，历史记录保留。</div>}
             {post.topic_id && post.topic_name && (
-              <p className="small"><Link className="link" to={'/topic/' + post.topic_id}>{post.topic_name}{post.topic_period ? ` · ${post.topic_period}` : ''}</Link></p>
+              <Link className="link detail-topic" to={'/topic/' + post.topic_id}>{post.topic_name}{post.topic_period ? ` · ${post.topic_period}` : ''}</Link>
             )}
-            <p className="small">
-              发布于 {date(post.created_at)} · 截止 {date(post.deadline)}
-            </p>
-            {post.updated_at !== post.created_at && (
-              <p className="small">更新于 {date(post.updated_at)}</p>
-            )}
-            <p className="small" style={{ marginTop: 8 }}>
-              活动安排：{post.event_time ? date(post.event_time) : '时间待定'} /{' '}
-              {post.place || '地点待定'}
-            </p>
+            <dl className="detail-facts">
+              <div><dt>截止时间</dt><dd>{date(post.deadline)}</dd></div>
+              <div><dt>发布时间</dt><dd>{date(post.created_at)}</dd></div>
+              {post.updated_at !== post.created_at && (
+                <div><dt>更新时间</dt><dd>{date(post.updated_at)}</dd></div>
+              )}
+              <div><dt>活动安排</dt><dd>{post.event_time ? date(post.event_time) : '时间待定'} · {post.place || '地点待定'}</dd></div>
+            </dl>
+            {!!post.tags.length && <Tags values={post.tags} />}
             {ended && (
               <div className="notice warn">
                 {takenDown ? '该招募已被管理员下架。' : '招募已结束，录取结果已锁定。'}
@@ -297,19 +296,17 @@ export function Detail() {
           )}
         </section>
         <aside>
-          <div className="panel">
-            <div className="actions">
-              <Avatar name={post.owner.name} url={post.owner.avatar_url} className="lg" />
+          <div className="panel detail-author">
+            <div className="detail-author-heading">
+              <Avatar name={post.owner.name} url={post.owner.avatar_url} />
               <div>
                 <h3>{post.owner.name}</h3>
                 <p className="small">
-                  {post.owner.dept ? post.owner.dept + ' · ' + post.owner.year : '发布者'}
+                  {[post.owner.dept, post.owner.year].filter(Boolean).join(' · ') || '发布者'}
                 </p>
               </div>
             </div>
-            <p className="small" style={{ margin: '18px 0' }}>
-              {post.owner.bio}
-            </p>
+            {post.owner.bio && <p>{post.owner.bio}</p>}
             <div className="actions">
               <Link className="btn secondary" to={'/person/' + post.owner_id}>
                 查看主页

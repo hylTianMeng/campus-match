@@ -69,7 +69,7 @@ export function PostCard({
         {showDeadline && post.status === 'open' && days <= 7 && (
           <Badge color={days <= 1 ? 'red' : 'amber'}>不足 {Math.max(1, days)} 天截止</Badge>
         )}
-        {post.place || '地点待定'}
+        <span className="post-place">{post.place || '地点待定'}</span>
       </div>
       <div className="cardfoot">
         <span className="card-author">

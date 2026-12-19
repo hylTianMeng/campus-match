@@ -110,11 +110,12 @@ function RequestStatus({ status }: { status: string }) {
 }
 
 function IdentityEvidence({ request }: { request: IdentityRequest }) {
+  if (!request.proof_url && !request.filename) return null;
   return (
     <div className="actions">
-      {request.proof_url && <a href={request.proof_url} target="_blank" rel="noreferrer">查看证明链接</a>}
+      {request.proof_url && <a className="link" href={request.proof_url} target="_blank" rel="noreferrer">查看证明链接</a>}
       {request.filename && (
-        <a href={'/api/organizer/requests/' + request.id + '/proof'}>下载证明：{request.filename}</a>
+        <a className="link" href={'/api/organizer/requests/' + request.id + '/proof'}>下载证明：{request.filename}</a>
       )}
     </div>
   );
@@ -226,17 +227,21 @@ export function Organizers() {
                         {identity.revoked_at ? '已撤销' : identity.active ? '有效' : '已到期'}
                       </Badge>
                     </div>
-                    <p className="small muted">组织编号 #{identity.organization_id}</p>
-                    <p className="small muted">有效期至 {new Date(identity.expires_at).toLocaleDateString('zh-CN')}</p>
+                    <div className="organizer-meta small muted">
+                      <span>组织编号 #{identity.organization_id}</span>
+                      <span>有效期至 {new Date(identity.expires_at).toLocaleDateString('zh-CN')}</span>
+                    </div>
                     {identity.active && (
                       <>
                         {topics.length ? (
                           <ul className="organizer-topic-list">
                             {topics.map((topic) => (
                               <li key={topic.id}>
-                                <Link to={'/topic/' + topic.id}>{topic.name}</Link>
-                                <span className="small muted">{[topic.category, topic.period, topic.status === 'archived' && '已归档'].filter(Boolean).join(' · ')}</span>
-                                <TopicBadge topic={topic} showOrganization={false} />
+                                <Link className="organizer-topic-name" to={'/topic/' + topic.id}>{topic.name}</Link>
+                                <div className="organizer-meta small muted">
+                                  <span>{[topic.category, topic.period, topic.status === 'archived' && '已归档'].filter(Boolean).join(' · ')}</span>
+                                  <TopicBadge topic={topic} showOrganization={false} />
+                                </div>
                                 {topic.status === 'active' && (
                                   <div className="actions">
                                     <button className="link" onClick={() => setEditing(topic)}>编辑资料</button>
@@ -246,9 +251,9 @@ export function Organizers() {
                               </li>
                             ))}
                           </ul>
-                        ) : <p className="muted">该组织暂时没有主题。</p>}
-                        <div className="actions">
-                          <button className="btn secondary" onClick={() => setCreatingFor(identity)}>创建官方主题</button>
+                        ) : <p className="organizer-topic-empty">该组织暂时没有主题。</p>}
+                        <div className="actions organizer-card-actions">
+                          <button className="btn" onClick={() => setCreatingFor(identity)}>创建官方主题</button>
                           <button className="btn secondary" onClick={() => setClaimingFor(identity)}>接管平台认证主题</button>
                         </div>
                       </>
@@ -772,10 +777,12 @@ export function OrganizerAdmin() {
       {view !== 'identities' && !!requests.length && <section className="panel">
         <h2>身份申请</h2>
         {requests.map((r) => (
-          <article key={r.id} className="notice">
-            <h3>
-              {r.user_name} · {r.organization} · {statusText[r.status]}
-            </h3>
+          <article key={r.id} className="organizer-review-item">
+            <div className="organizer-review-heading">
+              <h3>{r.organization}</h3>
+              <RequestStatus status={r.status} />
+            </div>
+            <p className="small muted">申请人：{r.user_name}</p>
             {!!r.new_organization && <p className="small muted">申请登记独立的同名组织</p>}
             {r.organization_id && <p className="small muted">组织编号 #{r.organization_id}</p>}
             <p>{r.statement}</p>
@@ -877,8 +884,8 @@ export function OrganizerAdmin() {
             </div>
             <div className="organizer-grid">
               {group.map((claim) => (
-                <article className="notice organizer-claim-card" key={claim.id}>
-                  <div className="between organizer-card-heading">
+                <article className="organizer-review-item" key={claim.id}>
+                  <div className="organizer-review-heading">
                     <h4>{claim.organization}</h4>
                     <RequestStatus status={claim.status} />
                   </div>
@@ -905,10 +912,11 @@ export function OrganizerAdmin() {
       {view !== 'identities' && !!merges.length && <section className="panel">
         <h2>主题合并申请</h2>
         {merges.map((r) => (
-          <article className="notice" key={r.id}>
-            <h3>
-              {r.user_name} · {statusText[r.status]}
-            </h3>
+          <article className="organizer-review-item" key={r.id}>
+            <div className="organizer-review-heading">
+              <h3>{r.user_name}</h3>
+              <RequestStatus status={r.status} />
+            </div>
             <p>
               <MergeLinks request={r} />
             </p>
