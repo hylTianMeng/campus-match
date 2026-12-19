@@ -57,7 +57,9 @@ export function Admin() {
     <LoadingGate ready={ready}>
       <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。" />
       <form
-        className="search"
+        className="panel admin-user-search"
+        role="search"
+        aria-label="筛选用户"
         onSubmit={(e) => {
           e.preventDefault();
           setQuery(q);
@@ -79,8 +81,8 @@ export function Admin() {
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty title="没有符合条件的用户" />}
       {Boolean(data.data?.length) && (
-        <div className="panel" style={{ overflowX: 'auto' }}>
-          <table>
+        <div className="panel admin-user-results">
+          <table aria-label="用户列表">
             <thead>
               <tr>
                 <th>ID</th>

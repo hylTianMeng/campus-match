@@ -110,7 +110,7 @@ test('zone sort keeps previous recruitments while loading', async ({ page }) => 
 
 test('home renders at once when data is ready and shows a skeleton only when slow', async ({ page }) => {
   await login(page, 'chen');
-  await slowDown(page, '**/api/posts?sort=latest&limit=9', 800);
+  await slowDown(page, '**/api/posts?sort=latest&limit=6', 800);
   await page.goto('/#/');
   // 加载阈值内不渲染半成品首页（标题/搜索区先出现，招募列表随后弹入）。
   await page.waitForTimeout(120);

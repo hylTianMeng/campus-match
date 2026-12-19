@@ -172,7 +172,7 @@ export function PersonalLayout() {
             {title}
           </NavLink>
         ))}
-        {user?.is_admin && <NavLink to="/admin">后台管理</NavLink>}
+        {user?.is_admin && <NavLink className="sidemenu-admin" to="/admin">后台管理</NavLink>}
       </nav>
       <section>
         <Outlet />

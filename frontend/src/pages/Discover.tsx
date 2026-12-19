@@ -351,11 +351,10 @@ function DiscoverShell({
 function DiscoverZoneCard({ category, to }: { category: string; to: string }) {
   return (
     <Link className="discover-zone-card" data-category={category} to={to}>
-      <span className="discover-zone-card-eyebrow">继续探索</span>
       <span className={'discover-zone-card-art zone-entry-art zone-art-' + zoneArtByCategory[category]} aria-hidden="true" />
       <div className="discover-zone-card-copy">
-        <h3>走进{category}专区</h3>
-        <p>浏览相关主题和招募信息，发现更多组队机会。</p>
+        <h3>{category}专区</h3>
+        <p>浏览相关主题和招募。</p>
       </div>
       <span className="discover-zone-card-action">探索{category}专区 <span aria-hidden="true">↗</span></span>
     </Link>
