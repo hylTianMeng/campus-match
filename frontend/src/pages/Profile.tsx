@@ -292,7 +292,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               </label>
             ))}
             <p className="small muted">
-              申请记录及申请补充资料始终保持私有。主动添加到个人主页的网页和附件会向同学展示。
+              申请记录及申请补充资料不会在个人主页公开。已保存的网页链接和附件会显示在对外主页。
             </p>
           </>
         ) : (
@@ -314,7 +314,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             <section className="panel profile-edit-section profile-edit-about">
               <h2>个人介绍</h2>
               <Field label="个人简介">
-                <textarea rows={4} placeholder="例如：正在探索人机交互，希望和不同专业的伙伴一起完成有意思的项目。"
+                <textarea rows={4} placeholder="简要介绍你的专业方向、技能或项目经验。"
                   value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
               </Field>
               <Combobox
@@ -366,7 +366,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               <span className="profile-save-dot" />
               <div>
                 <strong>{isDirty ? '有未保存的更改' : '资料已保存'}</strong>
-                <p>{isDirty ? '保存后才会更新到你的对外主页。' : '你的对外主页与已保存资料保持一致。'}</p>
+                <p>{isDirty ? '保存后，修改内容将更新至对外主页。' : '当前资料与对外主页一致。'}</p>
               </div>
             </div>
             <div className="actions">
