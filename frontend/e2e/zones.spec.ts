@@ -50,9 +50,9 @@ test('course zone shows public recruitment without a topic', async ({ page }) =>
     const category = params.get('category') ?? '';
     expect(params.get('public_only')).toBe('true');
     expect(params.get('unthemed_only')).toBe('true');
-    return route.fulfill({ json: [
+    return route.fulfill({ json: { total: 1, open_positions: 3, items: [
       makePost(1, category, `${category}无主题招募`, '2026-12-04T10:00:00Z', '2026-12-20T10:00:00Z'),
-    ] });
+    ] } });
   });
 
   await page.goto('/#/zone/course-projects');
@@ -71,7 +71,7 @@ test('competition topics stay above a single recruitment list when sorting', asy
   await page.route('**/api/topics?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
     expect(params.get('public_only')).toBe('true');
-    if (params.get('for_posting') === 'true') return route.fulfill({ json: topics });
+    if (params.get('activity') === 'true') return route.fulfill({ json: topics });
     expect(params.get('period')).toBe('week');
     return route.fulfill({ json: [{ ...topics[1], recruitment_count: 1, open_positions: 1 }] });
   });
@@ -99,7 +99,8 @@ test('competition topics stay above a single recruitment list when sorting', asy
   expect(await directory.evaluate((element) =>
     Boolean(element.compareDocumentPosition(document.querySelector('#competition-recruitment')!) & Node.DOCUMENT_POSITION_FOLLOWING),
   )).toBeTruthy();
-  await page.getByLabel('主题排序').selectOption('heat');
+  await page.getByRole('combobox', { name: '主题排序' }).click();
+  await page.getByRole('option', { name: '近 7 天热度' }).click();
   await expect(cards).toHaveText(['校园创意赛', '新工科创新赛', '下届数据挑战赛']);
   await expect(directory.getByText('2 条正在招募')).toBeVisible();
   await expect(directory.getByText('剩余 3 个名额')).toBeVisible();
@@ -107,7 +108,8 @@ test('competition topics stay above a single recruitment list when sorting', asy
   await expect(recruitment.getByRole('heading', { level: 2 })).toBeFocused();
   await recruitment.getByRole('button', { name: '下一页' }).click();
   await expect(recruitment.getByRole('heading', { name: '下一页的招募' })).toBeVisible();
-  await page.getByLabel('招募排序').selectOption('deadline');
+  await page.getByRole('combobox', { name: '招募排序' }).click();
+  await page.getByRole('option', { name: '即将截止' }).click();
   await expect(recruitment.getByRole('heading', { level: 3 })).toHaveText(['独立竞赛招募', '已关联赛事的招募']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
@@ -115,19 +117,28 @@ test('competition topics stay above a single recruitment list when sorting', asy
 test('three category zones browse public posts, summarize demand and share navigation', async ({
   page,
 }) => {
-  const requests: { category: string; publicOnly: string | null; includeTotal: boolean }[] = [];
+  const requests: { category: string; publicOnly: string | null; includeTotal: boolean; includeOpenPositions: boolean }[] = [];
+  await page.route('**/api/topics?*', route => route.fulfill({ json: [] }));
+  await page.route('**/api/categories', route => route.fulfill({ json: categories }));
+  await page.route('**/api/post-tags', route => route.fulfill({ json: [] }));
   await page.route('**/api/posts?*', async (route) => {
     const url = new URL(route.request().url());
     const category = url.searchParams.get('category') ?? '';
     const sort = url.searchParams.get('sort') ?? 'latest';
     const includeTotal = url.searchParams.get('include_total') === 'true';
-    requests.push({ category, publicOnly: url.searchParams.get('public_only'), includeTotal });
+    requests.push({
+      category, publicOnly: url.searchParams.get('public_only'), includeTotal,
+      includeOpenPositions: url.searchParams.get('include_open_positions') === 'true',
+    });
     const posts = [
       makePost(1, category, '最新发布招募', '2026-12-04T10:00:00Z', '2026-12-20T10:00:00Z'),
       makePost(2, category, '即将截止招募', '2026-12-03T10:00:00Z', '2026-12-10T10:00:00Z'),
     ];
     const items = category === '兴趣活动' ? [] : sort === 'deadline' ? posts.slice().reverse() : posts;
-    await route.fulfill({ json: includeTotal ? { items, total: items.length } : items });
+    const openPositions = items.reduce((total, post) => total + post.roles.reduce(
+      (sum, role) => sum + (role.accepting ? Math.max(role.capacity - role.accepted, 0) : 0), 0,
+    ), 0);
+    await route.fulfill({ json: includeTotal ? { items, total: items.length, open_positions: openPositions } : items });
   });
 
   await page.goto('/#/zone/academic-research');
@@ -136,7 +147,11 @@ test('three category zones browse public posts, summarize demand and share navig
   await expect(page.locator('.zone-demand-item strong').nth(1)).toHaveText('3');
   const cards = page.locator('.grid article.card h3');
   await expect(cards.nth(0)).toContainText('最新发布招募');
-  await page.getByLabel('招募排序').selectOption('deadline');
+  const sort = page.getByRole('combobox', { name: '招募排序' });
+  await sort.click();
+  await sort.press('ArrowDown');
+  await sort.press('Enter');
+  await expect(sort).toHaveText('即将截止');
   await expect(cards.nth(0)).toContainText('即将截止招募');
 
   const navigation = page.getByRole('navigation', { name: '五大分区导航' });
@@ -147,6 +162,7 @@ test('three category zones browse public posts, summarize demand and share navig
     await navigation.getByRole('link', { name: label }).click();
     await expect(page).toHaveURL(new RegExp(`#\\/zone\\/${path}$`));
     await expect(page.getByRole('heading', { name: `${label}专区` })).toBeVisible();
+    await expect(sort).toBeVisible();
     if (label === '兴趣活动') {
       await expect(page.locator('.zone-demand-item strong').nth(0)).toHaveText('0');
       await expect(page.getByText('暂时没有兴趣活动招募')).toBeVisible();
@@ -156,8 +172,11 @@ test('three category zones browse public posts, summarize demand and share navig
   }
 
   await navigation.getByRole('link', { name: '全部招募' }).click();
+  await expect(page).toHaveURL(/#\/discover$/);
   await expect(page.getByRole('heading', { name: '全部招募' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '公益实践', exact: true })).toHaveAttribute(
+  await page.getByRole('button', { name: /^筛选/ }).click();
+  const categoriesFilter = page.getByRole('group', { name: '招募分区' });
+  await expect(categoriesFilter.getByRole('button', { name: '全部', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -167,11 +186,13 @@ test('three category zones browse public posts, summarize demand and share navig
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBeTruthy();
 
-  const zoneRequests = requests.filter((request) => !request.includeTotal);
+  const zoneRequests = requests.filter((request) => request.includeOpenPositions);
   expect(zoneRequests.length).toBeGreaterThanOrEqual(4);
   expect(zoneRequests.every((request) => categories.includes(request.category))).toBeTruthy();
   expect(zoneRequests.every((request) => request.publicOnly === 'true')).toBeTruthy();
+  expect(zoneRequests.every((request) => request.includeTotal)).toBeTruthy();
   expect(
-    requests.some((request) => request.category === '公益实践' && request.includeTotal && request.publicOnly === 'true'),
+    requests.some((request) => request.category === '' && request.includeTotal
+      && !request.includeOpenPositions && request.publicOnly === 'true'),
   ).toBeTruthy();
 });

@@ -156,6 +156,7 @@ class PostEdit(Input):
     topic_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     topic_period: Optional[str] = Field(default=None, min_length=1, max_length=60)
     topic_description: str = Field(default='', max_length=10000)
+    topic_resources: List[ResourceItem] = Field(default_factory=list, max_length=10)
     deadline: Optional[datetime] = None
     event_time: Optional[str] = Field(default=None, max_length=80)
     roles: Optional[List[RoleEdit]] = Field(default=None, max_length=20)
@@ -201,12 +202,31 @@ class TopicMerge(Input):
     target_topic_id: int = Field(gt=0)
 
 
+class TopicBatchMerge(TopicMerge):
+    source_ids: List[int] = Field(min_length=1)
+
+
 class TopicArchive(Input):
     archived: bool
 
 
 class TopicPeriodEdit(Input):
     period: str = Field(min_length=1, max_length=60)
+
+
+class TopicAdminEdit(Input):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    category: Optional[Literal['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践']] = None
+    period: Optional[str] = Field(default=None, max_length=60)
+    description: Optional[str] = Field(default=None, max_length=10000)
+
+
+class TopicAdminCreate(Input):
+    category: Literal['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践']
+    name: str = Field(min_length=1, max_length=100)
+    period: str = Field(default="", max_length=60)
+    description: str = Field(default="", max_length=10000)
+    official_url: str = Field(default="", max_length=1000)
 
 
 class ApplicationCreate(Input):
@@ -259,14 +279,11 @@ class Reason(Input):
 
 
 class ReportCreate(Reason):
-    target_type: Literal["post", "user", "message", "chat_message"]
+    target_type: Literal["post", "message", "chat_message"]
     target_id: int = Field(gt=0)
+    subject_user_id: Optional[int] = Field(default=None, gt=0)
+    subject_message_id: Optional[int] = Field(default=None, gt=0)
 
 
 class ReportDecision(Reason):
     action: Literal["dismiss", "resolve", "ban", "take-down"]
-
-
-class ConversationAccess(Reason):
-    first_user_id: int = Field(gt=0)
-    second_user_id: int = Field(gt=0)

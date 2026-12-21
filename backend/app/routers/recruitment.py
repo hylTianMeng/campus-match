@@ -6,7 +6,7 @@ from fastapi.responses import Response
 from ..db import write_db, get_db_readonly, now, notify
 from ..auth import optional_user, current_user, student, avatar_url
 from ..schemas import ROLE_OPTIONS, PostCreate, PostEdit, ApplicationCreate, Decision, ApplicationBan, Draft, AttachmentUpload
-from ..services import academic_mismatch, require_post, require_owner, require_open, post_view, post_views, decide, legacy_attachment, transition
+from ..services import OPEN_POSITIONS_BY_POST, academic_mismatch, require_post, require_owner, require_open, post_view, post_views, decide, legacy_attachment, transition
 
 from ..attachments import attachment_response, decode_attachment
 from ..governance import require_visible, require_interaction, blocked
@@ -58,6 +58,58 @@ def validate_attachments(db, extras, user, post_id=None, legacy_id=None):
     for attachment_id in ids:
         attachment_for_post(db, attachment_id, user, post_id)
     return ids
+
+
+def copy_draft_attachment(db, table, attachment_id, owner_id, *, attached_only=False):
+    columns = "owner_id,filename,content"
+    if table == "attachments":
+        columns += ",content_type"
+    source = " AND post_id IS NOT NULL" if table == "attachments" else " AND topic_id IS NOT NULL"
+    cursor = db.execute(
+        f"INSERT INTO {table}({columns},created_at) "
+        f"SELECT {columns},? FROM {table} WHERE id=? AND owner_id=?" + (source if attached_only else ""),
+        (now(), attachment_id, owner_id),
+    )
+    return cursor.lastrowid if cursor.rowcount == 1 else None
+
+
+def draft_attachment_items(payload):
+    extras = payload.get("extras")
+    for table, entries in (
+        ("attachments", extras.get("items") if isinstance(extras, dict) else None),
+        ("topic_attachments", payload.get("topic_resources")),
+    ):
+        if isinstance(entries, list):
+            for item in entries:
+                if isinstance(item, dict) and item.get("type") == "attachment":
+                    yield table, item
+    yield "attachments", payload
+
+
+def restore_shared_draft_attachments(db, data, payload, owner_id):
+    # Drafts copied by older releases may still reference a file already published by another copy.
+    draft_ids = {
+        (table, item["attachment_id"])
+        for table, item in draft_attachment_items(payload)
+        if type(item.get("attachment_id")) is int
+    }
+    copies = {}
+
+    def restore(table, item):
+        key = (table, item.attachment_id)
+        if key in draft_ids:
+            if key not in copies:
+                copies[key] = copy_draft_attachment(db, *key, owner_id, attached_only=True)
+            if copies[key] is not None:
+                item.attachment_id = copies[key]
+
+    for item in data.extras.items:
+        if item.type == "attachment":
+            restore("attachments", item)
+    for item in data.topic_resources:
+        if item.type == "attachment":
+            restore("topic_attachments", item)
+    restore("attachments", data)
 
 
 @router.post("/attachments", status_code=201)
@@ -242,6 +294,7 @@ def posts(
     limit: int = Query(100, ge=1, le=100),
     offset: int = Query(0, ge=0),
     include_total: bool = False,
+    include_open_positions: bool = False,
     fuzzy: bool = False,
     unthemed_only: bool = False,
     user=Depends(optional_user),
@@ -273,6 +326,12 @@ def posts(
     if include_total:
         total = db.execute(matches + "SELECT count(*) FROM matches", params).fetchone()[0]
         result = {"items": items, "total": total}
+        if include_open_positions:
+            result["open_positions"] = db.execute(
+                matches + "SELECT coalesce(sum(r.vacancies),0) FROM matches m "
+                f"JOIN ({OPEN_POSITIONS_BY_POST}) r ON r.post_id=m.id",
+                params,
+            ).fetchone()[0]
         if suggestion and total == 0 and offset == 0:
             result["spelling_suggestion"] = suggestion
         return result
@@ -301,18 +360,17 @@ def create(data: PostCreate, user=Depends(student), db=write_db):
         "SELECT 1 FROM categories WHERE name=?", (data.category,)
     ).fetchone():
         raise HTTPException(422, "请选择系统分类")
-    if (
-        data.draft_id is not None
-        and not db.execute(
-            "SELECT 1 FROM drafts WHERE id=? AND user_id=?", (data.draft_id, user["id"])
-        ).fetchone()
-    ):
-        raise HTTPException(404, "草稿不存在")
+    if data.draft_id is not None:
+        draft = db.execute("SELECT payload FROM drafts WHERE id=? AND user_id=?", (data.draft_id, user["id"])).fetchone()
+        if not draft:
+            raise HTTPException(404, "草稿不存在")
+        restore_shared_draft_attachments(db, data, json.loads(draft["payload"]), user["id"])
     attachment_ids = validate_attachments(db, data.extras, user, legacy_id=data.attachment_id)
     topic_id = resolve_post_topic(
         db, data.category, topic_id=data.topic_id, name=data.topic_name,
         period=data.topic_period, creator_id=user["id"],
         description=data.topic_description,
+        resources=data.topic_resources,
     )
     created_at = now()
     post_id = db.execute(
@@ -361,7 +419,7 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=write_db):
     require_owner(post, user)
     require_interaction(db, post)
     fields = data.model_fields_set
-    topic_edit = bool({"topic_id", "topic_name", "topic_period"} & fields)
+    topic_edit = bool({"topic_id", "topic_name", "topic_period"} & fields or data.topic_resources)
     place = data.place if "place" in fields else post["place"]
     tags = data.tags if "tags" in fields else json.loads(post["tags"])
     extras = data.extras if "extras" in fields else json.loads(post["extras"])
@@ -390,12 +448,12 @@ def edit(post_id: int, data: PostEdit, user=Depends(student), db=write_db):
     if data.category is not None and not db.execute("SELECT 1 FROM categories WHERE name=?", (data.category,)).fetchone():
         raise HTTPException(422, "请选择系统类别")
     next_category = data.category if data.category is not None else post["category"]
-    topic_fields = {"topic_id", "topic_name", "topic_period"} & fields
-    if topic_fields:
+    if topic_edit:
         topic_id = resolve_post_topic(
             db, next_category, topic_id=data.topic_id, name=data.topic_name,
             period=data.topic_period, creator_id=user["id"],
             description=data.topic_description,
+            resources=data.topic_resources,
             allow_archived=data.topic_id is not None and data.topic_id == post["topic_id"],
         )
     elif next_category != post["category"]:
@@ -563,7 +621,20 @@ def duplicate_draft(draft_id: int, user=Depends(student), db=write_db):
         raise HTTPException(404, "草稿不存在")
     payload = json.loads(row["payload"])
     title = payload.get("title") or ""
-    payload["title"] = (title + "（副本）") if title.strip() else "未命名招募（副本）"
+    suffix = "（副本）"
+    payload["title"] = (title.strip()[:160 - len(suffix)] or "未命名招募") + suffix
+    copies = {}
+    for table, item in draft_attachment_items(payload):
+        attachment_id = item.get("attachment_id")
+        if type(attachment_id) is not int:
+            continue
+        key = (table, attachment_id)
+        if key not in copies:
+            copies[key] = copy_draft_attachment(db, table, attachment_id, user["id"])
+        item["attachment_id"] = copies[key]
+        if copies[key] is None:
+            item.pop("filename", None)
+            item.pop("attachment_name", None)
     new_id = db.execute(
         "INSERT INTO drafts(user_id,payload,updated_at) VALUES(?,?,?)",
         (user["id"], json.dumps(payload, ensure_ascii=False), now()),
@@ -594,12 +665,10 @@ def end(post_id: int, user=Depends(student), db=write_db):
 
 @router.get("/me/posts")
 def mine(user=Depends(current_user), db=Depends(get_db_readonly)):
-    return [
-        post_view(db, p, user)
-        for p in db.execute(
-            "SELECT * FROM posts WHERE owner_id=? ORDER BY id DESC", (user["id"],)
-        )
-    ]
+    posts = db.execute(
+        "SELECT * FROM posts WHERE owner_id=? ORDER BY id DESC", (user["id"],)
+    ).fetchall()
+    return post_views(db, posts, user)
 
 
 @router.post("/posts/{post_id}/applications", status_code=201)

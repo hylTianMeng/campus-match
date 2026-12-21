@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useData, write } from '../api';
 import { useSession } from '../context';
+import type { CommonChat, Person, Post } from '../types';
 import { ErrorNote, Field, Modal } from './ui';
 
 type BlockInfo = { blocked_by_me: boolean; can_block: boolean };
@@ -10,12 +11,16 @@ const blockInfoCache = new Map<number, BlockInfo>();
 export function ReportButton({
   type,
   targetId,
+  subjectUserId,
+  subjectMessageId,
   triggerClassName,
   onOpen,
   onClosed,
 }: {
-  type: 'post' | 'user' | 'message' | 'chat_message';
+  type: 'post' | 'message' | 'chat_message';
   targetId: number;
+  subjectUserId?: number;
+  subjectMessageId?: number;
   triggerClassName?: string;
   onOpen?: () => void;
   onClosed?: () => void;
@@ -54,7 +59,13 @@ export function ReportButton({
               setBusy(true);
               setError('');
               try {
-                await write('/reports', 'POST', { target_type: type, target_id: targetId, reason });
+                await write('/reports', 'POST', {
+                  target_type: type,
+                  target_id: targetId,
+                  subject_user_id: subjectUserId,
+                  subject_message_id: subjectMessageId,
+                  reason,
+                });
                 setReason('');
                 toast('举报已提交，可在我的举报查看进展');
                 close();
@@ -78,6 +89,182 @@ export function ReportButton({
               提交举报
             </button>
           </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/** 主页举报三步向导：先选类型，再选具体目标，最后填写理由。 */
+export function PersonReportButton({
+  person,
+  posts,
+  commonChats,
+}: {
+  person: Person;
+  posts: Post[];
+  commonChats: CommonChat[];
+}) {
+  const { user, toast } = useSession();
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<'type' | 'form'>('type');
+  const [type, setType] = useState<'post' | 'message' | 'chat_message'>('post');
+  const [postId, setPostId] = useState<number>();
+  const [chatId, setChatId] = useState<number>();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!user?.verified || user.banned || person.id === user.id) return null;
+
+  const canProceed =
+    type === 'message' || (type === 'post' && !!postId) || (type === 'chat_message' && !!chatId);
+
+  const payload = () => {
+    if (type === 'post') {
+      return { target_type: 'post', target_id: postId!, reason };
+    }
+    if (type === 'message') {
+      return { target_type: 'message', target_id: person.id, reason };
+    }
+    return {
+      target_type: 'chat_message',
+      target_id: chatId!,
+      subject_user_id: person.id,
+      reason,
+    };
+  };
+
+  const openWizard = () => {
+    setOpen(true);
+    setStep('type');
+    setType('post');
+    setPostId(undefined);
+    setChatId(undefined);
+    setReason('');
+    setError('');
+  };
+
+  return (
+    <>
+      <button type="button" className="link" onClick={openWizard}>
+        举报
+      </button>
+      {open && (
+        <Modal title="举报" onClose={() => !busy && setOpen(false)}>
+          {step === 'type' ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!canProceed) return;
+                setStep('form');
+              }}
+            >
+              <Field label="举报类型">
+                <select
+                  value={type}
+                  onChange={(e) =>
+                    setType(e.target.value as 'post' | 'message' | 'chat_message')
+                  }
+                >
+                  <option value="post" disabled={!posts.length}>
+                    招募
+                  </option>
+                  <option value="message">消息（私信）</option>
+                  <option value="chat_message" disabled={!commonChats.length}>
+                    群聊
+                  </option>
+                </select>
+              </Field>
+              {type === 'post' && (
+                <Field label="选择招募">
+                  <select
+                    value={postId ?? ''}
+                    onChange={(e) => setPostId(Number(e.target.value))}
+                    required
+                  >
+                    <option value="" disabled>
+                      选择对方发布的招募
+                    </option>
+                    {posts.map((post) => (
+                      <option key={post.id} value={post.id}>
+                        {post.title}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              {type === 'message' && (
+                <p style={{ margin: '16px 0' }}>举报你与「{person.name}」的整个私信会话。</p>
+              )}
+              {type === 'chat_message' && (
+                <Field label="选择群聊">
+                  <select
+                    value={chatId ?? ''}
+                    onChange={(e) => setChatId(Number(e.target.value))}
+                    required
+                  >
+                    <option value="" disabled>
+                      选择共同所在群聊
+                    </option>
+                    {commonChats.map((chat) => (
+                      <option key={chat.chat_id} value={chat.chat_id}>
+                        {chat.title}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              <div className="actions" style={{ marginTop: 16 }}>
+                <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+                  取消
+                </button>
+                <button className="btn" disabled={!canProceed}>
+                  下一步
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy(true);
+                setError('');
+                try {
+                  await write('/reports', 'POST', payload());
+                  toast('举报已提交，可在我的举报查看进展');
+                  setOpen(false);
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <p style={{ margin: '16px 0' }}>举报将交由管理员人工核实。请说明具体问题。</p>
+              <Field label="举报理由">
+                <textarea
+                  required
+                  maxLength={1000}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </Field>
+              <ErrorNote error={error} />
+              <div className="actions" style={{ marginTop: 16 }}>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setStep('type')}
+                  disabled={busy}
+                >
+                  返回
+                </button>
+                <button className="btn" disabled={busy}>
+                  提交举报
+                </button>
+              </div>
+            </form>
+          )}
         </Modal>
       )}
     </>

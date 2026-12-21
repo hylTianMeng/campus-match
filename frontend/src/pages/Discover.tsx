@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, useData } from '../api';
 import type { Post, SearchSuggestion } from '../types';
 import { RecruitmentSearch } from '../components/RecruitmentSearch';
+import { SortControl } from '../components/SortControl';
 import { PostCard } from '../components/PostCard';
 import { Header, Empty, LoadState, Skeleton } from '../components/ui';
 import { orderCategories } from '../categoryOrder';
@@ -164,12 +165,18 @@ export function Discover() {
         >
           <button
             type="button"
-            className="btn secondary"
+            className="btn secondary discover-filter-toggle"
+            aria-label={filterCount ? `筛选（${filterCount}）` : '筛选'}
+            title={filtersOpen ? '收起筛选' : '展开筛选'}
             aria-expanded={filtersOpen}
             aria-controls="discover-filters"
             onClick={() => setFiltersOpen((open) => !open)}
           >
-            筛选{filterCount > 0 ? `（${filterCount}）` : ''}
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 4h18v2l-7 8v5l-4 2v-7L3 6z" />
+            </svg>
+            {filterCount > 0 && <span aria-hidden="true">{filterCount}</span>}
           </button>
         </RecruitmentSearch>
         <div id="discover-filters" hidden={!filtersOpen}>
@@ -281,14 +288,12 @@ export function Discover() {
                 </div>
               )}
               <div className="discover-filter-actions">
-                <label className="discover-sort-control">
-                  <span>排序方式</span>
-                  <select aria-label="排序" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
-                    {q.trim() && <option value="relevance">相关度</option>}
-                    <option value="latest">最新发布</option>
-                    <option value="deadline">即将截止</option>
-                  </select>
-                </label>
+                <SortControl
+                  label="排序方式"
+                  value={sort}
+                  options={q.trim() ? ['relevance', 'latest', 'deadline'] : ['latest', 'deadline']}
+                  onChange={sort => updateParams({ sort })}
+                />
                 {hasClearableState && (
                   <button type="button" className="discover-clear-all" onClick={clear}>清空搜索及筛选</button>
                 )}
@@ -352,11 +357,10 @@ function DiscoverShell({
 function DiscoverZoneCard({ category, to }: { category: string; to: string }) {
   return (
     <Link className="discover-zone-card" data-category={category} to={to}>
-      <span className="discover-zone-card-eyebrow">继续探索</span>
       <span className={'discover-zone-card-art zone-entry-art zone-art-' + zoneArtByCategory[category]} aria-hidden="true" />
       <div className="discover-zone-card-copy">
-        <h3>走进{category}专区</h3>
-        <p>浏览相关主题和招募信息，发现更多组队机会。</p>
+        <h3>{category}专区</h3>
+        <p>浏览相关主题和招募。</p>
       </div>
       <span className="discover-zone-card-action">探索{category}专区 <span aria-hidden="true">↗</span></span>
     </Link>

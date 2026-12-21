@@ -8,6 +8,7 @@ import {
   Header,
   Empty,
   LoadState,
+  LoadingGate,
   Modal,
   Field,
   ErrorNote,
@@ -214,12 +215,13 @@ function ForceDeleteModal({
   );
 }
 export function Posts() {
-  const data = useData<Post[]>('/me/posts'),
+  const data = useData<Post[]>('/me/posts', 0, true, true),
     { ask, modal } = useConfirmation(data.refresh),
     { toast } = useSession(),
     [forceDelete, setForceDelete] = useState<{ id: number; title: string }>();
+  const ready = data.data !== undefined || Boolean(data.error);
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="管理发布" sub="查看招募进展，管理岗位申请。">
         <Link className="btn secondary" to="/drafts">
           草稿箱
@@ -231,22 +233,21 @@ export function Posts() {
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
       {Boolean(data.data?.length) && (
-        <div className="panel">
+        <div className="panel managed-posts">
           {data.data?.map((p) => (
             <div className="row" key={p.id}>
               <div className="grow">
                 <h3>
                   <Link to={'/detail/' + p.id}>{p.title}</Link>
                 </h3>
-                <p>
-                  {p.category} ·{' '}
-                  {p.status === 'open'
-                    ? '招募中'
-                    : p.end_reason === 'taken_down'
-                      ? '已下架'
-                      : '已结束'}{' '}
-                  · {p.pending_count} 人待审核 · 更新于 {date(p.updated_at)}
-                </p>
+                <div className="managed-post-meta">
+                  <Badge color={p.status === 'open' ? 'green' : p.end_reason === 'taken_down' ? 'red' : 'gray'}>
+                    {p.status === 'open' ? '招募中' : p.end_reason === 'taken_down' ? '已下架' : '已结束'}
+                  </Badge>
+                  <span>{p.category}</span>
+                  <strong>{p.pending_count} 人待审核</strong>
+                </div>
+                <time className="small muted" dateTime={p.updated_at}>更新于 {date(p.updated_at)}</time>
               </div>
               <div className="actions">
                 <Link className="btn secondary" to={'/posts/' + p.id + '/applications'}>
@@ -273,7 +274,7 @@ export function Posts() {
                   </>
                 )}
                 <button
-                  className="link"
+                  className="link managed-post-delete"
                   onClick={() =>
                     ask({
                       title: '删除招募',
@@ -303,13 +304,14 @@ export function Posts() {
           }}
         />
       )}
-    </>
+    </LoadingGate>
   );
 }
 export function Drafts() {
-  const data = useData<Draft[]>('/drafts'),
+  const data = useData<Draft[]>('/drafts', 0, true, true),
     { ask, modal } = useConfirmation(data.refresh),
     { toast } = useSession();
+  const ready = data.data !== undefined || Boolean(data.error);
   const copyDraft = async (d: Draft) => {
     try {
       await write('/drafts/' + d.id + '/copy', 'POST');
@@ -320,7 +322,7 @@ export function Drafts() {
     }
   };
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="草稿箱" sub="缺项也可以保存。填写时自动保存，也可以手动保存。">
         <Link className="btn" to="/publish">
           ＋ 新建招募
@@ -368,16 +370,17 @@ export function Drafts() {
         ))}
       </div>}
       {modal}
-    </>
+    </LoadingGate>
   );
 }
 export function Applications({ team = false }: { team?: boolean }) {
   const { id } = useParams(),
     owner = Boolean(id),
-    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications');
+    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications', 0, true, true);
   const { ask, modal } = useConfirmation(data.refresh),
     [banError, setBanError] = useState(''),
     rows = data.data?.filter((a) => !team || a.status === 'accepted');
+  const ready = data.data !== undefined || Boolean(data.error);
   const { toast } = useSession();
   const decide = (
     a: Application,
@@ -408,7 +411,7 @@ export function Applications({ team = false }: { team?: boolean }) {
     }
   };
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header
         title={owner ? '申请管理' : team ? '组队历史' : '当前申请'}
         sub={
@@ -509,7 +512,7 @@ export function Applications({ team = false }: { team?: boolean }) {
               ))}
             </div>
           )}
-          {owner && a.status === 'withdrawn' && (
+          {owner && (a.status === 'withdrawn' || a.status === 'rejected') && (
             <div className="actions" style={{ marginTop: 12 }}>
               <button
                 className={a.reapply_banned ? 'btn' : 'btn secondary'}
@@ -583,13 +586,14 @@ export function Applications({ team = false }: { team?: boolean }) {
         </div>
       ))}
       {modal}
-    </>
+    </LoadingGate>
   );
 }
 export function Favorites() {
-  const data = useData<Post[]>('/me/favorites');
+  const data = useData<Post[]>('/me/favorites', 0, true, true);
+  const ready = data.data !== undefined || Boolean(data.error);
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="我的收藏" sub="已结束招募仍保留在收藏中。" />
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
@@ -598,6 +602,6 @@ export function Favorites() {
           <PostCard key={p.id} post={p} />
         ))}
       </div>
-    </>
+    </LoadingGate>
   );
 }

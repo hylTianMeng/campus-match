@@ -1065,6 +1065,54 @@ def test_draft_copy_duplicates_payload_with_suffix(client):
     assert client.post(f"/api/drafts/{draft['id']}/copy", json={}).status_code == 404
 
 
+def test_draft_attachments_can_be_published_from_each_copy(client):
+    login(client, "chen")
+    file = {"filename": "draft.txt", "content_base64": base64.b64encode(b"draft file").decode()}
+    old_file = client.post("/api/attachments", json=file).json()["id"]
+    new_file = client.post("/api/attachments", json=file).json()["id"]
+    topic_file = client.post("/api/topic-attachments", json=file).json()["id"]
+    payload = {
+        "title": "附件副本", "description": "说明", "category": "课程项目", "roles": [],
+        "deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "attachment_id": old_file,
+        "extras": {"items": [{"type": "attachment", "title": "招募文档", "attachment_id": new_file}]},
+        "topic_name": "原主题", "topic_period": "2030年秋季学期",
+        "topic_resources": [{"type": "attachment", "title": "主题文档", "attachment_id": topic_file}],
+    }
+    draft_id = client.post("/api/drafts", json={"payload": payload}).json()["id"]
+    legacy_copy_id = client.post("/api/drafts", json={"payload": payload}).json()["id"]
+    copy_id = client.post(f"/api/drafts/{draft_id}/copy", json={}).json()["id"]
+    copy = next(d["payload"] for d in client.get("/api/drafts").json() if d["id"] == copy_id)
+    assert copy["attachment_id"] != old_file
+    assert copy["extras"]["items"][0]["attachment_id"] != new_file
+    assert copy["topic_resources"][0]["attachment_id"] != topic_file
+    for index, (draft, contents) in enumerate(((draft_id, payload), (copy_id, copy), (legacy_copy_id, payload))):
+        response = client.post("/api/posts", json={**contents, "draft_id": draft, "topic_name": f"主题副本 {index}"})
+        assert response.status_code == 201, response.text
+        post = response.json()
+        assert all(client.get(f"/api/posts/{post['id']}/attachments/{a['id']}").content == b"draft file"
+                   for a in post["attachments"])
+
+
+def test_accept_rechecks_current_role_restrictions(client):
+    login(client, "chen")
+    post = new_post(client, (2,))
+    applicant = login(client, "shen")
+    application = apply(client, post)
+    school = next(s for s in client.get("/api/role-options").json()["schools"] if s != applicant["dept"])
+    login(client, "chen")
+    role = {"id": post["roles"][0]["id"], "name": "岗位", "capacity": 2, "schools": [school]}
+    path = f"/api/posts/{post['id']}"
+    patch = {"title": post["title"], "description": post["description"], "roles": [role]}
+    assert client.patch(path, json=patch).status_code == 200
+    rejected = decision(client, application)
+    assert rejected.status_code == 409 and "学院" in rejected.json()["detail"]
+    assert client.get(path + "/applications").json()[0]["status"] == "pending"
+    role["schools"] = []
+    assert client.patch(path, json=patch).status_code == 200
+    assert decision(client, application).status_code == 200
+
+
 # ---------------------------------------------------------------------------
 # D 模块扩展：组队成功后的临时群聊
 # ---------------------------------------------------------------------------
@@ -1230,7 +1278,7 @@ def end_recruitment(client, post_id):
     assert client.get(f"/api/posts/{post_id}").json()["end_reason"] == "expired"
 
 
-def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
+def test_group_chat_full_delete_retention_and_purge(client):
     post, _app = accept_into(client)
     login(client, "chen")
     chat_id = group_of(client)["id"]
@@ -1255,30 +1303,6 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
         assert client.get("/api/chats").json() == []
         assert client.get(f"/api/chats/{chat_id}/info").status_code == 404
         assert client.get(f"/api/chats/{chat_id}/messages/{message_id}/attachment").status_code == 404
-    # 管理员在保留期内仍可审计查看
-    login(client, "lin")
-    listed = client.get("/api/admin/chats", params={"q": post["title"]}).json()
-    assert listed and listed[0]["status"] == "retention" and listed[0]["retention_until"]
-    audit = client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": "核查群聊举报"}).json()
-    assert audit["audit"]["chat_id"] == chat_id
-    assert [m["body"] for m in audit["messages"]] == ["欢迎加入"]
-    paged = client.get(f"/api/admin/chats/access/{audit['audit']['id']}").json()
-    assert paged and paged[0]["sender_name"] == "陈书宁"
-    assert paged[0]["attachment_filename"] == "notes.txt"
-    download = f"/api/admin/chats/access/{audit['audit']['id']}/messages/{message_id}/attachment"
-    assert client.get(download).content == content
-    assert client.get(download, params={"preview": True}).content == content
-    with connect() as db:
-        expired_id = db.execute(
-            "INSERT INTO chat_access_audits(admin_id,chat_id,reason,created_at,expires_at) VALUES(?,?,?,?,?)",
-            (audit["audit"]["admin_id"], chat_id, "已过期的审计", now(), now()),
-        ).lastrowid
-    expired_download = f"/api/admin/chats/access/{expired_id}/messages/{message_id}/attachment"
-    assert client.get(expired_download).status_code == 403
-    assert client.get(expired_download, params={"preview": True}).status_code == 403
-    assert client.get("/api/admin/chat-audits").json()[0]["chat_id"] == chat_id
-    # 无理由不能开审计
-    assert client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": ""}).status_code == 422
     # 保留期到期 → 清库
     with connect() as db:
         db.execute(
@@ -1286,14 +1310,9 @@ def test_group_chat_full_delete_retention_and_admin_audit_and_purge(client):
             ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), chat_id),
         )
     assert client.get("/api/posts").status_code == 200  # 触发清扫
-    login(client, "lin")
-    assert client.get("/api/admin/chats", params={"q": post["title"]}).json() == []
-    assert client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": "复查"}).status_code == 404
     with connect() as db:
         assert db.execute("SELECT count(*) FROM chat_messages WHERE chat_id=?", (chat_id,)).fetchone()[0] == 0
         assert db.execute("SELECT 1 FROM chat_message_attachments WHERE message_id=?", (message_id,)).fetchone() is None
-        # 审计留痕不随群聊清库删除
-        assert db.execute("SELECT count(*) FROM chat_access_audits WHERE chat_id=?", (chat_id,)).fetchone()[0] >= 1
 
 
 def test_revoke_give_up_and_ban_update_membership(client):
@@ -1374,7 +1393,7 @@ def test_owner_dissolve_and_scatter_after_countdown(client):
     assert any("已遣散" in n["body"] for n in notices)
 
 
-def test_chat_message_report_with_audited_evidence(client):
+def test_chat_message_report_direct_evidence(client):
     post, _app = accept_into(client)
     login(client, "chen")
     chat_id = group_of(client)["id"]
@@ -1383,19 +1402,120 @@ def test_chat_message_report_with_audited_evidence(client):
     message_id = client.get(f"/api/chats/{chat_id}/messages").json()[0]["id"]
     report = client.post(
         "/api/reports",
-        json={"target_type": "chat_message", "target_id": message_id, "reason": "群聊中发布不当内容"},
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "subject_message_id": message_id,
+            "reason": "群聊中发布不当内容",
+        },
     )
     assert report.status_code == 201, report.text
     login(client, "lin")
     reports = client.get("/api/admin/reports").json()
     target = next(r for r in reports if r["target_type"] == "chat_message")
-    assert "群聊访问审计" in target["reason"]  # 未审计前不暴露举报内容
-    # 审计后可查看举报原文
-    audit = client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": "核查群聊举报"}).json()
-    evidence = client.get(
-        f"/api/admin/reports/{target['id']}/evidence", params={"audit_id": audit["audit"]["id"]}
+    # 举报列表直接返回真实 reason
+    assert target["reason"] == "群聊中发布不当内容"
+    evidence = client.get(f"/api/admin/reports/{target['id']}/chat-messages")
+    assert evidence.status_code == 200
+    body = evidence.json()
+    assert body["chat"]["chat_id"] == chat_id and body["chat"]["title"] == post["title"]
+    assert body["messages"][0]["body"] == "违规内容示例"
+    assert body["subject_message_id"] == message_id
+
+
+def test_chat_report_from_profile_and_subject_validation(client):
+    _post, _app = accept_into(client)
+    login(client, "shen")
+    chat_id = group_of(client)["id"]
+    # 主页「群聊」入口：target_id 是群聊 id，subject 是对方（群主 chen）。
+    report = client.post(
+        "/api/reports",
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "reason": "主页群聊举报",
+        },
     )
-    assert evidence.status_code == 200 and evidence.json()["reason"] == "群聊中发布不当内容"
+    assert report.status_code == 201, report.text
+    # 被举报人必须是群聊成员。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "chat_message", "target_id": chat_id, "subject_user_id": 4, "reason": "非成员"},
+        ).status_code
+        == 404
+    )
+    # 群聊举报必须显式指定被举报人。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "chat_message", "target_id": chat_id, "reason": "缺 subject"},
+        ).status_code
+        == 422
+    )
+    # 非群聊成员不可举报该群聊。
+    login(client, "zhou")
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "chat_message", "target_id": chat_id, "subject_user_id": 2, "reason": "外人举报"},
+        ).status_code
+        == 403
+    )
+
+
+def test_chat_message_report_direct_view_and_attachment(client):
+    post, _app = accept_into(client)
+    login(client, "chen")
+    chat_id = group_of(client)["id"]
+    content = b"chat-attachment"
+    sent = client.post(
+        f"/api/chats/{chat_id}",
+        json={
+            "body": "群聊附件",
+            "attachment": {
+                "filename": "notes.txt",
+                "content_base64": base64.b64encode(content).decode(),
+            },
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    message_id = sent.json()["id"]
+    login(client, "shen")
+    report = client.post(
+        "/api/reports",
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "subject_message_id": message_id,
+            "reason": "群聊附件核查",
+        },
+    )
+    assert report.status_code == 201, report.text
+    report_id = report.json()["id"]
+    # 非管理员不能查看
+    login(client, "chen")
+    assert client.get(f"/api/admin/reports/{report_id}/chat-messages").status_code == 403
+    # 管理员直查群聊消息与附件
+    login(client)
+    evidence = client.get(f"/api/admin/reports/{report_id}/chat-messages").json()
+    assert evidence["chat"]["chat_id"] == chat_id
+    assert [m["body"] for m in evidence["messages"]] == ["群聊附件"]
+    assert evidence["messages"][0]["attachment_filename"] == "notes.txt"
+    download = f"/api/admin/reports/{report_id}/chat-message-attachment/{message_id}"
+    assert client.get(download).content == content
+    assert client.get(download, params={"preview": True}).content == content
+    # 非 chat_message 类型举报不能走群聊直查
+    login(client, "shen")
+    post_report = client.post(
+        "/api/reports",
+        json={"target_type": "post", "target_id": post["id"], "reason": "不是群聊举报"},
+    ).json()["id"]
+    login(client)
+    assert client.get(f"/api/admin/reports/{post_report}/chat-messages").status_code == 404
 
 
 def test_dm_recall_masks_body_and_expires_after_window(client):
@@ -1461,7 +1581,7 @@ def test_group_recall_only_sender_and_masks_for_members(client):
 
 
 def test_chat_message_single_side_delete(client):
-    """成员单方面删除消息：仅自己不可见，他人与管理员视角不受影响。"""
+    """成员单方面删除消息：仅自己不可见，他人与管理员举报直查视角不受影响。"""
     post, _app = accept_into(client)
     login(client, "chen")
     chat_id = group_of(client)["id"]
@@ -1482,48 +1602,29 @@ def test_chat_message_single_side_delete(client):
     login(client, "chen")
     rows = client.get(f"/api/chats/{chat_id}/messages").json()
     assert [m["id"] for m in rows] == [message_id]
-    # 管理员审计视角仍可见全部
-    login(client, "lin")
-    audit = client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": "核查"}).json()
-    assert [m["id"] for m in audit["messages"]] == [message_id]
-    # 不存在的消息（成员视角 404）
+    # 管理员通过举报直查视角仍可见全部
     login(client, "shen")
-    assert client.delete(f"/api/chats/{chat_id}/messages/99999").status_code == 404
-
-
-def test_chat_message_single_side_delete(client):
-    """成员单方面删除消息：仅自己不可见，他人与管理员视角不受影响。"""
-    post, _app = accept_into(client)
-    login(client, "chen")
-    chat_id = group_of(client)["id"]
-    assert client.post(f"/api/chats/{chat_id}", json={"body": "待删除消息"}).status_code == 201
-    login(client, "shen")
-    message_id = client.get(f"/api/chats/{chat_id}/messages").json()[0]["id"]
-    assert client.delete(f"/api/chats/{chat_id}/messages/{message_id}").status_code == 200
-    # 本人不再看到
-    assert client.get(f"/api/chats/{chat_id}/messages").json() == []
-    # 重复删除幂等
-    assert client.delete(f"/api/chats/{chat_id}/messages/{message_id}").status_code == 200
-    # 未读计数与最后一条消息预览均排除本人已删消息（与铃铛 /unread 同口径）
-    unread = client.get("/api/unread").json()
-    assert unread["chats"] == 0
-    chats = client.get("/api/chats").json()
-    assert chats[0]["last_body"] is None and chats[0]["unread_count"] == 0
-    # 其他成员仍可见
-    login(client, "chen")
-    rows = client.get(f"/api/chats/{chat_id}/messages").json()
-    assert [m["id"] for m in rows] == [message_id]
-    # 管理员审计视角仍可见全部
+    report = client.post(
+        "/api/reports",
+        json={
+            "target_type": "chat_message",
+            "target_id": chat_id,
+            "subject_user_id": 2,
+            "subject_message_id": message_id,
+            "reason": "核查",
+        },
+    )
+    assert report.status_code == 201, report.text
     login(client, "lin")
-    audit = client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": "核查"}).json()
-    assert [m["id"] for m in audit["messages"]] == [message_id]
+    evidence = client.get(f"/api/admin/reports/{report.json()['id']}/chat-messages")
+    assert [m["id"] for m in evidence.json()["messages"]] == [message_id]
     # 不存在的消息（成员视角 404）
     login(client, "shen")
     assert client.delete(f"/api/chats/{chat_id}/messages/99999").status_code == 404
 
 
 def test_chat_full_time_and_admin_force_dissolve(client):
-    """满员时间在招募结束后由清扫补记；管理员须先审核查看才能强制解散。"""
+    """满员时间在招募结束后由清扫补记；管理员可直接强制解散。"""
     post, _app = accept_into(client)
     login(client, "chen")
     chat_id = group_of(client)["id"]
@@ -1534,19 +1635,10 @@ def test_chat_full_time_and_admin_force_dissolve(client):
     end_recruitment(client, post["id"])
     info = client.get(f"/api/chats/{chat_id}/info").json()
     assert info["full_at"] and info["scatter_at"]
-    # 未审核不能强制解散
+    # 管理员可直接强制解散（访问审计已移除）；重复解散返回 409
     login(client, "lin")
-    assert client.post(f"/api/admin/chats/{chat_id}/dissolve", json={}).status_code == 403
-    listed = client.get("/api/admin/chats", params={"q": post["title"]}).json()
-    row = listed[0]
-    assert row["owner_name"] and row["full_at"] and row["scatter_at"]
-    assert row["members"][0]["role_name"] == "发布者"
-    # 审核后可强制解散；成员收到通知
-    client.post(f"/api/admin/chats/{chat_id}/access", json={"reason": "核查后解散"})
     assert client.post(f"/api/admin/chats/{chat_id}/dissolve", json={}).status_code == 200
     assert client.post(f"/api/admin/chats/{chat_id}/dissolve", json={}).status_code == 409
-    listed = client.get("/api/admin/chats", params={"q": post["title"]}).json()
-    assert listed[0]["status"] == "dissolved" and listed[0]["dissolved_at"]
     login(client, "shen")
     info = client.get(f"/api/chats/{chat_id}/info").json()
     assert info["dissolved"] is True and info["read_only"] is True

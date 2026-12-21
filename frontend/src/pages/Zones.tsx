@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useData } from '../api';
 import type { Post, TopicPageData, TopicSummary } from '../types';
 import { PostCard } from '../components/PostCard';
-import { Empty, Header, LoadState } from '../components/ui';
+import { SortControl } from '../components/SortControl';
+import { Empty, Header, LoadState, LoadingGate } from '../components/ui';
 import { TopicBadge, TopicInfo } from './Organizers';
 import { CATEGORY_ORDER } from '../categoryOrder';
 
@@ -55,10 +56,6 @@ const zoneNavigation = CATEGORY_ORDER.map((category) => ({
 }));
 
 function ZoneNavigation({ activeKind }: { activeKind: string }) {
-  const activeZone = zones[activeKind as keyof typeof zones];
-  const allRecruitmentsPath = activeZone
-    ? '/discover?category=' + encodeURIComponent(activeZone.category)
-    : '/discover';
   return (
     <nav className="zone-tabs" aria-label="五大分区导航">
       {zoneNavigation.map((item) => (
@@ -71,7 +68,7 @@ function ZoneNavigation({ activeKind }: { activeKind: string }) {
           {item.label}
         </Link>
       ))}
-      <Link to={allRecruitmentsPath}>全部招募</Link>
+      <Link to="/discover">全部招募</Link>
     </nav>
   );
 }
@@ -141,14 +138,7 @@ function RecruitmentSort({ value, onChange }: {
   onChange: (value: RecruitmentOrder) => void;
 }) {
   return (
-    <label className="zone-sort-control">
-      <span className="small muted">排序</span>
-      <select aria-label="招募排序" value={value}
-        onChange={(event) => onChange(event.target.value as RecruitmentOrder)}>
-        <option value="latest">最新发布</option>
-        <option value="deadline">即将截止</option>
-      </select>
-    </label>
+    <SortControl label="招募排序" value={value} options={['latest', 'deadline']} onChange={onChange} />
   );
 }
 
@@ -158,6 +148,27 @@ function visibleRecruitment(post: Post, category: string | undefined) {
 }
 
 const COMPETITION_PAGE_SIZE = 20;
+const ZONE_PAGE_SIZE = 20;
+
+function readPage(value: string | null) {
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page > 0 && page <= 1000000 ? page : 0;
+}
+
+function RecruitmentPagination({ page, total, loading, onChange }: {
+  page: number; total: number; loading: boolean; onChange: (page: number) => void;
+}) {
+  if (!page && total <= ZONE_PAGE_SIZE) return null;
+  return (
+    <div className="actions competition-pagination" role="group" aria-label="招募分页">
+      <button type="button" className="btn secondary" disabled={page === 0 || loading}
+        onClick={() => onChange(page - 1)}>上一页</button>
+      <span className="small muted">第 {page + 1} 页</span>
+      <button type="button" className="btn secondary" disabled={loading || (page + 1) * ZONE_PAGE_SIZE >= total}
+        onClick={() => onChange(page + 1)}>下一页</button>
+    </div>
+  );
+}
 
 function CompetitionZone() {
   const zone = zones.competitions;
@@ -166,7 +177,7 @@ function CompetitionZone() {
   const [page, setPage] = useState(0);
   const recruitmentHeading = useRef<HTMLHeadingElement>(null);
   const topics = useData<TopicSummary[]>('/topics?' + new URLSearchParams({
-    category: zone.category, for_posting: 'true', public_only: 'true',
+    category: zone.category, activity: 'true', public_only: 'true', include_archived: 'true',
   }));
   const heat = useData<TopicSummary[]>(topicSort === 'heat' ? '/topics?' + new URLSearchParams({
     category: zone.category, period: 'week', public_only: 'true',
@@ -175,6 +186,8 @@ function CompetitionZone() {
     category: zone.category, sort, public_only: 'true', include_total: 'true',
     limit: String(COMPETITION_PAGE_SIZE), offset: String(page * COMPETITION_PAGE_SIZE),
   }), 0, false, true);
+  const ready = (topics.data !== undefined || Boolean(topics.error))
+    && (posts.data !== undefined || Boolean(posts.error));
   const ranks = new Map((heat.data ?? []).map((topic, index) => [topic.id, index]));
   const topicList = (topics.data ?? []).filter((topic) => topic.recruitment_count > 0 || topic.certification);
   topicList.sort((first, second) => {
@@ -198,7 +211,7 @@ function CompetitionZone() {
   }
 
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title={zone.title} sub={zone.sub}>
         <button className="btn secondary" type="button" onClick={showRecruitments}>查看在招帖子</button>
         <Link className="btn" to={publishLink}>＋ 发布招募</Link>
@@ -207,14 +220,7 @@ function CompetitionZone() {
       <section className="competition-section" aria-labelledby="competition-topics">
         <div className="sectionline zone-list-heading">
           <h2 id="competition-topics">赛事主题</h2>
-          <label className="zone-sort-control">
-            <span className="small muted">排序</span>
-            <select aria-label="主题排序" value={topicSort}
-              onChange={(event) => setTopicSort(event.target.value as typeof topicSort)}>
-              <option value="activity">最近发布招募</option>
-              <option value="heat">近 7 天热度</option>
-            </select>
-          </label>
+          <SortControl label="主题排序" value={topicSort} options={['activity', 'heat']} onChange={setTopicSort} />
         </div>
         <LoadState {...topics} retry={topics.refresh} />
         {topicSort === 'heat' && (
@@ -230,6 +236,7 @@ function CompetitionZone() {
                 {topic.period && <span className="eyebrow">{topic.period}</span>}
                 <h3>{topic.name}</h3>
                 <TopicBadge topic={topic} />
+              {topic.status === 'archived' && <span className="small muted">已归档</span>}
                 <div className="topic-stats">
                   {topic.recruitment_count > 0 ? (
                     <>
@@ -276,7 +283,7 @@ function CompetitionZone() {
           </div>
         )}
       </section>
-    </>
+    </LoadingGate>
   );
 }
 
@@ -288,39 +295,44 @@ export function Zone() {
 function CategoryZone({ kind }: { kind: string }) {
   const zone = zones[kind as keyof typeof zones];
   const [sort, setSort] = useState<RecruitmentOrder>('latest');
-  const topicsPath = zone ? '/topics?' + new URLSearchParams({ category: zone.category }) : null;
-  const topics = useData<TopicSummary[]>(topicsPath);
+  const [params, setParams] = useSearchParams();
+  const page = readPage(params.get('page'));
+  const setPage = (next: number) => setParams(next ? { page: String(next) } : {});
+  const topicsPath = zone ? '/topics?' + new URLSearchParams({
+    category: zone.category, public_only: 'true', include_archived: 'true',
+  }) : null;
+  const topics = useData<TopicSummary[]>(topicsPath, 0, true, true);
   const postsPath = zone
     ? '/posts?' + new URLSearchParams({
       category: zone.category,
       sort: zone.mode === 'posts' ? sort : 'latest',
-      limit: '100',
+      limit: String(ZONE_PAGE_SIZE),
+      offset: String(page * ZONE_PAGE_SIZE),
+      include_total: 'true',
+      include_open_positions: 'true',
       public_only: 'true',
       unthemed_only: 'true',
     })
     : null;
-  const postData = useData<Post[]>(postsPath);
-  const visiblePosts = (postData.data ?? []).filter((post) => visibleRecruitment(post, zone?.category));
-  const remainingPositions = visiblePosts.reduce(
-    (total, post) => total + post.roles.reduce(
-      (roleTotal, role) => roleTotal + Math.max(role.capacity - role.accepted, 0),
-      0,
-    ),
-    0,
-  );
+  const postData = useData<{ items: Post[]; total: number; open_positions: number }>(postsPath, 0, true, true);
+  const ready = (topics.data !== undefined || Boolean(topics.error))
+    && (postData.data !== undefined || Boolean(postData.error));
+  const visiblePosts = (postData.data?.items ?? []).filter((post) => visibleRecruitment(post, zone?.category));
+  const unthemedCount = postData.data?.total ?? 0;
   const demandReady = !postData.loading && !postData.error;
   const topicRecruitmentCount = (topics.data ?? []).reduce((total, topic) => total + topic.recruitment_count, 0);
   const topicOpenPositions = (topics.data ?? []).reduce((total, topic) => total + topic.open_positions, 0);
-  const totalRecruitmentCount = visiblePosts.length + topicRecruitmentCount;
-  const totalOpenPositions = remainingPositions + topicOpenPositions;
+  const totalRecruitmentCount = unthemedCount + topicRecruitmentCount;
+  const totalOpenPositions = (postData.data?.open_positions ?? 0) + topicOpenPositions;
   const allDemandReady = demandReady && !topics.loading && !topics.error;
-  const zoneIsEmpty = allDemandReady && !visiblePosts.length && !topics.data?.length;
+  const zoneIsEmpty = allDemandReady && !unthemedCount && !topics.data?.length;
+  const pagination = <RecruitmentPagination page={page} total={unthemedCount} loading={postData.pending} onChange={setPage} />;
 
   if (!zone) return <Empty title="专区不存在"><Link className="btn secondary" to="/discover">返回全部招募</Link></Empty>;
 
   if (zone.mode === 'posts') {
     return (
-      <>
+      <LoadingGate ready={ready}>
         <Header title={zone.title} sub={zone.sub}>
           <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
         </Header>
@@ -347,6 +359,7 @@ function CategoryZone({ kind }: { kind: string }) {
                   <span className="eyebrow">{topic.period || `${zone.category}主题`}</span>
                   <h2>{topic.name}</h2>
                   <TopicBadge topic={topic} />
+                  {topic.status === 'archived' && <span className="small muted">已归档</span>}
                   <div className="topic-stats">
                     <span>{topic.recruitment_count} 条正在招募</span>
                     <span>{topic.open_positions} 个可招岗位</span>
@@ -359,11 +372,11 @@ function CategoryZone({ kind }: { kind: string }) {
         )}
         <section aria-label="未关联主题的招募">
           <div className="sectionline zone-list-heading">
-            <h2>未关联主题的招募 <small className="muted">/ {demandReady ? visiblePosts.length : '—'} 条</small></h2>
-            <RecruitmentSort value={sort} onChange={setSort} />
+            <h2>未关联主题的招募 <small className="muted">/ {demandReady ? unthemedCount : '—'} 条</small></h2>
+            <RecruitmentSort value={sort} onChange={(value) => { setSort(value); setPage(0); }} />
           </div>
           <LoadState {...postData} retry={postData.refresh} />
-          {!postData.loading && !postData.error && !topics.loading && !topics.error && visiblePosts.length === 0 && !topics.data?.length && (
+          {zoneIsEmpty && (
             <Empty title={`暂时没有${zone.category}招募`}>
               <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
             </Empty>
@@ -373,13 +386,14 @@ function CategoryZone({ kind }: { kind: string }) {
               {visiblePosts.map((post) => <PostCard key={post.id} post={post} />)}
             </div>
           )}
+          {pagination}
         </section>
-      </>
+      </LoadingGate>
     );
   }
 
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title={zone.title} sub={zone.sub}>
         <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>＋ 发布招募</Link>
       </Header>
@@ -392,6 +406,7 @@ function CategoryZone({ kind }: { kind: string }) {
               <span className="eyebrow">{topic.period || `${zone.category}主题`}</span>
               <h2>{topic.name}</h2>
               <TopicBadge topic={topic} />
+              {topic.status === 'archived' && <span className="small muted">已归档</span>}
               <div className="topic-stats">
                 <span>{topic.recruitment_count} 条正在招募</span>
                 <span>{topic.open_positions} 个可招岗位</span>
@@ -402,12 +417,13 @@ function CategoryZone({ kind }: { kind: string }) {
         </section>
       ) : null}
       <LoadState {...postData} retry={postData.refresh} />
-      {!!visiblePosts.length && (
+      {(!!visiblePosts.length || page > 0) && (
         <section aria-label="未关联主题的招募">
           <div className="sectionline"><h2>未关联主题的招募</h2></div>
           <div className="grid">
             {visiblePosts.map((post) => <PostCard key={post.id} post={post} />)}
           </div>
+          {pagination}
         </section>
       )}
       {zoneIsEmpty && (
@@ -415,14 +431,18 @@ function CategoryZone({ kind }: { kind: string }) {
           <Link className="btn" to={'/publish?category=' + encodeURIComponent(zone.category)}>发布第一个招募</Link>
         </Empty>
       )}
-    </>
+    </LoadingGate>
   );
 }
 
 export function TopicPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const topic = useData<TopicPageData>(id ? '/topics/' + id : null);
+  const [params, setParams] = useSearchParams();
+  const page = readPage(params.get('page'));
+  const topic = useData<TopicPageData>(id ? '/topics/' + id + '?' + new URLSearchParams({
+    limit: String(ZONE_PAGE_SIZE), offset: String(page * ZONE_PAGE_SIZE),
+  }) : null, 0, true);
   const detail = topic.data;
   useEffect(() => {
     if (detail?.merged_into_id) navigate('/topic/' + detail.merged_into_id, { replace: true });
@@ -433,7 +453,13 @@ export function TopicPage() {
     return kind ? '/zone/' + kind : '/discover';
   }, [detail?.topic.category]);
 
-  if (detail?.merged_into_id) return <LoadState loading />;
+  if (!detail)
+    return (
+      <LoadingGate ready={Boolean(topic.error)}>
+        <LoadState {...topic} retry={topic.refresh} />
+      </LoadingGate>
+    );
+  if (detail.merged_into_id) return <LoadState loading />;
   return (
     <>
       <LoadState {...topic} retry={topic.refresh} />
@@ -449,10 +475,10 @@ export function TopicPage() {
               <Link className="btn secondary" to={'/publish?category=' + encodeURIComponent(detail.topic.category) + '&topic_id=' + detail.topic.id}>＋ 发布相关招募</Link>
             )}
           </Header>
-          {detail.topic.status === 'archived' && <div className="notice">该主题已归档，原有招募记录仍保留。</div>}
+          {detail.topic.status === 'archived' && <div className="notice">该主题已归档。仍在招募的帖子可继续查看和申请。</div>}
           <TopicInfo key={detail.topic.id} detail={detail} refresh={topic.refresh} />
           <div className="sectionline">
-            <h2>正在招募 <small className="muted">/ {detail.posts.length} 条</small></h2>
+            <h2>正在招募 <small className="muted">/ {detail.recruitment_count} 条</small></h2>
             <Link className="btn secondary" to={back}>返回{detail.topic.category}专区</Link>
           </div>
           {!detail.posts.length ? (
@@ -460,6 +486,8 @@ export function TopicPage() {
           ) : (
             <div className="grid">{detail.posts.map((post) => <PostCard key={post.id} post={post} />)}</div>
           )}
+          <RecruitmentPagination page={page} total={detail.recruitment_count} loading={topic.pending}
+            onChange={(next) => setParams(next ? { page: String(next) } : {})} />
         </>
       )}
     </>

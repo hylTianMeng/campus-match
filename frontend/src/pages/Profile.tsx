@@ -131,22 +131,22 @@ export function Profile({ settings = false }: { settings?: boolean }) {
       {!user!.profile_complete && <p className="notice" role="status">请完善年级和院系信息，以继续使用平台功能。</p>}
       <Header
         title={settings ? '账号设置' : '个人资料'}
-        sub={settings ? '管理账号与资料公开范围。' : '编辑个人资料、个人介绍和主页展示内容。'}
+        sub={settings ? '管理账号与资料公开范围。' : '编辑对外主页展示的资料。'}
       >
         <Link className="btn secondary" to={'/person/' + user!.id}>
           查看对外主页
         </Link>
       </Header>
-      <div className={settings ? 'panel' : 'panel profile-edit-identity'}>
-        <div className="actions">
-          <Avatar name={form.name || user!.name} url={avatarPreview || user!.avatar_url} className="lg" />
-          <div>
-            <b>{form.name || user!.name}</b>
-            <p className="small">主页名片预览</p>
+      {!settings && (
+        <div className="panel profile-edit-identity">
+          <div className="profile-edit-avatar">
+            <Avatar name={form.name || user!.name} url={avatarPreview || user!.avatar_url} />
+            <div>
+              <b>{form.name || user!.name}</b>
+              <p className="small">主页名片预览</p>
+            </div>
           </div>
-        </div>
-        {!settings && (
-          <div className="actions" style={{ marginTop: 16 }}>
+          <div className="actions profile-avatar-actions">
             <label className="btn secondary" htmlFor="avatar-file" style={{ cursor: 'pointer' }}>
               选择头像
             </label>
@@ -207,11 +207,11 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               </button>
             )}
           </div>
-        )}
-        <ErrorNote error={avatarError} />
-      </div>
+          <ErrorNote error={avatarError} />
+        </div>
+      )}
       <form
-        className={settings ? 'panel' : 'profile-editor-form'}
+        className={settings ? 'panel settings-panel' : 'profile-editor-form'}
         onSubmit={async (e) => {
           e.preventDefault();
           if (uploading || !valid) return;
@@ -282,25 +282,23 @@ export function Profile({ settings = false }: { settings?: boolean }) {
                 ['public_teams', '公开我的组队历史'],
               ] as const
             ).map(([key, label]) => (
-              <label className="row" key={key}>
+              <label className="settings-option" key={key}>
                 <input
                   type="checkbox"
                   checked={form[key]}
                   onChange={(e) => setForm({ ...form, [key]: e.target.checked })}
                 />
-                {label}
+                <span>{label}</span>
               </label>
             ))}
-            <p className="small muted" style={{ margin: '16px 0' }}>
+            <p className="small muted">
               申请记录及申请补充资料不会在个人主页公开。已保存的网页链接和附件会显示在对外主页。
             </p>
           </>
         ) : (
           <>
             <section className="panel profile-edit-section">
-              <div className="profile-edit-section-heading">
-                <div><span className="eyebrow">01 / PROFILE</span><h2>基本资料</h2></div>
-              </div>
+              <h2>基本资料</h2>
               <div className="formgrid">
                 <Field label="昵称 *">
                   <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
@@ -314,9 +312,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               </div>
             </section>
             <section className="panel profile-edit-section profile-edit-about">
-              <div className="profile-edit-section-heading">
-                <div><span className="eyebrow">02 / ABOUT</span><h2>个人介绍</h2></div>
-              </div>
+              <h2>个人介绍</h2>
               <Field label="个人简介">
                 <textarea rows={4} placeholder="简要介绍你的专业方向、技能或项目经验。"
                   value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
@@ -352,9 +348,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               )}
             </section>
             <section className="panel profile-edit-section profile-edit-resources">
-              <div className="profile-edit-section-heading">
-                <div><span className="eyebrow">03 / LINKS & RESOURCES</span><h2>资料与链接</h2></div>
-              </div>
+              <h2>资料与链接</h2>
               <ResourceEditor purpose="profile" key={user!.id} value={form.resources}
                 onChange={(resources) => setForm((current) => ({ ...current, resources }))}
                 busy={busy} onUploading={setUploading} />
@@ -386,15 +380,10 @@ export function Profile({ settings = false }: { settings?: boolean }) {
       </form>
       {settings && (
         <>
-          <div className="panel">
-            <h2>登录账号</h2>
-            <p style={{ marginBottom: 16 }}>
-              你的校园邮箱 <b>{user!.email}</b> 可作为登录账号，配合密码直接登录。
-            </p>
-          </div>
-          <div className="panel">
-            <h2>修改密码</h2>
-            <p style={{ marginBottom: 16 }}>修改后，其他已登录设备将自动退出，当前设备保持登录。</p>
+          <div className="panel settings-panel">
+            <h2>登录与密码</h2>
+            {user!.email && <p>校园邮箱 <strong>{user!.email}</strong></p>}
+            <p>修改密码后，其他设备将自动退出登录。</p>
             <button
               className="btn secondary"
               disabled={busy}
@@ -409,9 +398,9 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               修改密码
             </button>
           </div>
-          <div className="panel">
+          <div className="panel settings-panel">
             <h2>注销账号</h2>
-            <p style={{ marginBottom: 16 }}>
+            <p>
               注销后将匿名化账号资料并使登录失效。已发送消息、申请历史和治理记录会继续保留，供相关参与者回看及必要核查。
             </p>
             <button

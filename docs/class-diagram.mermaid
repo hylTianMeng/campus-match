@@ -1,0 +1,58 @@
+classDiagram
+    class ReportCreate {
+        +target_type: "post" | "message" | "chat_message"
+        +target_id: int
+        +subject_user_id: int | None
+        +subject_message_id: int | None
+        +reason: str
+    }
+    class ReportsTable {
+        +id: int
+        +reporter_id: int
+        +target_type: "post" | "message" | "chat_message"
+        +target_id: int
+        +subject_user_id: int
+        +post_id: int | None
+        +subject_message_id: int | None
+        +reason: str
+        +target_summary: str
+        +status: "pending" | "resolved" | "dismissed"
+        +resolution: str
+        +action: str
+        +admin_id: int | None
+        +created_at: str
+        +resolved_at: str | None
+    }
+    class GovernanceRouter {
+        +create_report(data, user, db) dict
+        +reports(status, target_type, limit, offset, user, db) list
+        +report_direct_messages(report_id, after, user, db) dict
+        +report_direct_message_attachment(report_id, message_id, preview, user, db)
+        +report_chat_messages(report_id, after, user, db) dict
+        +report_chat_message_attachment(report_id, message_id, preview, user, db)
+    }
+    class CommunityRouter {
+        +person(person_id, user, db) dict
+    }
+    class ReportButton {
+        +type: "post" | "message" | "chat_message"
+        +targetId: int
+        +subjectUserId?: int
+        +subjectMessageId?: int
+        +submit() Promise
+    }
+    class PersonReportButton {
+        +person: Person
+        +posts: Post[]
+        +commonChats: CommonChat[]
+        +chooseType() void
+        +chooseTarget() void
+        +submit() Promise
+    }
+
+    ReportCreate --> ReportsTable : 写入
+    GovernanceRouter ..> ReportsTable : 读写
+    CommunityRouter ..> ReportsTable : 供 common_chats
+    ReportButton ..> GovernanceRouter : POST /reports
+    PersonReportButton ..> GovernanceRouter : POST /reports
+    PersonReportButton ..> CommunityRouter : GET /people/{id}

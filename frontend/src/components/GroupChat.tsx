@@ -459,6 +459,11 @@ export function GroupChatView({
         target={messageMenu.target}
         onClose={messageMenu.close}
         reportType="chat_message"
+        reportTarget={(m) => ({
+          targetId: chatId,
+          subjectUserId: m.sender_id,
+          subjectMessageId: m.id,
+        })}
         onDelete={(message) => void deleteMessage(message)}
         onRecall={(message) => recallMessage(message)}
       />

@@ -1,10 +1,10 @@
-import { ReportButton, BlockButton } from '../components/SafetyActions';
+import { PersonReportButton, BlockButton } from '../components/SafetyActions';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useData } from '../api';
-import type { Person, Post, ResourceItem } from '../types';
+import type { CommonChat, Person, Post, ResourceItem } from '../types';
 import { useSession } from '../context';
-import { Header, Tags, LoadState, Empty, Avatar, SafeLink } from '../components/ui';
+import { Header, Tags, LoadState, LoadingGate, Empty, Avatar, SafeLink } from '../components/ui';
 import { PostCard } from '../components/PostCard';
 import { AttachmentFile } from '../components/AttachmentFile';
 export function People() {
@@ -12,10 +12,11 @@ export function People() {
   const [name, setName] = useState(''),
     [tag, setTag] = useState(''),
     [query, setQuery] = useState(''),
-    data = useData<Person[]>('/people?' + query);
+    data = useData<Person[]>('/people?' + query, 0, true, true);
   const classmates = data.data?.filter((person) => person.id !== user?.id);
+  const ready = data.data !== undefined || Boolean(data.error);
   return (
-    <>
+    <LoadingGate ready={ready}>
       <Header title="找同学" sub="按昵称、技能或兴趣查找。仅展示允许被搜索的同学。" />
       <form
         className="panel people-search"
@@ -81,7 +82,7 @@ export function People() {
           </article>
         ))}
       </div>
-    </>
+    </LoadingGate>
   );
 }
 interface PublicProfile extends Person {
@@ -90,6 +91,7 @@ interface PublicProfile extends Person {
   public_teams: boolean;
   posts: Post[] | null;
   teams: { post_id: number; title: string; role_name: string }[] | null;
+  common_chats: CommonChat[] | null;
 }
 export function PersonPage() {
   const { id } = useParams(),
@@ -99,10 +101,10 @@ export function PersonPage() {
     p = data.data;
   if (!p)
     return (
-      <>
+      <LoadingGate ready={Boolean(data.error)}>
         <Header title={user?.id && user.id === Number(id) ? '我的对外主页' : '同学主页'} sub="公开资料不展示校园邮箱、审核结果或申请留言。" />
         <LoadState {...data} retry={data.refresh} minHeight={320} label="正在加载主页…" />
-      </>
+      </LoadingGate>
     );
   const isSelf = user?.id === p.id;
   const visiblePosts = p.public_posts;
@@ -165,7 +167,7 @@ export function PersonPage() {
                     <details className="person-more-actions">
                       <summary aria-label="更多主页操作">更多</summary>
                       <div className="person-more-menu">
-                        <ReportButton type="user" targetId={p.id} />
+                        <PersonReportButton person={p} posts={p.posts ?? []} commonChats={p.common_chats ?? []} />
                         {!user.is_admin && <BlockButton personId={p.id} />}
                       </div>
                     </details>

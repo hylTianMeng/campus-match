@@ -135,6 +135,7 @@ export interface PostInput {
   topic_name?: string | null;
   topic_period?: string | null;
   topic_description?: string;
+  topic_resources?: ResourceItem[];
   description: string;
   place: string;
   deadline: string;
@@ -148,6 +149,8 @@ export interface PostInput {
 export interface TopicSummary {
   description: string;
   official_url: string;
+  resources?: ResourceItem[];
+  organization_id?: number | null;
   certification: '' | 'platform' | 'organizer';
   certified_at: string | null;
   organization: string;
@@ -163,16 +166,23 @@ export interface TopicSummary {
   latest_at: string | null;
   heat_score?: number;
 }
+export interface TopicAdminEditInput {
+  name?: string;
+  category?: string;
+  period?: string;
+  description?: string;
+}
 export interface TopicPageData {
   can_edit: boolean;
   can_request_merge: boolean;
+  can_claim: boolean;
   maintenance_status: 'unassigned' | 'maintained' | 'unmaintained';
-  claim_identities: { id: number; organization: string; title: string }[];
-  my_claims: { identity_id: number; organization: string; status: string; reason: string }[];
+  organizer: { id: number; name: string } | null;
   topic: TopicSummary;
   merged_into_id: number | null;
   recruitment_count: number;
   posts: Post[];
+  merged_sources?: TopicSummary[];
 }
 export interface Draft {
   id: number;
@@ -255,7 +265,8 @@ export interface ChatMessage {
   created_at: string;
   recalled_at?: string | null;
 }
-export interface AuditedDirectMessage extends Message {
-  sender_name?: string;
-  recipient_name?: string;
+export interface CommonChat {
+  chat_id: number;
+  post_id: number;
+  title: string;
 }

@@ -223,7 +223,7 @@ def test_independent_restrictions_expiry_and_history(client):
     assert "internal reason" not in client.get("/api/notices").text
 
 
-def test_message_audit_gate_hidden_evidence_and_append_only(client):
+def test_message_report_direct_view_and_permissions(client):
     login(client, "chen")
     message_id = send(client, 3, "sensitive-private-content")
     login(client, "shen")
@@ -231,74 +231,78 @@ def test_message_audit_gate_hidden_evidence_and_append_only(client):
         "/api/reports",
         json={
             "target_type": "message",
-            "target_id": message_id,
+            "target_id": 2,
+            "subject_message_id": message_id,
             "reason": "quoted sensitive-private-content",
         },
     ).json()["id"]
-    assert client.get("/api/admin/conversations").status_code == 403
-    assert client.delete(f"/api/messages/{message_id}").status_code == 200
-    client.post("/api/conversations/2/hide", json={})
+    # 非管理员不能查看举报对应的私信会话
+    login(client, "chen")
+    assert client.get(f"/api/admin/reports/{report_id}/messages").status_code == 403
+    # 管理员按举报 ID 直查会话，无需审计
     login(client)
-    assert (
-        "sensitive-private-content" not in client.get("/api/admin/conversations").text
+    result = client.get(f"/api/admin/reports/{report_id}/messages").json()
+    assert result["conversation"]["first_user_id"] == 2
+    assert result["conversation"]["second_user_id"] == 3
+    assert result["messages"][0]["body"] == "sensitive-private-content"
+    assert result["messages"][0]["sender_name"] == "陈书宁"
+    assert result["subject_message_id"] == message_id
+    # 举报列表直接返回真实 reason，不再替换为审计占位文案
+    report = next(
+        r for r in client.get("/api/admin/reports").json() if r["id"] == report_id
     )
-    assert "sensitive-private-content" not in client.get("/api/admin/reports").text
+    assert report["reason"] == "quoted sensitive-private-content"
+
+
+def test_message_report_view_type_validation(client):
+    login(client, "chen")
+    post = new_post(client)
+    login(client, "shen")
+    report_id = client.post(
+        "/api/reports",
+        json={"target_type": "post", "target_id": post["id"], "reason": "不是消息举报"},
+    ).json()["id"]
+    login(client)
+    # 非 message 类型举报不能走私信直查接口
+    assert client.get(f"/api/admin/reports/{report_id}/messages").status_code == 404
+    # 不存在的举报返回 404
+    assert client.get("/api/admin/reports/99999/messages").status_code == 404
+
+
+def test_profile_conversation_report_requires_existing_conversation(client):
+    # 主页「消息（私信）」入口：target_id 直接是对方 peer，不携带消息锚点。
+    login(client, "chen")
+    send(client, 3, "existing-conversation")
+    login(client, "shen")
+    report = client.post(
+        "/api/reports",
+        json={"target_type": "message", "target_id": 2, "reason": "主页会话举报"},
+    )
+    assert report.status_code == 201, report.text
+    # 双方尚无任何消息时不可举报会话。
     assert (
         client.post(
-            "/api/admin/conversations/access",
-            json={"first_user_id": 2, "second_user_id": 3, "reason": " "},
+            "/api/reports",
+            json={"target_type": "message", "target_id": 4, "reason": "无会话"},
+        ).status_code
+        == 404
+    )
+    # 不能举报自己。
+    assert (
+        client.post(
+            "/api/reports",
+            json={"target_type": "message", "target_id": 3, "reason": "自己"},
         ).status_code
         == 422
     )
-    assert client.get("/api/admin/conversations/access/1").status_code == 403
-    result = client.post(
-        "/api/admin/conversations/access",
-        json={"first_user_id": 2, "second_user_id": 3, "reason": "investigate"},
-    ).json()
-    assert result["messages"][0]["body"] == "sensitive-private-content"
-    audit_id = result["audit"]["id"]
+    # 不存在的 peer 返回 404。
     assert (
-        client.get(
-            f"/api/admin/reports/{report_id}/evidence", params={"audit_id": audit_id}
-        ).json()["reason"]
-        == "quoted sensitive-private-content"
+        client.post(
+            "/api/reports",
+            json={"target_type": "message", "target_id": 99999, "reason": "不存在"},
+        ).status_code
+        == 404
     )
-    assert (
-        client.get(f"/api/admin/conversations/access/{audit_id}").json()[0]["id"]
-        == message_id
-    )
-    with connect() as db:
-        for statement in [
-            "UPDATE message_access_audits SET reason='edited'",
-            "DELETE FROM message_access_audits",
-        ]:
-            try:
-                db.execute(statement)
-                raise AssertionError("audit mutated")
-            except sqlite3.IntegrityError:
-                pass
-    login(client, "chen")
-    assert client.get(f"/api/admin/conversations/access/{audit_id}").status_code == 403
-    assert client.get("/api/me/reports").json() == []
-
-
-def test_failed_audit_never_returns_private_content(client):
-    login(client, "chen")
-    send(client, 3, "never-return-this")
-    with connect() as db:
-        db.execute(
-            "CREATE TRIGGER fail_access BEFORE INSERT ON message_access_audits BEGIN SELECT RAISE(ABORT,'test failure'); END"
-        )
-    login(client)
-    with TestClient(app, raise_server_exceptions=False) as other:
-        other.cookies.update(client.cookies)
-        result = other.post(
-            "/api/admin/conversations/access",
-            json={"first_user_id": 2, "second_user_id": 3, "reason": "investigate"},
-        )
-        assert result.status_code == 500
-        assert "never-return-this" not in result.text
-    assert client.get("/api/admin/message-audits").json() == []
 
 
 def test_concurrent_report_resolution_and_message_retry(client):
@@ -315,7 +319,7 @@ def test_concurrent_report_resolution_and_message_retry(client):
     assert len(set(ids)) == 1
     login(client, "shen")
     report_id = client.post(
-        "/api/reports", json={"target_type": "user", "target_id": 2, "reason": "issue"}
+        "/api/reports", json={"target_type": "message", "target_id": 2, "reason": "issue"}
     ).json()["id"]
     login(client)
     cookie = client.cookies.get("campus_session")
@@ -414,58 +418,102 @@ def test_real_legacy_schema_migration_preserves_records(tmp_path, monkeypatch):
             r["name"] for r in db.execute("PRAGMA table_info(posts)")
         ]
         assert (
-            db.execute("SELECT count(*) FROM message_access_audits").fetchone()[0] == 0
+            db.execute(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='message_access_audits'"
+            ).fetchone()[0]
+            == 0
         )
 
 
-def test_audit_pagination_expiry_and_cross_conversation_evidence(client):
+def test_legacy_report_migration_rebuilds_to_conversation_and_chat(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    path = tmp_path / "legacy-reports.sqlite3"
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    schema = (Path(__file__).parents[1] / "app/schema.sql").read_text(encoding="utf-8")
+    with sqlite3.connect(path) as db:
+        db.executescript(schema)
+        db.executescript(
+            """
+            CREATE TABLE reports(
+                id INTEGER PRIMARY KEY,
+                reporter_id INTEGER NOT NULL,
+                target_type TEXT NOT NULL CHECK(target_type IN ('post','user','message','chat_message')),
+                target_id INTEGER NOT NULL,
+                subject_user_id INTEGER NOT NULL,
+                post_id INTEGER,
+                reason TEXT NOT NULL,
+                target_summary TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','resolved','dismissed')),
+                resolution TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL DEFAULT '',
+                admin_id INTEGER,
+                created_at TEXT NOT NULL,
+                resolved_at TEXT
+            );
+            CREATE UNIQUE INDEX one_pending_report ON reports(reporter_id,target_type,target_id) WHERE status='pending';
+            """
+        )
+        db.executemany(
+            "INSERT INTO users(id,email,password_hash,name) VALUES(?,?,?,?)",
+            [(2, "chen@legacy.test", "x", "旧陈"), (3, "shen@legacy.test", "x", "旧沈")],
+        )
+        db.execute(
+            "INSERT INTO posts(id,owner_id,title,category,description,deadline,created_at,updated_at) VALUES(10,2,'旧招募','课程项目','旧描述',?,?,?)",
+            (now(), now(), now()),
+        )
+        db.execute(
+            "INSERT INTO messages(id,sender_id,recipient_id,body,created_at) VALUES(100,2,3,'旧私信',?)",
+            (now(),),
+        )
+        db.execute(
+            "INSERT INTO chat_messages(id,chat_id,sender_id,body,created_at) VALUES(200,50,2,'旧群聊消息',?)",
+            (now(),),
+        )
+        db.executemany(
+            "INSERT INTO reports(id,reporter_id,target_type,target_id,subject_user_id,post_id,reason,target_summary,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            [
+                (1, 2, "user", 3, 3, None, "旧用户举报", "旧用户", "pending", now()),
+                (2, 2, "post", 10, 2, 10, "旧招募举报", "旧招募", "pending", now()),
+                (3, 2, "message", 100, 3, None, "旧私信举报", "旧私信", "pending", now()),
+                (4, 2, "chat_message", 200, 2, 10, "旧群聊举报", "旧群聊", "pending", now()),
+            ],
+        )
+    init_db()
+    init_db()
+    with connect() as db:
+        cols = {row["name"] for row in db.execute("PRAGMA table_info(reports)")}
+        assert "subject_message_id" in cols
+        assert db.execute("SELECT count(*) FROM reports WHERE target_type='user'").fetchone()[0] == 0
+        rows = {row["id"]: row for row in db.execute("SELECT * FROM reports")}
+        assert set(rows) == {2, 3, 4}
+        assert rows[2]["target_type"] == "post" and rows[2]["target_id"] == 10 and rows[2]["subject_message_id"] is None
+        assert rows[3]["target_type"] == "message" and rows[3]["target_id"] == 3 and rows[3]["subject_message_id"] == 100
+        assert rows[4]["target_type"] == "chat_message" and rows[4]["target_id"] == 50 and rows[4]["subject_message_id"] == 200
+
+
+def test_message_report_direct_view_pagination(client):
     with connect() as db:
         db.executemany(
             "INSERT INTO messages(sender_id,recipient_id,body,created_at) VALUES(2,3,?,?)",
             [(f"item-{i}", now()) for i in range(205)],
         )
-    login(client)
-    opened = client.post(
-        "/api/admin/conversations/access",
-        json={"first_user_id": 3, "second_user_id": 2, "reason": "pagination"},
-    ).json()
-    assert len(opened["messages"]) == 200
-    rest = client.get(
-        f"/api/admin/conversations/access/{opened['audit']['id']}",
-        params={"after": opened["messages"][-1]["id"]},
-    ).json()
-    assert len(rest) == 5
-    login(client, "chen")
-    other_message = send(client, 4, "other-pair")
-    login(client, "zhou")
+        target_id = db.execute(
+            "SELECT min(id) FROM messages WHERE sender_id=2 AND recipient_id=3"
+        ).fetchone()[0]
+    login(client, "shen")
     report_id = client.post(
         "/api/reports",
-        json={
-            "target_type": "message",
-            "target_id": other_message,
-            "reason": "private",
-        },
+        json={"target_type": "message", "target_id": 2, "subject_message_id": target_id, "reason": "pagination"},
     ).json()["id"]
     login(client)
-    assert (
-        client.get(
-            f"/api/admin/reports/{report_id}/evidence",
-            params={"audit_id": opened["audit"]["id"]},
-        ).status_code
-        == 403
-    )
-    with connect() as db:
-        expired_id = db.execute(
-            "INSERT INTO message_access_audits(admin_id,first_user_id,second_user_id,reason,created_at,expires_at) VALUES(1,2,3,?,?,?)",
-            (
-                "expired",
-                now(),
-                (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(),
-            ),
-        ).lastrowid
-    assert (
-        client.get(f"/api/admin/conversations/access/{expired_id}").status_code == 403
-    )
+    opened = client.get(f"/api/admin/reports/{report_id}/messages").json()
+    assert len(opened["messages"]) == 200
+    rest = client.get(
+        f"/api/admin/reports/{report_id}/messages",
+        params={"after": opened["messages"][-1]["id"]},
+    ).json()
+    assert len(rest["messages"]) == 5
 
 
 def test_notice_failure_rolls_back_blacklist_and_can_retry(client):
@@ -546,13 +594,7 @@ def test_stale_identity_is_rechecked_after_moderation(client):
         db.execute("UPDATE users SET is_admin=0 WHERE id=1")
     app.dependency_overrides[current_user] = lambda: stale
     try:
-        assert (
-            client.post(
-                "/api/admin/conversations/access",
-                json={"first_user_id": 2, "second_user_id": 3, "reason": "stale role"},
-            ).status_code
-            == 403
-        )
+        assert client.get("/api/admin/reports/1/messages").status_code == 403
     finally:
         app.dependency_overrides.clear()
 
@@ -677,17 +719,6 @@ def test_private_message_attachment_send_retry_and_access(client):
 
     login(client, "lin")
     assert client.get(url).status_code == 404
-    access_url = "/api/admin/conversations/access"
-    audit_download = f"{access_url}/1/messages/{message_id}/attachment"
-    assert client.get(audit_download).status_code == 403
-    audit = client.post(access_url, json={
-        "first_user_id": sender["id"], "second_user_id": recipient["id"], "reason": "附件举报核查",
-    }).json()
-    assert audit["messages"][0]["attachment_filename"] == "notes.txt"
-    audit_download = f"{access_url}/{audit['audit']['id']}/messages/{message_id}/attachment"
-    assert client.get(audit_download, params={"preview": True}).content == content
-    other_download = f"{access_url}/{audit['audit']['id']}/messages/{other.json()['id']}/attachment"
-    assert client.get(other_download).status_code == 404
 
 
 def test_admins_cannot_participate_in_blacklists_and_old_blocks_do_not_restrict_them(client):
@@ -719,3 +750,44 @@ def test_admins_cannot_participate_in_blacklists_and_old_blocks_do_not_restrict_
     assert client.get("/api/blocks").json() == []
     assert client.put("/api/blocks/3", json={}).status_code == 403
     send(client, 3, "student can still contact admin")
+
+
+def test_admin_message_report_attachment_download(client):
+    content = b"private-notes"
+    login(client, "chen")
+    message_id = client.post(
+        "/api/messages/3",
+        json={
+            "body": "附件举报核查",
+            "attachment": {
+                "filename": "notes.txt",
+                "content_base64": base64.b64encode(content).decode(),
+            },
+        },
+    ).json()["id"]
+    login(client, "shen")
+    report_id = client.post(
+        "/api/reports",
+        json={"target_type": "message", "target_id": 2, "subject_message_id": message_id, "reason": "附件核查"},
+    ).json()["id"]
+    login(client)
+    download = f"/api/admin/reports/{report_id}/message-attachment/{message_id}"
+    assert client.get(download).content == content
+    assert client.get(download, params={"preview": True}).content == content
+    # 举报对应会话之外的附件不能下载
+    login(client, "chen")
+    other_id = client.post(
+        "/api/messages/4",
+        json={
+            "body": "另一个会话",
+            "attachment": {
+                "filename": "other.txt",
+                "content_base64": base64.b64encode(b"other").decode(),
+            },
+        },
+    ).json()["id"]
+    login(client)
+    assert (
+        client.get(f"/api/admin/reports/{report_id}/message-attachment/{other_id}").status_code
+        == 404
+    )

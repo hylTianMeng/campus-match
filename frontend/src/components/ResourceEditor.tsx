@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { write } from '../api';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useData, write } from '../api';
 import type { ResourceItem } from '../types';
 import { ErrorNote, Field } from './ui';
 import { AttachmentFile } from './AttachmentFile';
@@ -29,19 +29,58 @@ function categoryOf(item: ProfileResourceDraft): ProfileResourceCategory {
   return item.draftCategory ?? 'document';
 }
 
+export function resourceError(items: ResourceItem[]) {
+  for (const item of items) {
+    if (!item.title.trim()) return '请填写每项资料的标题';
+    if (item.type === 'attachment' && !item.attachment_id) return '请为资料选择并上传文件';
+    if (item.type === 'link') {
+      try {
+        const url = new URL(item.content);
+        if (['http:', 'https:'].includes(url.protocol) && /^https?:\/\//i.test(item.content.trim())) continue;
+      } catch {
+        // Invalid URLs use the same message as unsupported protocols.
+      }
+      return '请填写完整的 HTTP 或 HTTPS 网页地址';
+    }
+  }
+  return '';
+}
+
+export function resourceInput(items: ResourceItem[]) {
+  return items.map(({ title, type, content, attachment_id }) => ({ title, type, content, attachment_id }));
+}
+
+const attachmentPaths = {
+  profile: '/auth/me/attachments',
+  application: '/application-attachments',
+  topic: '/topic-attachments',
+  recruitment: '/attachments',
+};
+
+function ResourcePreview({ path, item }: { path: string; item: ResourceItem }) {
+  const url = `${path}/${item.attachment_id}`;
+  const metadata = useData<{ filename: string }>(!item.filename && path === '/attachments' ? url + '/metadata' : null);
+  if (metadata.loading && !item.filename) return <p className="small muted">正在读取附件…</p>;
+  return <AttachmentFile filename={item.filename || metadata.data?.filename || '附件'} url={'/api' + url} />;
+}
+
 export function ResourceEditor({
   purpose,
   value,
   onChange,
   busy,
   onUploading,
+  maxItems,
 }: {
-  purpose: 'profile' | 'application';
+  purpose: keyof typeof attachmentPaths;
   value: ResourceItem[];
   onChange: (items: ResourceItem[]) => void;
   busy: boolean;
   onUploading: (uploading: boolean) => void;
+  maxItems?: number;
 }) {
+  const editorId = useId();
+  const totalLimit = maxItems ?? PROFILE_RESOURCE_TOTAL_LIMIT;
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [activeProfileCategory, setActiveProfileCategory] = useState<ProfileResourceCategory>('link');
@@ -81,7 +120,7 @@ export function ResourceEditor({
       });
       if (!active.current) return;
       const uploaded = await write<{ id: number; filename: string }>(
-        purpose === 'profile' ? '/auth/me/attachments' : '/application-attachments',
+        attachmentPaths[purpose],
         'POST',
         {
           filename: file.name,
@@ -113,9 +152,11 @@ export function ResourceEditor({
       <>
         <div className="profile-resource-header">
           <p className="small muted profile-resource-intro">
-            网页链接、图片作品和文档资料分项管理。新增或移除内容后，请保存以更新对外主页。
+            {purpose === 'profile'
+              ? '网页链接、图片作品和文档资料分项管理。新增或移除资料后，请保存以更新对外主页。'
+              : '上传后可预览，保存后对外展示。'}
           </p>
-          <span className="profile-resource-total">已使用 {resources.length} / {PROFILE_RESOURCE_TOTAL_LIMIT} 项</span>
+          <span className="profile-resource-total">已使用 {resources.length} / {totalLimit} 项</span>
         </div>
         <fieldset disabled={busy || uploading} className="profile-resource-categories">
           <div className="profile-resource-tabs" role="tablist" aria-label="资料类别">
@@ -125,8 +166,8 @@ export function ResourceEditor({
                 <button
                   type="button"
                   role="tab"
-                  id={`profile-resource-tab-${category.key}`}
-                  aria-controls={`profile-resource-panel-${category.key}`}
+                  id={`${editorId}-tab-${category.key}`}
+                  aria-controls={`${editorId}-panel-${category.key}`}
                   aria-selected={activeProfileCategory === category.key}
                   className={activeProfileCategory === category.key ? 'active' : ''}
                   key={category.key}
@@ -139,14 +180,14 @@ export function ResourceEditor({
           </div>
           <section
             className="profile-resource-category"
-            id={`profile-resource-panel-${activeCategory.key}`}
+            id={`${editorId}-panel-${activeCategory.key}`}
             role="tabpanel"
-            aria-labelledby={`profile-resource-tab-${activeCategory.key}`}
+            aria-labelledby={`${editorId}-tab-${activeCategory.key}`}
           >
             <div className="profile-resource-category-heading">
               <div>
                 <h3>{activeCategory.title}</h3>
-                <p className="small muted">{activeCategory.description}</p>
+                {(purpose === 'profile' || activeCategory.key !== 'link') && <p className="small muted">{activeCategory.description}</p>}
               </div>
               <span className={'profile-resource-count' + (overLimit ? ' over-limit' : '')}>
                 {entries.length} / {activeCategory.limit}
@@ -167,18 +208,18 @@ export function ResourceEditor({
                         移除
                       </button>
                     </div>
-                    <Field label="资料标题 *" id={`profile-resource-${index}-title`}>
+                    <Field label="资料标题 *" id={`${editorId}-${index}-title`}>
                       <input required maxLength={100} placeholder="为这项资料起个容易识别的名称"
                         value={item.title} onChange={(e) => update(index, { title: e.target.value })} />
                     </Field>
                     {activeCategory.key === 'link' ? (
-                      <Field label="网页地址 *" id={`profile-resource-${index}-url`}>
+                      <Field label="网页地址 *" id={`${editorId}-${index}-url`}>
                         <input required type="url" pattern="https?://.+" maxLength={5000} placeholder="https://"
                           value={item.content} onChange={(e) => update(index, { content: e.target.value })} />
                       </Field>
                     ) : (
                       <>
-                        <Field label={activeCategory.key === 'image' ? '图片文件 *' : '文档文件 *'} id={`profile-resource-${index}-file`}>
+                        <Field label={activeCategory.key === 'image' ? '图片文件 *' : '文档文件 *'} id={`${editorId}-${index}-file`}>
                           <input className="profile-file-input" type="file" required={!item.attachment_id}
                             accept={activeCategory.key === 'image' ? '.png,.jpg,.jpeg' : '.pdf,.docx,.txt'}
                             onChange={(e) => {
@@ -189,8 +230,7 @@ export function ResourceEditor({
                         </Field>
                         {item.attachment_id && (
                           <div className="profile-resource-preview">
-                            <AttachmentFile key={item.attachment_id} filename={item.filename || '附件'}
-                              url={`/api/auth/me/attachments/${item.attachment_id}`} />
+                            <ResourcePreview key={item.attachment_id} item={item} path={attachmentPaths[purpose]} />
                           </div>
                         )}
                       </>
@@ -203,7 +243,7 @@ export function ResourceEditor({
             )}
             <div className="profile-resource-actions">
               <button type="button" className="btn secondary profile-resource-add"
-                disabled={entries.length >= activeCategory.limit || resources.length >= PROFILE_RESOURCE_TOTAL_LIMIT}
+                disabled={entries.length >= activeCategory.limit || resources.length >= totalLimit}
                 onClick={() => {
                   const item: ProfileResourceDraft = activeCategory.key === 'link'
                     ? { title: '', type: 'link', content: '', attachment_id: null }
@@ -212,7 +252,7 @@ export function ResourceEditor({
                 }}>
                 ＋ {activeCategory.addLabel}
               </button>
-              {(entries.length >= activeCategory.limit || resources.length >= PROFILE_RESOURCE_TOTAL_LIMIT) && (
+              {(entries.length >= activeCategory.limit || resources.length >= totalLimit) && (
                 <span className="small muted" role="status">
                   已达上限，移除一项后可继续添加。
                 </span>
@@ -221,15 +261,21 @@ export function ResourceEditor({
           </section>
         </fieldset>
         <p className="small muted profile-resource-policy">
-          最多可添加 10 项，单个附件不超过 5 MB。已有超出上限的资料会保留。
-          {uploading ? '附件上传中…' : '新增或移除内容后，请保存以更新对外主页。'}
+          {purpose === 'profile'
+            ? '最多可添加 10 项，单个附件不超过 5 MB。已有超出上限的资料会保留。'
+            : '单个附件不超过 5 MB。'}
+          {uploading
+            ? '附件上传中…'
+            : purpose === 'profile'
+              ? '新增或移除内容后，请保存以更新对外主页。'
+              : '新增或移除资料后，请保存。'}
         </p>
         <ErrorNote error={error} />
       </>
     );
   }
 
-  if (purpose === 'profile') return renderProfileEditor();
+  if (purpose !== 'application') return renderProfileEditor();
 
   return (
     <>

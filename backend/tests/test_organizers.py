@@ -9,7 +9,7 @@ from app.organizer_service import manages_topic, migrate_organizers
 def identity(client, name='chen', organization='课程教学团队'):
     login(client, name)
     r = client.post('/api/organizer/requests', json={
-        'organization': organization, 'title': '助教', 'statement': '负责课程项目组织',
+        'organization': organization, 'statement': '负责课程项目组织',
         'proof_url': 'https://example.test/team',
         'proof': {'filename': 'proof.txt', 'content_base64': base64.b64encode(b'private evidence').decode()},
     })
@@ -23,9 +23,20 @@ def identity(client, name='chen', organization='课程教学团队'):
 
 
 def topic(client, name='软件工程官方主题', category='课程项目', identity_id=None, period='2026年秋季学期'):
-    r = client.post('/api/topics', json={'category': category, 'name': name, 'period': period, 'identity_id': identity_id})
-    assert r.status_code == 201, r.text
-    return r.json()
+    payload = {'category': category, 'name': name, 'period': period, 'identity_id': identity_id}
+    if identity_id:
+        result = client.post('/api/topics', json=payload)
+        assert result.status_code == 201, result.text
+        return result.json()
+    post = client.post('/api/posts', json={
+        'title': name, 'category': category, 'description': '招募说明',
+        'topic_name': name, 'topic_period': period,
+        'deadline': (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+        'roles': [{'name': '成员', 'capacity': 2}],
+    })
+    assert post.status_code == 201, post.text
+    return client.get(f"/api/topics/{post.json()['topic_id']}").json()['topic']
+
 
 
 def current_identity(client):
@@ -79,7 +90,7 @@ def test_organizer_validity_expiration_and_admin_renewal(client):
     assert client.post(endpoint, json={'valid_days': 30, 'reason': '撤销后不可直接续期'}).status_code == 409
     # New approval requires an explicit duration; rejection does not.
     login(client, 'chen')
-    applied = client.post('/api/organizer/requests', json={'organization': '团队', 'title': '助教', 'statement': '重新申请', 'proof_url': 'https://example.test/proof'})
+    applied = client.post('/api/organizer/requests', json={'organization': '团队', 'statement': '重新申请', 'proof_url': 'https://example.test/proof'})
     assert applied.status_code == 201
     login(client, 'lin')
     review_url = f"/api/admin/organizer-requests/{applied.json()['id']}/review"
@@ -100,7 +111,7 @@ def test_identity_proof_privacy_review_and_revocation(client):
     assert client.get(f'/api/organizer/requests/{request_id}/proof').status_code == 404
     assert client.get('/api/admin/organizers').status_code == 403
     assert client.patch(f"/api/topics/{official['id']}/info", json={'description': '越权'}).status_code == 403
-    assert client.post('/api/organizer/requests', json={'organization': '组织', 'title': '负责人', 'statement': '申请', 'proof_url': 'javascript:alert(1)'}).status_code == 422
+    assert client.post('/api/organizer/requests', json={'organization': '组织', 'statement': '申请', 'proof_url': 'javascript:alert(1)'}).status_code == 422
     login(client, 'lin')
     assert client.get(f'/api/organizer/requests/{request_id}/proof').status_code == 200
     assert client.post(f'/api/admin/organizer-requests/{request_id}/review', json={'approve': True, 'reason': '重复审核'}).status_code == 409
@@ -123,7 +134,7 @@ def test_ordinary_optional_info_and_organizer_no_topic_review(client):
     assert ordinary['organization'] == '' and ordinary['description'] == '' and ordinary['certification'] == ''
     identity(client)
     official = topic(client, identity_id=current_identity(client)['id'])
-    duplicate = client.post('/api/topics', json={'category': official['category'], 'name': official['name'], 'period': official['period']})
+    duplicate = client.post('/api/topics', json={'category': official['category'], 'name': official['name'], 'period': official['period'], 'identity_id': current_identity(client)['id']})
     assert duplicate.status_code == 409
     assert duplicate.json()['detail']['topic_id'] == official['id']
     edit = client.patch(f"/api/topics/{official['id']}/info", json={'description': '课程介绍\n参与条件', 'official_url': 'https://example.test/course'})
@@ -163,24 +174,32 @@ def test_platform_certification_without_manager_archive_and_migration(client):
 
 def test_reviewed_merge_preserves_target_and_moves_posts(client):
     login(client, 'zhou')
-    source = topic(client, '相似课程主题')
-    p = client.post('/api/posts', json={'title': '待迁移招募', 'category': '课程项目', 'description': '测试', 'topic_id': source['id'], 'deadline': (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(), 'roles': [{'name': '成员', 'capacity': 2}]}).json()
+    source = topic(client, '相似课程主题', '学科竞赛', period='2026年寒假')
+    p = client.post('/api/posts', json={'title': '待迁移招募', 'category': '学科竞赛', 'description': '测试', 'topic_id': source['id'], 'deadline': (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(), 'roles': [{'name': '成员', 'capacity': 2}]}).json()
     identity(client)
     target = topic(client, identity_id=current_identity(client)['id'])
-    payload = {'source_id': source['id'], 'target_id': target['id'], 'statement': '同一课程，统一官方介绍'}
+    second_source = topic(client, '另一个相似课程主题')
+    payload = {'source_ids': [source['id'], second_source['id']], 'target_id': target['id'], 'statement': '同一课程，统一官方介绍'}
     r = client.post('/api/topic-merge-requests', json=payload)
     assert r.status_code == 201, r.text
     rid = r.json()['id']
-    assert client.post('/api/topic-merge-requests', json=payload).status_code == 409
+    assert {item['id'] for item in client.get('/api/organizer').json()['merges'][0]['sources']} == set(payload['source_ids'])
+    assert client.post('/api/topic-merge-requests', json={**payload, 'source_ids': [second_source['id']]}).status_code == 409
     assert client.get(f"/api/topics/{source['id']}").json()['merged_into_id'] is None
     assert client.get(f"/api/posts/{p['id']}").json()['topic_id'] == source['id']
     assert client.post(f"/api/admin/topics/{source['id']}/merge", json={'target_topic_id': target['id']}).status_code == 403
     login(client, 'lin')
+    request = client.get('/api/admin/organizers').json()['merges'][0]
+    assert (request['target_category'], request['target_period']) == (target['category'], target['period'])
+    item = next(s for s in request['sources'] if s['id'] == source['id'])
+    assert (item['category'], item['period']) == ('学科竞赛', '2026年寒假')
     review = client.post(f'/api/admin/topic-merge-requests/{rid}/review', json={'approve': True, 'reason': '核实为相同主题'})
     assert review.status_code == 200, review.text
     assert client.post(f'/api/admin/topic-merge-requests/{rid}/review', json={'approve': True, 'reason': '重复'}).status_code == 409
-    assert client.get(f"/api/posts/{p['id']}").json()['topic_id'] == target['id']
+    moved = client.get(f"/api/posts/{p['id']}").json()
+    assert (moved['topic_id'], moved['category']) == (target['id'], target['category'])
     assert client.get(f"/api/topics/{source['id']}").json()['merged_into_id'] == target['id']
+    assert client.get(f"/api/topics/{second_source['id']}").json()['merged_into_id'] == target['id']
     detail = client.get(f"/api/topics/{target['id']}").json()['topic']
     assert detail['organization'] == target['organization'] and detail['certification'] == 'organizer'
     db = connect()
@@ -196,7 +215,7 @@ def test_merge_reject_stale_and_banned_identity(client):
     source = topic(client, '相似主题')
     unrelated = topic(client, '竞赛主题', '学科竞赛')
     login(client, 'chen')
-    assert client.post('/api/topic-merge-requests', json={'source_id': unrelated['id'], 'target_id': target['id'], 'statement': '跨分类'}).status_code == 422
+    assert client.post('/api/topic-merge-requests', json={'source_id': unrelated['id'], 'target_id': target['id'], 'statement': '跨分类'}).status_code == 201
     rid = client.post('/api/topic-merge-requests', json={'source_id': source['id'], 'target_id': target['id'], 'statement': '合并'}).json()['id']
     login(client, 'lin')
     assert client.post(f'/api/admin/topics/{source["id"]}/merge', json={'target_topic_id': target['id']}).status_code == 200
@@ -208,7 +227,7 @@ def test_merge_reject_stale_and_banned_identity(client):
     detail = client.get(f'/api/topics/{target["id"]}').json()
     assert detail['topic']['organization'] == '课程教学团队'
     login(client, 'chen')
-    assert client.post('/api/topics', json={'category': '课程项目', 'name': '禁止创建', 'period': '2026年秋季学期'}).status_code == 403
+    assert client.post('/api/topics', json={'category': '课程项目', 'name': '禁止创建', 'period': '2026年秋季学期', 'identity_id': 1}).status_code == 403
 
 
 def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
@@ -234,6 +253,13 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     assert client.post(detail + '/claim-requests', json={'identity_id': second['id'], 'statement': '接管'}).status_code == 403
     login(client, 'chen')
     claim_path = detail + '/claim-requests'
+    assert client.post(claim_path, json={'identity_id': second['id'], 'statement': '普通主题禁止接管'}).status_code == 409
+    assert not client.get(detail).json()['claim_identities']
+    login(client, 'lin')
+    assert client.patch(detail + '/info', json={'official_url': 'https://example.test/course'}).status_code == 200
+    certify = '/api/admin/topics/' + str(topic_id) + '/certification'
+    assert client.post(certify, json={'certification': 'platform', 'reason': '核实来源'}).status_code == 200
+    login(client, 'chen')
     claim = client.post(claim_path, json={'identity_id': second['id'], 'statement': '负责该课程'})
     assert claim.status_code == 201, claim.text
     page = client.get(detail).json()
@@ -255,14 +281,20 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     assert client.get(detail).json()['topic']['organization'] == ''
     approved = client.post(review_endpoint, json={**review, 'competing_request_ids': [other.json()['id']]})
     assert approved.status_code == 200, approved.text
-    assert client.get(detail).json()['maintenance_status'] == 'maintained'
+    maintained = client.get(detail).json()
+    assert maintained['maintenance_status'] == 'maintained'
+    assert maintained['topic']['certification'] == 'organizer'
+    assert maintained['organizer']['id'] == second['user_id']
+    assert maintained['organizer']['name']
+    assert client.post(certify, json={'certification': '', 'reason': '官方主题不能降级'}).status_code == 409
     claims = client.get('/api/admin/organizers').json()['claims']
     assert next(row for row in claims if row['id'] == other.json()['id'])['status'] == 'rejected'
     assert client.post(f"/api/admin/organizer-identities/{second['id']}/revoke", json={'reason': '离任'}).status_code == 200
     login(client, 'chen')
     claimed = client.get(detail).json()
     assert claimed['topic']['id'] == topic_id and claimed['topic']['organization'] == '组织乙'
-    assert [row['id'] for row in claimed['posts']] == [post.json()['id']]
+    assert post.json()['id'] in {row['id'] for row in claimed['posts']}
+    assert claimed['organizer'] is None
     assert not claimed['can_edit']
     assert claimed['maintenance_status'] == 'unmaintained'
     assert {row['status'] for row in claimed['my_claims']} == {'approved', 'rejected'}
@@ -272,7 +304,7 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     assert client.get(detail).json()['maintenance_status'] == 'maintained'
 
 
-def test_cross_period_merge_rejected_and_admin_can_correct_period(client):
+def test_cross_period_merge_application_and_admin_can_correct_period(client):
     identity(client)
     target = topic(client, identity_id=current_identity(client)['id'])
     source = topic(client, '软件工程课程', period='2026年寒假')
@@ -280,17 +312,159 @@ def test_cross_period_merge_rejected_and_admin_can_correct_period(client):
     source_id = source['id']
     period_path = f'/api/admin/topics/{source_id}/period'
     merge_request = {'source_id': source_id, 'target_id': target['id'], 'statement': '重复主题'}
-    assert client.post('/api/topic-merge-requests', json=merge_request).status_code == 422
+    assert client.post('/api/topic-merge-requests', json=merge_request).status_code == 201
+    request = client.get('/api/organizer').json()['merges'][0]
+    assert request['sources'][0]['period'] == source['period']
+    assert request['target_period'] == target['period']
     assert client.patch(period_path, json={'period': target['period']}).status_code == 403
     login(client, 'lin')
-    assert client.post(f'/api/admin/topics/{source_id}/merge', json={'target_topic_id': target['id']}).status_code == 422
     assert client.patch(period_path, json={'period': '寒假'}).status_code == 422
     assert client.patch(period_path, json={'period': conflict['period']}).status_code == 409
     fixed = client.patch(period_path, json={'period': target['period']})
     assert fixed.status_code == 200, fixed.text
     assert fixed.json()['id'] == source_id and fixed.json()['period'] == target['period']
+    assert client.post(f'/api/admin/topics/{conflict["id"]}/merge', json={'target_topic_id': target['id']}).status_code == 200
+
+
+def test_only_one_current_organizer_per_organization(client):
+    payload = {'organization': '课程团队', 'statement': '组织者申请', 'proof_url': 'https://example.test/proof'}
     login(client, 'chen')
-    assert client.post('/api/topic-merge-requests', json=merge_request).status_code == 201
+    first = client.post('/api/organizer/requests', json=payload)
+    assert first.status_code == 201
+    login(client, 'zhou')
+    second = client.post('/api/organizer/requests', json={**payload, 'organization': ' 课程团队 '})
+    assert second.status_code == 201
+    login(client, 'lin')
+    review = {'approve': True, 'valid_days': 365, 'reason': '通过'}
+    first_path = f"/api/admin/organizer-requests/{first.json()['id']}/review"
+    second_path = f"/api/admin/organizer-requests/{second.json()['id']}/review"
+    assert client.post(first_path, json=review).status_code == 200
+    assert client.post(second_path, json=review).status_code == 409
+    first_identity = client.get('/api/admin/organizers').json()['organizers'][0]
+    with connect() as db:
+        db.execute('UPDATE organizer_identities SET expires_at=? WHERE id=?',
+                   ('2020-01-01T00:00:00+00:00', first_identity['id']))
+    assert client.post(second_path, json=review).status_code == 200
+    assert client.post(f"/api/admin/organizer-identities/{first_identity['id']}/validity",
+                       json={'valid_days': 30, 'reason': '续期'}).status_code == 409
+
+
+def test_banned_organizer_can_be_replaced_and_org_survives_rename(client):
+    name = '待交接组织'
+    identity(client, organization=name)
+    first = current_identity(client)
+    official = topic(client, identity_id=first['id'])
+    organization_id = official['organization_id']
+    login(client, 'lin')
+    assert client.post(f"/api/admin/users/{first['user_id']}/ban", json={'reason': '管理测试'}).status_code == 200
+    entry = next(row for row in client.get('/api/admin/organizers').json()['organizers'] if row['id'] == first['id'])
+    assert entry['banned'] and not entry['active']
+    assert client.post(f"/api/admin/organizer-identities/{first['id']}/revoke",
+                       json={'reason': '交接给新代表'}).status_code == 200
+    assert client.post(f"/api/admin/organizations/{organization_id}/rename",
+                       json={'name': '组织新名称', 'reason': '组织更名'}).status_code == 200
+    identity(client, name='zhou', organization='组织新名称')
+    detail = client.get(f"/api/topics/{official['id']}").json()
+    assert detail['topic']['organization'] == '组织新名称'
+    assert detail['topic']['organization_id'] == organization_id and detail['can_edit']
+    assert detail['organizer']['id'] == current_identity(client)['user_id']
+    init_db()
+    assert current_identity(client)['organization_id'] == organization_id
+    login(client, 'lin')
+    events = client.get('/api/admin/organizers').json()['events']
+    assert {'organizer.revoked', 'organization.renamed', 'organizer.approved'} <= {
+        row['action'] for row in events if row['organization_id'] == organization_id
+    }
+
+
+def test_same_name_organizations_have_separate_management_rights(client):
+    identity(client, organization='同名组织')
+    first = current_identity(client)
+    official = topic(client, identity_id=first['id'])
+    proof = {'organization': '同名组织', 'statement': '独立成员及活动', 'proof_url': 'https://example.test/team'}
+    login(client, 'zhou')
+    request = client.post('/api/organizer/requests', json={**proof, 'new_organization': True})
+    assert request.status_code == 201, request.text
+    login(client, 'lin')
+    approved = client.post(f"/api/admin/organizer-requests/{request.json()['id']}/review",
+                           json={'approve': True, 'reason': '核实为不同组织', 'valid_days': 30})
+    assert approved.status_code == 200, approved.text
+    login(client, 'zhou')
+    assert current_identity(client)['organization_id'] != first['organization_id']
+    assert client.patch(f"/api/topics/{official['id']}/info", json={'description': '修改'}).status_code == 403
+    assert client.post('/api/organizer/requests', json=proof).status_code == 422
+
+
+def test_topic_resources_creation_edit_and_attachment_visibility(client):
+    identity(client)
+    organizer = current_identity(client)
+    payload = {'filename': 'topic.txt', 'content_base64': base64.b64encode(b'topic resource').decode()}
+    uploaded = client.post('/api/topic-attachments', json=payload)
+    assert uploaded.status_code == 201, uploaded.text
+    attachment_id = uploaded.json()['id']
+    resources = [
+        {'type': 'link', 'title': '参考网页', 'content': 'https://example.test/reference'},
+        {'type': 'attachment', 'title': '资料', 'attachment_id': attachment_id},
+    ]
+    download_path = f'/api/topic-attachments/{attachment_id}'
+    assert client.get(download_path).content == b'topic resource'
+    login(client, 'zhou')
+    assert client.get(download_path).status_code == 404
+    publish = {
+        'title': '发布普通主题', 'category': '课程项目', 'description': '招募说明',
+        'topic_name': '随招募创建的主题', 'topic_period': '2026年秋季学期',
+        'deadline': (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+        'roles': [{'name': '成员', 'capacity': 2}],
+        'topic_resources': resources,
+    }
+    assert client.post('/api/posts', json=publish).status_code == 422
+    own = client.post('/api/topic-attachments', json=payload).json()['id']
+    publish['topic_resources'] = [{**resources[1], 'attachment_id': own}]
+    with connect() as db:
+        db.execute('UPDATE topic_attachments SET created_at=? WHERE id=?', ('2020-01-01T00:00:00+00:00', own))
+    assert client.post('/api/drafts', json={'payload': publish}).status_code == 201
+    assert client.post('/api/topic-attachments', json=payload).status_code == 201
+    assert client.get(f'/api/topic-attachments/{own}').content == b'topic resource'
+    ordinary = client.post('/api/posts', json=publish)
+    assert ordinary.status_code == 201, ordinary.text
+    ordinary_id = ordinary.json()['topic_id']
+    assert client.get(f'/api/topics/{ordinary_id}').json()['topic']['resources'][0]['attachment_id'] == own
+    assert client.post('/api/posts', json=publish).status_code == 409
+    assert client.post('/api/topics', json={
+        'category': '课程项目', 'name': '直接创建普通主题', 'period': '2026年秋季学期',
+    }).status_code == 422
+
+    login(client, 'chen')
+    official = client.post('/api/topics', json={
+        'identity_id': organizer['id'], 'category': '课程项目', 'name': '附带资料的官方主题',
+        'period': '2026年秋季学期', 'resources': resources,
+    })
+    assert official.status_code == 201, official.text
+    path = f"/api/topics/{official.json()['id']}"
+    assert official.json()['resources'][1]['filename'] == 'topic.txt'
+    assert client.patch(path + '/info', json={'name': '新名称', 'category': '兴趣活动'}).status_code == 422
+    login(client, 'zhou')
+    assert client.get(download_path + '?preview=true').content == b'topic resource'
+    assert client.patch(path + '/info', json={'resources': []}).status_code == 403
+    login(client, 'chen')
+    assert client.patch(path + '/info', json={'description': '修改介绍', 'resources': resources[:1]}).status_code == 200
+    assert client.get(path).json()['topic']['description'] == '修改介绍'
+    assert client.get(download_path).status_code == 404
+
+
+def test_admin_batch_merge_rolls_back_if_one_source_is_incompatible(client):
+    login(client, 'zhou')
+    target = topic(client, '软件工程项目')
+    source = topic(client, '软件工程课程项目')
+    other = topic(client, '软件工程暑期项目', period='2026年暑假')
+    login(client, 'lin')
+    path = '/api/admin/topics/merge'
+    data = {'target_topic_id': target['id'], 'source_ids': [source['id'], other['id']]}
+    assert client.post(path, json={**data, 'source_ids': [source['id'], target['id']]}).status_code == 422
+    assert client.get(f"/api/topics/{source['id']}").json()['merged_into_id'] is None
+    assert client.post(path, json=data).status_code == 200
+    for item in (source, other):
+        assert client.get(f"/api/topics/{item['id']}").json()['merged_into_id'] == target['id']
 
 
 def test_legacy_topic_migration_recovers_historical_organization():
@@ -315,5 +489,16 @@ def test_legacy_topic_migration_recovers_historical_organization():
         assert topic_row['organization_label'] == '组织甲'
         assert not manages_topic(db, user, topic_row)
         assert db.execute('SELECT organization FROM organizer_identities').fetchone()['organization'] == '组织乙'
+        db.execute("INSERT INTO users VALUES(2,0,NULL,0,'','','')")
+        db.execute(
+            "INSERT INTO organizer_identities(user_id,organization_key,organization,title,expires_at) "
+            "VALUES(2,'组织乙','组织乙','旧职务','2099-01-01T00:00:00+00:00')"
+        )
+        db.execute("UPDATE topics SET certification='platform' WHERE id=1")
+        migrate_organizers(db)
+        migrate_organizers(db)
+        assert [r['user_id'] for r in db.execute('SELECT user_id FROM organizer_identities WHERE revoked_at IS NULL')] == [1]
+        assert db.execute("SELECT certification FROM topics WHERE id=1").fetchone()['certification'] == 'organizer'
+        assert db.execute("SELECT count(*) FROM topic_identity_events WHERE action='organizer.deduplicated'").fetchone()[0] == 1
     finally:
         db.close()

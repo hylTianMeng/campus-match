@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, useData, write } from '../api';
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, ApiError, useData, write } from '../api';
 import { useSession } from '../context';
-import type { Draft, Post, PostInput, RoleInput, InformationItem, TopicSummary } from '../types';
-import { Header, Field, ErrorNote, LoadState, Modal, tagsFrom } from '../components/ui';
+import type { Draft, Post, PostInput, RoleInput, InformationItem, ResourceItem, TopicSummary } from '../types';
+import { Header, Field, ErrorNote, LoadState, LoadingGate, Modal, tagsFrom } from '../components/ui';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { RestrictionEditor } from '../components/RoleRestrictions';
+import { ResourceEditor, resourceError, resourceInput } from '../components/ResourceEditor';
 import { topicPeriodPattern, TopicPeriodInput } from '../components/TopicPeriodInput';
 const blankRole = (): RoleInput => ({ name: '', capacity: 1, description: '', tags: [] });
 const TOPIC_CATEGORIES = ['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践'];
@@ -24,6 +25,12 @@ const TOPIC_NAME_EXAMPLES: Record<string, string> = {
   '公益实践': '例如：社区数字助老实践',
 };
 const PERIOD_REQUIRED_CATEGORIES = ['课程项目', '学科竞赛'];
+const PUBLISH_SECTIONS = [
+  ['basic', '基本信息'],
+  ['roles', '招募岗位'],
+  ['time', '时间、地点与标签'],
+  ['extras', '补充信息'],
+] as const;
 const blankPost = (): PostInput => ({
   title: '',
   category: '',
@@ -78,6 +85,12 @@ export function Publish() {
     [loadError, setLoadError] = useState(''),
     [confirmNoRoles, setConfirmNoRoles] = useState(false);
   const [topicMode, setTopicMode] = useState<'none' | 'existing' | 'new'>('none');
+  const [existingTopicId, setExistingTopicId] = useState<number>();
+  const [archivedTopicId, setArchivedTopicId] = useState<number | null>();
+  const informationItems = form.extras.items ?? [];
+  const recruitmentResources = (informationItems.filter((item) => item.type !== 'text') as ResourceItem[])
+    .map((item) => item.filename || !item.attachment_id ? item : { ...item, filename: attachmentNames[item.attachment_id] });
+  const textCount = informationItems.length - recruitmentResources.length;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const formRef = useRef<HTMLFormElement>(null),
     allowNoRoles = useRef(false);
@@ -103,6 +116,19 @@ export function Publish() {
   const originalDeadline = useRef('');
   const originalEventTime = useRef('');
   function loadForm(value: PostInput, loadedDraftId?: number) {
+    const extras = { ...value.extras, items: [...(value.extras.items ?? [])] };
+    for (const [key, title] of [['activityLink', '活动链接'], ['attachmentLink', '参考附件链接']] as const) {
+      if (!extras[key] || extras.items.length >= 20) continue;
+      extras.items.push({ type: 'link', title, content: extras[key], attachment_id: null });
+      delete extras[key];
+    }
+    if (value.attachment_id && extras.items.length < 20) {
+      extras.items.push({
+        type: 'attachment', title: value.attachment_name?.slice(0, 100) || '参考附件', content: '', attachment_id: value.attachment_id,
+      });
+      value = { ...value, attachment_id: null, attachment_name: '' };
+    }
+    value = { ...value, extras };
     setForm(value);
     setTopicMode(value.topic_id ? 'existing' : value.topic_name || value.topic_period ? 'new' : 'none');
     setPostTagText(value.tags.join(', '));
@@ -114,12 +140,14 @@ export function Publish() {
     setRevision(0);
     setSaveStatus('idle');
     setAutoError('');
+    setExistingTopicId(undefined);
   }
   useEffect(() => {
     let active = true;
     scope.current++;
     setLoading(true);
     setLoadError('');
+    setArchivedTopicId(undefined);
     draftIdRef.current = undefined;
     publishing.current = false;
     const load = async () => {
@@ -131,6 +159,7 @@ export function Publish() {
           ));
           if (active) setEnded(p.status === 'ended');
           if (active) setEndReason(p.end_reason ?? '');
+          if (active && p.topic_status === 'archived') setArchivedTopicId(p.topic_id);
           originalDeadline.current = p.deadline;
           originalEventTime.current = p.event_time;
           if (active)
@@ -153,7 +182,18 @@ export function Publish() {
           const drafts = await api<Draft[]>('/drafts');
           const draft = drafts.find((d) => d.id === +sourceDraft);
           if (!draft) throw new Error('草稿不存在');
-          if (active) loadForm({ ...blankPost(), ...draft.payload }, draft.id);
+          const files = new Set((draft.payload.extras?.items ?? [])
+            .map((item) => (item as ResourceItem).filename ? null : item.attachment_id)
+            .filter((id): id is number => Boolean(id)));
+          if (draft.payload.attachment_id) files.add(draft.payload.attachment_id);
+          const filenames = await Promise.all([...files].map(async (id) => {
+            const metadata = await api<{ filename: string }>('/attachments/' + id + '/metadata').catch(() => undefined);
+            return [id, metadata?.filename ?? ''] as const;
+          }));
+          if (active) {
+            setAttachmentNames(Object.fromEntries(filenames));
+            loadForm({ ...blankPost(), ...draft.payload }, draft.id);
+          }
         } else if (active) {
           setEnded(false);
           loadForm({ ...blankPost(), category: requestedCategory, topic_id: requestedTopicId });
@@ -171,15 +211,42 @@ export function Publish() {
   }, [id, sourceDraft, requestedCategory, requestedTopicId]);
   const set = <K extends keyof PostInput>(key: K, value: PostInput[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
+    markChanged();
+  };
+  function markChanged() {
+    setExistingTopicId(undefined);
     latestRevision.current++;
     setRevision(latestRevision.current);
     if (!edit) setSaveStatus('pending');
-  };
+  }
+  function setRecruitmentResources(items: ResourceItem[]) {
+    setForm((current) => {
+      let index = 0;
+      const updated: InformationItem[] = [];
+      for (const item of current.extras.items ?? []) {
+        if (item.type === 'text') updated.push(item);
+        else if (index < items.length) updated.push(items[index++]);
+      }
+      updated.push(...items.slice(index));
+      return { ...current, extras: { ...current.extras, items: updated } };
+    });
+    markChanged();
+  }
   function clearTopic(mode: 'none' | 'new' = 'none') {
     setTopicMode(mode);
     set('topic_id', null);
     set('topic_name', null);
     set('topic_period', null);
+    set('topic_description', '');
+    set('topic_resources', []);
+  }
+  function selectTopic(id: number, topic?: TopicSummary) {
+    setTopicMode('existing');
+    set('topic_id', id);
+    set('topic_name', topic?.name ?? form.topic_name ?? null);
+    set('topic_period', topic?.period ?? form.topic_period ?? null);
+    set('topic_description', '');
+    set('topic_resources', []);
   }
   const setRole = (index: number, values: Partial<RoleInput>) =>
     set(
@@ -189,7 +256,7 @@ export function Publish() {
   function setItem(index: number, patch: Partial<InformationItem>) {
     set('extras', { ...form.extras, items: (form.extras.items ?? []).map((item, i) => i === index ? { ...item, ...patch } : item) });
   }
-  async function uploadFile(file: File, itemIndex?: number) {
+  async function uploadFile(file: File) {
     if (file.size > 5 * 1024 * 1024) {
       setError('附件大小不能超过 5 MB');
       return;
@@ -208,14 +275,10 @@ export function Publish() {
         content_base64: encoded,
       });
       setAttachmentNames((names) => ({ ...names, [uploaded.id]: uploaded.filename }));
-      setForm((current) => itemIndex === undefined ? ({
+      setForm((current) => ({
         ...current, attachment_id: uploaded.id, attachment_name: uploaded.filename,
-      }) : ({ ...current, extras: { ...current.extras, items: (current.extras.items ?? []).map(
-        (item, i) => i === itemIndex ? { ...item, attachment_id: uploaded.id } : item,
-      ) } }));
-      latestRevision.current++;
-      setRevision(latestRevision.current);
-      if (!edit) setSaveStatus('pending');
+      }));
+      markChanged();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -260,13 +323,42 @@ export function Publish() {
   useEffect(() => {
     if (edit) return;
     const warnIfUnsaved = (event: BeforeUnloadEvent) => {
-      if (latestRevision.current <= savedRevision.current) return;
+      if (!uploading && latestRevision.current <= Math.max(0, savedRevision.current)) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnIfUnsaved);
     return () => window.removeEventListener('beforeunload', warnIfUnsaved);
-  }, [edit]);
+  }, [edit, uploading]);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    !edit && (uploading || latestRevision.current > Math.max(0, savedRevision.current)) && (
+      currentLocation.pathname !== nextLocation.pathname ||
+      currentLocation.search !== nextLocation.search
+    ),
+  );
+  const leaving = useRef(false);
+  const latestDraft = useRef({ form, revision, blocker });
+  latestDraft.current = { form, revision, blocker };
+  useEffect(() => {
+    if (blocker.state !== 'blocked' || uploading || busy || leaving.current) return;
+    leaving.current = true;
+    setError('');
+    async function saveAndLeave() {
+      try {
+        while (latestRevision.current > Math.max(0, savedRevision.current)) {
+          const snapshot = latestDraft.current;
+          await persistDraft(snapshot.form, snapshot.revision);
+        }
+        latestDraft.current.blocker.proceed?.();
+      } catch (e) {
+        setError((e as Error).message);
+        latestDraft.current.blocker.reset?.();
+      } finally {
+        leaving.current = false;
+      }
+    }
+    void saveAndLeave();
+  }, [blocker, uploading, busy, form, revision]);
   async function saveDraft() {
     setBusy(true);
     setError('');
@@ -279,21 +371,6 @@ export function Publish() {
       setBusy(false);
     }
   }
-  async function leaveTo(path: string) {
-    if (busy || uploading) return;
-    if (!edit && revision > savedRevision.current) {
-      setBusy(true);
-      try {
-        await persistDraft(form, revision);
-      } catch (e) {
-        setError((e as Error).message);
-        setBusy(false);
-        return;
-      }
-      setBusy(false);
-    }
-    navigate(path);
-  }
   function validateAll(): Record<string, string> {
     const errs: Record<string, string> = {};
     const titleEditable = !edit || !ended;
@@ -305,7 +382,11 @@ export function Publish() {
     if (baseEditable && TOPIC_CATEGORIES.includes(form.category)) {
       if (topicMode === 'new' && !form.topic_name?.trim()) errs.topic_name = '请填写主题名称';
       if (topicMode === 'new' && topicRequiresPeriod && !new RegExp('^' + topicPeriodPattern + '$').test(form.topic_period?.trim() ?? ''))
-        errs.topic_period = '请填写年份和时段，例如 2026年秋季学期';
+        errs.topic_period = '请选择年份和学期';
+      if (topicMode === 'new') {
+        const invalid = resourceError(form.topic_resources ?? []);
+        if (invalid) errs.topic_resources = invalid;
+      }
     }
     if (!form.description.trim()) errs.description = '请填写招募说明';
     if (rolesEditable)
@@ -316,14 +397,12 @@ export function Publish() {
       });
     if (deadlineEditable && !form.deadline) errs.deadline = '请填写招募截止时间';
     (form.extras.items ?? []).forEach((item, i) => {
-      if (!item.title.trim()) errs[`item-${i}-title`] = '请填写信息标题';
+      if (item.type === 'text' && !item.title.trim()) errs[`item-${i}-title`] = '请填写信息标题';
       if (item.type === 'text' && !item.content.trim())
         errs[`item-${i}-content`] = '请填写文字内容';
-      if (item.type === 'link' && !item.content.trim())
-        errs[`item-${i}-content`] = '请填写网址';
-      if (item.type === 'attachment' && !item.attachment_id)
-        errs[`item-${i}-content`] = '请上传附件内容';
     });
+    const invalid = resourceError(recruitmentResources);
+    if (invalid) errs.resources = invalid;
     return errs;
   }
   // 时间合理性是提醒而非拦截：活动开始时间早于截止时间时给出警示，仍允许提交。
@@ -333,12 +412,13 @@ export function Publish() {
     Boolean(form.event_time && form.deadline) &&
     new Date(form.event_time).getTime() < new Date(form.deadline).getTime();
   function focusFirstError(errs: Record<string, string>) {
-    const order = ['title', 'category', 'topic', 'topic_name', 'topic_period', 'description'];
+    const order = ['title', 'category', 'topic', 'topic_name', 'topic_period', 'topic_resources', 'description'];
     form.roles.forEach((_, i) => order.push(`role-${i}-name`, `role-${i}-capacity`));
     order.push('deadline', 'event_time');
     (form.extras.items ?? []).forEach((_, i) =>
       order.push(`item-${i}-title`, `item-${i}-content`),
     );
+    order.push('resources');
     const first = order.find((key) => errs[key]);
     if (!first) return;
     window.requestAnimationFrame(() => {
@@ -368,40 +448,17 @@ export function Publish() {
     errors[key] ? (
       <small id={`pf-error-${key}`} className="error" aria-hidden="true">{errors[key]}</small>
     ) : null;
-  if (loading)
-    return (
-      <>
-        <Header
-          title={edit ? '编辑已发布招募' : '让一个想法，找到伙伴'}
-          sub={
-            edit
-              ? '保存信息调整；时间、地点和岗位变更会通知相关申请者。'
-              : '按岗位描述合作期待。填写时会自动保存为私有草稿。'
-          }
-        />
-        <LoadState loading minHeight={360} label="正在加载招募内容…" />
-      </>
-    );
+  // 加载期间不先渲染标题，避免标题出现后表单再弹入；超过阈值仍未就绪时才显示骨架。
+  if (loading) return <LoadingGate ready={false} />;
   if (loadError) return <ErrorNote error={loadError} />;
   return (
-    <>
+    <div className="publish-page">
       <Header
-        title={edit ? '编辑已发布招募' : '让一个想法，找到伙伴'}
-        sub={
-          edit
-            ? '保存信息调整；时间、地点和岗位变更会通知相关申请者。'
-            : '按岗位描述合作期待。填写时会自动保存为私有草稿。'
-        }
+        title={edit ? '编辑已发布招募' : '发布招募'}
+        sub={edit ? undefined : '填写招募信息。编辑内容会自动保存为私有草稿。'}
       >
         {!edit && (
-          <Link
-            className="btn secondary"
-            to="/drafts"
-            onClick={(event) => {
-              event.preventDefault();
-              void leaveTo('/drafts');
-            }}
-          >
+          <Link className="btn secondary" to="/drafts">
             草稿箱
           </Link>
         )}
@@ -420,6 +477,7 @@ export function Publish() {
         noValidate
         onSubmit={async (e) => {
           e.preventDefault();
+          if (uploading || busy) return;
           setError('');
           const errs = validateAll();
           if (Object.keys(errs).length) {
@@ -440,11 +498,15 @@ export function Publish() {
               description,
               place,
               tags,
-              extras,
+              extras: draftExtras,
               attachment_id,
               attachment_name: _attachmentName,
               ...rest
             } = form;
+            const extras = {
+              ...draftExtras,
+              items: informationItems.map(({ title, type, content, attachment_id }) => ({ title, type, content, attachment_id })),
+            };
             const body = edit
               ? {
                   title,
@@ -460,6 +522,7 @@ export function Publish() {
                         topic_name: topicMode === 'new' ? form.topic_name?.trim() || null : null,
                         topic_period: topicMode === 'new' ? form.topic_period?.trim() || null : null,
                         topic_description: topicMode === 'new' ? form.topic_description ?? '' : '',
+                        topic_resources: topicMode === 'new' ? resourceInput(form.topic_resources ?? []) : [],
                         event_time: form.event_time === localDate(originalEventTime.current) ? originalEventTime.current : (form.event_time ? new Date(form.event_time).toISOString() : ''),
                         deadline: form.deadline === localDate(originalDeadline.current) ? originalDeadline.current : new Date(form.deadline).toISOString(),
                         roles: form.roles.map(({ id, name, capacity, description, tags, grades, schools, accepting }) => ({ id, name, capacity, description, tags, grades, schools, accepting: accepting ?? true })),
@@ -480,6 +543,7 @@ export function Publish() {
                   topic_name: topicMode === 'new' ? form.topic_name?.trim() || null : null,
                   topic_period: topicMode === 'new' ? form.topic_period?.trim() || null : null,
                   topic_description: topicMode === 'new' ? form.topic_description ?? '' : '',
+                  topic_resources: topicMode === 'new' ? resourceInput(form.topic_resources ?? []) : [],
                   deadline: new Date(form.deadline).toISOString(),
                   event_time: form.event_time ? new Date(form.event_time).toISOString() : '',
                   draft_id: draftIdRef.current,
@@ -489,10 +553,14 @@ export function Publish() {
               edit ? 'PATCH' : 'POST',
               body,
             );
+            savedRevision.current = latestRevision.current;
             toast(edit ? '招募已保存' : '招募已发布');
             navigate('/detail/' + p.id);
           } catch (e) {
             setError((e as Error).message);
+            if (e instanceof ApiError && e.status === 409) {
+              setExistingTopicId((e.detail as { topic_id?: number } | undefined)?.topic_id);
+            }
             publishing.current = false;
             allowNoRoles.current = false;
             if (!edit && revision > savedRevision.current)
@@ -502,10 +570,25 @@ export function Publish() {
           }
         }}
       >
-        <div className="columns">
-          <section>
-            <div className="panel" id="pf-sec-basic">
-              <h2>基本信息</h2>
+        <div className="columns publish-columns">
+          <nav className="panel publish-nav" aria-label="表单分区">
+            <h2>表单分区</h2>
+            {PUBLISH_SECTIONS.map(([section, name]) => (
+              <button type="button" key={section} onClick={() => {
+                const heading = document.getElementById(`pf-heading-${section}`);
+                heading?.focus({ preventScroll: true });
+                heading?.scrollIntoView({ block: 'start' });
+              }}>
+                {name}
+              </button>
+            ))}
+          </nav>
+          <div className="publish-sections">
+            <section className="panel publish-section" aria-labelledby="pf-heading-basic">
+              <div className="publish-section-heading">
+                <h2 id="pf-heading-basic" tabIndex={-1}>{PUBLISH_SECTIONS[0][1]}</h2>
+                <span className="small muted">带 * 为必填</span>
+              </div>
               <Field label="招募标题 *" id="pf-title">
                 <input
                   required
@@ -517,115 +600,108 @@ export function Publish() {
                 />
                 {fieldErr('title')}
               </Field>
-              <Field label="一级分类 *" id="pf-category">
-                <select
-                  required
-                  disabled={ended}
-                  {...invalidField('category')}
-                  value={form.category}
-                  onChange={(e) => {
-                    set('category', e.target.value);
-                    clearTopic();
-                  }}
-                >
-                  <option value="">请选择分类</option>
-                  {categories.data?.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-                {fieldErr('category')}
-              </Field>
-              <ErrorNote error={categories.error} />
-              {!ended && topicCategory && (
-                <>
-                  <Field label="主题（选填）" id="pf-topic">
-                    <select
-                      {...invalidField('topic')}
-                      disabled={topicOptions.loading}
-                      value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
-                      onChange={(e) => {
-                        if (e.target.value === 'new') {
-                          clearTopic('new');
-                        } else if (e.target.value) {
-                          const selected = topicOptions.data?.find((item) => item.id === Number(e.target.value));
-                          if (selected) {
-                            setTopicMode('existing');
-                            set('topic_id', selected.id);
-                            set('topic_name', selected.name);
-                            set('topic_period', selected.period);
+              <div className="formgrid publish-classification">
+                <Field label="一级分类 *" id="pf-category">
+                  <select
+                    required
+                    disabled={ended || uploading}
+                    {...invalidField('category')}
+                    value={form.category}
+                    onChange={(e) => {
+                      set('category', e.target.value);
+                      clearTopic();
+                    }}
+                  >
+                    <option value="">请选择分类</option>
+                    {categories.data?.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                  {fieldErr('category')}
+                </Field>
+                {!ended && topicCategory && (
+                  <>
+                    <Field label="主题（选填）" id="pf-topic">
+                      <select
+                        {...invalidField('topic')}
+                        disabled={topicOptions.loading || uploading}
+                        value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
+                        onChange={(e) => {
+                          if (e.target.value === 'new') {
+                            clearTopic('new');
+                          } else if (e.target.value) {
+                            const selected = topicOptions.data?.find((item) => item.id === Number(e.target.value));
+                            if (selected) selectTopic(selected.id, selected);
+                          } else {
+                            clearTopic();
                           }
-                        } else {
-                          clearTopic();
-                        }
-                      }}
-                    >
-                      <option value="">暂不关联主题</option>
-                      {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
-                      <option value={form.topic_id}>{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}（已归档）</option>
-                      )}
-                      {topicOptions.data?.map((item) => (
-                        <option key={item.id} value={item.id}>{item.name}{item.period ? ' · ' + item.period : ''}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 组织方认证' : ''}</option>
-                      ))}
-                      <option value="new">＋ 创建新主题</option>
-                    </select>
-                    {fieldErr('topic')}
-                  </Field>
-                  <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
-                  {topicMode === 'new' && (
-                    <div className={'formgrid' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
-                      <Field label={TOPIC_NAME_LABELS[topicCategory]} id="pf-topic_name">
-                        <input
-                          {...invalidField('topic_name')}
-                          maxLength={100}
-                          value={form.topic_name ?? ''}
-                          onChange={(e) => {
-                            setTopicMode('new');
-                            set('topic_name', e.target.value);
-                          }}
-                          placeholder={TOPIC_NAME_EXAMPLES[topicCategory]}
-                        />
-                        {fieldErr('topic_name')}
-                      </Field>
-                      {topicRequiresPeriod && (
-                        <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
-                          <TopicPeriodInput
-                            {...invalidField('topic_period')}
-                            value={form.topic_period ?? ''}
+                        }}
+                      >
+                        <option value="">暂不关联主题</option>
+                        {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
+                        <option value={form.topic_id}>{form.topic_name || `主题 #${form.topic_id}`}{form.topic_period ? ` · ${form.topic_period}` : ''}{form.topic_id === archivedTopicId ? '（已归档）' : ''}</option>
+                        )}
+                        {topicOptions.data?.map((item) => (
+                          <option key={item.id} value={item.id}>{item.name}{item.period ? ' · ' + item.period : ''}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 官方认证' : ''}</option>
+                        ))}
+                        <option value="new">＋ 创建新主题</option>
+                      </select>
+                      {fieldErr('topic')}
+                    </Field>
+                    {(topicOptions.loading || topicOptions.error) && (
+                      <div className="wide">
+                        <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
+                      </div>
+                    )}
+                    {topicMode === 'new' && (
+                      <div className={'formgrid wide publish-topic-editor' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
+                        <Field label={TOPIC_NAME_LABELS[topicCategory]} id="pf-topic_name">
+                          <input
+                            {...invalidField('topic_name')}
+                            maxLength={100}
+                            value={form.topic_name ?? ''}
                             onChange={(e) => {
                               setTopicMode('new');
-                              set('topic_period', e.target.value);
+                              set('topic_name', e.target.value);
                             }}
+                            placeholder={TOPIC_NAME_EXAMPLES[topicCategory]}
                           />
-                          {fieldErr('topic_period')}
+                          {fieldErr('topic_name')}
                         </Field>
-                      )}
-                      <Field label="主题介绍（选填）">
-                        <textarea value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} placeholder="可以暂不填写，主题无需设置负责人。" />
-                      </Field>
-                    </div>
-                  )}
-                  <p className="small muted">
-                    {topicCategory === '课程项目' || topicCategory === '学科竞赛'
-                      ? '主题按课程与学期或赛事与届次聚合。'
-                      : topicCategory === '学术科研'
-                        ? '可按具体课题或科研项目聚合同一方向的招募，无需填写周期。'
-                        : topicCategory === '兴趣活动'
-                          ? '可按活动或活动系列聚合招募，无需填写周期。'
-                          : '可按实践项目或活动聚合招募，无需填写周期。'}
-                    {' '}关联后，招募会显示在对应主题页面；不关联也可以正常发布。
-                  </p>
-                </>
-              )}
+                        {topicRequiresPeriod && (
+                          <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
+                            <TopicPeriodInput
+                              {...invalidField('topic_period')}
+                              value={form.topic_period ?? ''}
+                              onChange={(period) => {
+                                setTopicMode('new');
+                                set('topic_period', period);
+                              }}
+                            />
+                            {fieldErr('topic_period')}
+                          </Field>
+                        )}
+                        <div className="wide">
+                          <Field label="主题介绍（选填）">
+                            <textarea value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} />
+                          </Field>
+                        </div>
+                        <div className="wide publish-resources" id="pf-topic_resources">
+                          <h3>主题资料（选填）</h3>
+                          <ResourceEditor purpose="topic" value={form.topic_resources ?? []}
+                            onChange={(items) => set('topic_resources', items)} busy={busy || uploading} onUploading={setUploading} />
+                          {fieldErr('topic_resources')}
+                        </div>
+                      </div>
+                    )}
+                    <p className="small muted wide publish-field-note">关联后，这条招募会显示在对应的主题页面。</p>
+                  </>
+                )}
+                {categories.error && <div className="wide"><ErrorNote error={categories.error} /></div>}
+              </div>
               {ended && form.topic_name && (
                 <p className="small muted">主题：{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}</p>
               )}
-              <Field label="招募者联系方式（选填）">
-                <input
-                  value={form.extras.contact ?? ''}
-                  onChange={(e) => set('extras', { ...form.extras, contact: e.target.value })}
-                />
-              </Field>
-              <p className="small muted">填写后会在公开招募详情中展示，访客也可查看。</p>
               <Field label="招募说明 *" id="pf-description">
                 <textarea
                   required
@@ -638,16 +714,26 @@ export function Publish() {
                 />
                 {fieldErr('description')}
               </Field>
-            </div>
-            <div className="panel" id="role-section">
-              <h2>招募岗位</h2>
+              <Field label="招募者联系方式（选填）">
+                <input
+                  aria-describedby="pf-contact-hint"
+                  value={form.extras.contact ?? ''}
+                  onChange={(e) => set('extras', { ...form.extras, contact: e.target.value })}
+                />
+                <small className="muted" id="pf-contact-hint" aria-hidden="true">填写后会在公开招募详情中展示，访客也可查看。</small>
+              </Field>
+            </section>
+            <section className="panel publish-section" id="role-section" aria-labelledby="pf-heading-roles">
+              <div className="publish-section-heading">
+                <h2 id="pf-heading-roles" tabIndex={-1}>{PUBLISH_SECTIONS[1][1]}</h2>
+              </div>
               {form.roles.map((r, i) => (
-                <div className="roleform" key={roleKeys[i]}>
-                  <div className="between">
+                <div className="roleform publish-role" key={roleKeys[i]}>
+                  <div className="between publish-item-heading">
                     <h3>岗位 {i + 1}</h3>
                     {!ended && !r.application_count && (
                       <button
-                        className="link"
+                        className="link publish-remove"
                         type="button"
                         onClick={() => {
                           setRoleKeys((keys) => keys.filter((_, j) => i !== j));
@@ -662,7 +748,7 @@ export function Publish() {
                       </button>
                     )}
                   </div>
-                  <div className="formgrid" style={{ marginTop: 15 }}>
+                  <div className="formgrid publish-role-fields">
                     <Field label="岗位名称 *" id={`pf-role-${i}-name`}>
                       <input
                         required
@@ -689,6 +775,7 @@ export function Publish() {
                     <Field label="技能标签">
                       <input
                         disabled={ended}
+                        placeholder="例如：访谈、数据分析"
                         value={roleTagTexts[i] ?? ''}
                         onChange={(e) => {
                           const value = e.target.value;
@@ -699,24 +786,28 @@ export function Publish() {
                         }}
                       />
                     </Field>
-                    <Field label="岗位描述">
-                      <textarea
-                        disabled={ended}
-                        value={r.description}
-                        onChange={(e) => setRole(i, { description: e.target.value })}
-                      />
-                    </Field>
+                    <div className="wide">
+                      <Field label="岗位描述">
+                        <textarea
+                          disabled={ended}
+                          value={r.description}
+                          onChange={(e) => setRole(i, { description: e.target.value })}
+                        />
+                      </Field>
+                    </div>
                   </div>
                   <LoadState {...options} retry={options.refresh} />
                   {options.data && <RestrictionEditor role={r} options={options.data} disabled={ended} update={(patch) => setRole(i, patch)} />}
-                  <label className="small">
-                    <input type="checkbox" disabled={ended} checked={r.accepting ?? true} onChange={(e) => setRole(i, { accepting: e.target.checked })} /> 接收新申请
+                  <label className="small publish-accepting">
+                    <input type="checkbox" disabled={ended} checked={r.accepting ?? true} onChange={(e) => setRole(i, { accepting: e.target.checked })} />
+                    <span>接收新申请</span>
                   </label>
                   {!!r.application_count && <p className="small muted">已有 {r.application_count} 条申请记录，已录取 {r.accepted} 人；可停止接收新申请，保留已有记录。</p>}
                 </div>
               ))}
               {!ended && (
                 <div className="roleform add-role">
+                  {!form.roles.length && <p className="muted small">设置岗位后，队友可以按岗位提交申请。</p>}
                   <button
                     type="button"
                     className="btn secondary"
@@ -726,13 +817,15 @@ export function Publish() {
                       set('roles', [...form.roles, blankRole()]);
                     }}
                   >
-                    ＋ 新增岗位
+                    <span aria-hidden="true">＋</span> 新增岗位
                   </button>
                 </div>
               )}
-            </div>
-            <div className="panel" id="pf-sec-time">
-              <h2>时间、地点与标签</h2>
+            </section>
+            <section className="panel publish-section" aria-labelledby="pf-heading-time">
+              <div className="publish-section-heading">
+                <h2 id="pf-heading-time" tabIndex={-1}>{PUBLISH_SECTIONS[2][1]}</h2>
+              </div>
               <div className="formgrid">
                 <Field label="招募截止时间 *" id="pf-deadline">
                   <input
@@ -762,12 +855,14 @@ export function Publish() {
                   <input
                     value={postTagText}
                     disabled={ended}
-                    placeholder="例如：零基础友好，周末活动，设计协作"
+                    aria-describedby="pf-tags-hint"
+                    placeholder="例如：零基础友好，周末活动"
                     onChange={(e) => {
                       setPostTagText(e.target.value);
                       set('tags', tagsFrom(e.target.value));
                     }}
                   />
+                  <small id="pf-tags-hint" className="muted" aria-hidden="true">用逗号分隔。标签会显示在招募卡片上，也可用于搜索。</small>
                 </Field>
               </div>
               {timeConflict && (
@@ -775,7 +870,6 @@ export function Publish() {
                   出现活动开始时间早于招募截止时间的不合理情况，请再次确认。
                 </div>
               )}
-              <p className="small muted">小标签用逗号分隔，可自由添加；它们会显示在招募卡片上，也可用于搜索。</p>
               {!!form.tags.length && (
                 <div className="tags" aria-label="已添加的招募小标签">
                   {form.tags.map((tag) => (
@@ -796,74 +890,46 @@ export function Publish() {
                   ))}
                 </div>
               )}
-            </div>
-            <div className="panel" id="pf-sec-extras">
-              <h2>补充信息（选填）</h2>
-              <p className="small muted">自行填写信息标题，并选择文字信息、网址链接或附件内容。填写后将在招募详情中公开展示。</p>
-              {(form.extras.items ?? []).map((item, index) => (
-                <div className="roleform" key={index}>
-                  <div className="between">
-                    <h3>信息 {index + 1}</h3>
-                    <button type="button" className="link" disabled={uploading || busy} onClick={() => set('extras', {
-                      ...form.extras, items: form.extras.items!.filter((_, i) => i !== index),
-                    })}>移除信息</button>
+            </section>
+            <section className="panel publish-section" aria-labelledby="pf-heading-extras">
+              <div className="publish-section-heading">
+                <h2 id="pf-heading-extras" tabIndex={-1}>{PUBLISH_SECTIONS[3][1]}</h2>
+                <span className="small muted">选填</span>
+              </div>
+              <div className="publish-extra-text">
+                {informationItems.map((item, index) => item.type === 'text' && (
+                  <div className="roleform" key={index}>
+                    <div className="between publish-item-heading">
+                      <h3>文字说明</h3>
+                      <button type="button" className="link publish-remove" disabled={uploading || busy} onClick={() => set('extras', {
+                        ...form.extras, items: informationItems.filter((_, i) => i !== index),
+                      })}>移除</button>
+                    </div>
+                    <Field label="说明标题 *" id={'pf-item-' + index + '-title'}>
+                      <input required maxLength={100} disabled={uploading || busy}
+                        {...invalidField('item-' + index + '-title')} value={item.title}
+                        onChange={(e) => setItem(index, { title: e.target.value })} />
+                      {fieldErr('item-' + index + '-title')}
+                    </Field>
+                    <Field label="文字内容 *" id={'pf-item-' + index + '-content'}>
+                      <textarea required maxLength={5000} disabled={uploading || busy}
+                        {...invalidField('item-' + index + '-content')} value={item.content}
+                        onChange={(e) => setItem(index, { content: e.target.value })} />
+                      {fieldErr('item-' + index + '-content')}
+                    </Field>
                   </div>
-                  <Field label="信息标题 *" id={`pf-item-${index}-title`}>
-                    <input
-                      required
-                      maxLength={100}
-                      {...invalidField(`item-${index}-title`)}
-                      value={item.title}
-                      onChange={(e) => setItem(index, { title: e.target.value })}
-                    />
-                    {fieldErr(`item-${index}-title`)}
-                  </Field>
-                  <Field label="信息属性 *">
-                    <select value={item.type} disabled={uploading || busy} onChange={(e) => setItem(index, {
-                      type: e.target.value as InformationItem['type'], content: '', attachment_id: null,
-                    })}>
-                      <option value="text">文字信息</option>
-                      <option value="link">网址链接</option>
-                      <option value="attachment">附件内容</option>
-                    </select>
-                  </Field>
-                  {item.type === 'text' ? (
-                    <Field label="文字内容 *" id={`pf-item-${index}-content`}><textarea required maxLength={5000} {...invalidField(`item-${index}-content`)} value={item.content} onChange={(e) => setItem(index, { content: e.target.value })} />{fieldErr(`item-${index}-content`)}</Field>
-                  ) : item.type === 'link' ? (
-                    <Field label="网址 *" id={`pf-item-${index}-content`}><input required type="url" placeholder="https://" maxLength={5000} {...invalidField(`item-${index}-content`)} value={item.content} onChange={(e) => setItem(index, { content: e.target.value })} />{fieldErr(`item-${index}-content`)}</Field>
-                  ) : (
-                    <>
-                      <Field label="附件内容 *" id={`pf-item-${index}-content`}>
-                        <input
-                          type="file"
-                          required={!item.attachment_id}
-                          accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-                          {...invalidField(`item-${index}-content`)}
-                          disabled={uploading || busy}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) void uploadFile(file, index);
-                            e.target.value = '';
-                          }}
-                        />
-                        {fieldErr(`item-${index}-content`)}
-                      </Field>
-                      {item.attachment_id && (
-                        <RecruitmentAttachment
-                          key={item.attachment_id}
-                          id={item.attachment_id}
-                          filename={attachmentNames[item.attachment_id]}
-                        />
-                      )}
-                    </>
-                  )}
-                </div>
-              ))}
-              <button type="button" className="btn secondary" disabled={uploading || busy || (form.extras.items?.length ?? 0) >= 20} onClick={() => set('extras', {
-                ...form.extras, items: [...(form.extras.items ?? []), { title: '', type: 'text', content: '', attachment_id: null }],
-              })}>＋ 添加自定义信息</button>
-              <p className="small muted">附件支持 PDF、DOCX、PNG、JPG、TXT，每个最多 5 MB。</p>
-              {uploading && <p className="small" role="status">附件上传中…</p>}
+                ))}
+                <button type="button" className="btn secondary" disabled={uploading || busy || informationItems.length >= 20}
+                  onClick={() => set('extras', { ...form.extras, items: [...informationItems, { title: '', type: 'text', content: '', attachment_id: null }] })}>
+                  <span aria-hidden="true">＋</span> 添加文字说明
+                </button>
+              </div>
+              <div className="publish-resources" id="pf-resources">
+                <h3>网页与附件</h3>
+                <ResourceEditor purpose="recruitment" value={recruitmentResources} maxItems={Math.min(10, 20 - textCount)}
+                  onChange={setRecruitmentResources} busy={busy || uploading} onUploading={setUploading} />
+                {fieldErr('resources')}
+              </div>
               {(Object.entries(form.extras).some(([key, value]) => key !== 'items' && key !== 'contact' && Boolean(value)) || form.attachment_id) && <div>
               {(
                 [
@@ -885,7 +951,7 @@ export function Publish() {
                   ['activityLink', '活动链接'],
                   ['attachmentLink', '参考附件链接'],
                 ] as const
-              ).map(([key, label]) => (
+              ).filter(([key]) => Boolean(form.extras[key])).map(([key, label]) => (
                 <Field key={key} label={label}>
                   <input
                     type="url"
@@ -895,7 +961,7 @@ export function Publish() {
                   />
                 </Field>
               ))}
-              <Field label="上传附件（选填）">
+              {form.attachment_id && <Field label="更换旧附件">
                 <input
                   type="file"
                   accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
@@ -906,10 +972,7 @@ export function Publish() {
                     e.target.value = '';
                   }}
                 />
-              </Field>
-              <p className="small muted">
-                支持 PDF、Word（DOCX）、PNG、JPG、TXT，最多 5 MB；附件会在招募详情中公开下载。
-              </p>
+              </Field>}
               {uploading && (
                 <p className="small" role="status">
                   附件上传中…
@@ -936,60 +999,51 @@ export function Publish() {
                 </div>
               )}
               </div>}
-            </div>
-          </section>
-          <aside>
-            <div className="panel publish-tips">
-              <h3>填写提示</h3>
-              <ul>
-                <li>描述具体的项目目标和各岗位职责。</li>
-                <li>分别填写招募截止时间和活动时间。</li>
-                <li>编辑时，名额至少为已录取人数，截止时间只可延长。</li>
-              </ul>
-            </div>
-          </aside>
+            </section>
+          </div>
         </div>
-        <ErrorNote error={error} />
-        <div className="footbar">
-          <span className="small muted">
-            {edit
-              ? '保留原发布时间'
-              : `草稿仅自己可见 · ${
-                  saveStatus === 'saving'
-                    ? '自动保存中…'
-                    : saveStatus === 'saved'
-                      ? '已自动保存'
-                      : saveStatus === 'error'
-                        ? `自动保存失败：${autoError}`
-                        : saveStatus === 'pending'
-                          ? '等待自动保存…'
-                          : '修改后自动保存'
-                }`}
-          </span>
-          <div className="actions">
-            <Link
-              className="btn ghost"
-              to="/posts"
-              onClick={(event) => {
-                event.preventDefault();
-                void leaveTo('/posts');
-              }}
-            >
-              返回
-            </Link>
-            {!edit && (
-              <button
-                type="button"
-                className="btn secondary"
-                disabled={busy || uploading}
-                onClick={saveDraft}
-              >
-                手动保存草稿
+        <div className="publish-footer">
+          <ErrorNote error={error} />
+          {existingTopicId && (
+            <button type="button" className="btn secondary" onClick={() => {
+              selectTopic(existingTopicId, topicOptions.data?.find((item) => item.id === existingTopicId));
+              setError('');
+            }}>改用已有主题</button>
+          )}
+          <div className="footbar">
+            <span className={'small ' + (saveStatus === 'error' ? 'error' : 'muted')} role="status">
+              {edit
+                ? '保留原发布时间'
+                : `草稿仅自己可见 · ${
+                    saveStatus === 'saving'
+                      ? '自动保存中…'
+                      : saveStatus === 'saved'
+                        ? '已自动保存'
+                        : saveStatus === 'error'
+                          ? `自动保存失败：${autoError}`
+                          : saveStatus === 'pending'
+                            ? '等待自动保存…'
+                            : '修改后自动保存'
+                  }`}
+            </span>
+            <div className="actions">
+              <Link className="btn ghost" to="/posts">
+                返回
+              </Link>
+              {!edit && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={busy || uploading}
+                  onClick={saveDraft}
+                >
+                  手动保存草稿
+                </button>
+              )}
+              <button className="btn" disabled={busy || uploading}>
+                {busy ? '保存中…' : edit ? '保存修改' : '正式发布招募'}
               </button>
-            )}
-            <button className="btn" disabled={busy || uploading}>
-              {busy ? '保存中…' : edit ? '保存修改' : '正式发布招募'}
-            </button>
+            </div>
           </div>
         </div>
       </form>
@@ -1030,6 +1084,6 @@ export function Publish() {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

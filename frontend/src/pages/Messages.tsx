@@ -7,7 +7,7 @@ import { ApiError, useData, useStaleData, write, MESSAGE_POLL_MS, refreshInbox }
 import { useSession } from '../context';
 import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
-import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, Skeleton, date } from '../components/ui';
+import { Avatar, Badge, Header, Empty, LoadState, ErrorNote, Modal, Skeleton, date } from '../components/ui';
 import { useDelayedFlag } from '../loading';
 import { GroupChatView } from '../components/GroupChat';
 import { MessageBody } from '../components/MessageBody';
@@ -121,14 +121,13 @@ function Notices() {
           </button>
         </Modal>
       )}
-      <div className="notice-list">
+      <ul className="notice-list" aria-label="系统通知列表">
         {data.data?.map((n) => (
-          <div className="row" key={n.id}>
-            <div className="grow">
-              <h3>
-                {!n.is_read && <span className="num">新</span>} {n.body}
-              </h3>
-              <p>{date(n.created_at)}</p>
+          <li className={'notice-item' + (n.is_read ? '' : ' unread')} key={n.id}>
+            <p className="notice-body">{n.body}</p>
+            <div className="notice-item-meta">
+              {!n.is_read && <Badge>未读</Badge>}
+              <time dateTime={n.created_at}>{date(n.created_at)}</time>
             </div>
             <div className="actions">
               <NoticeLink notice={n} onRead={() => void mark(n.id)} />
@@ -138,9 +137,9 @@ function Notices() {
                 </button>
               )}
             </div>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
       {(page > 0 || (data.data?.length ?? 0) >= 50) && (
         <div className="actions notice-pagination">
           <button
@@ -991,6 +990,7 @@ export function Chats() {
         target={messageMenu.target}
         onClose={messageMenu.close}
         reportType="message"
+        reportTarget={(m) => ({ targetId: peerId, subjectMessageId: m.id })}
         onDelete={(message) => void removeMessage(message.id)}
         onRecall={(message) => recallMessage(message.id)}
       />

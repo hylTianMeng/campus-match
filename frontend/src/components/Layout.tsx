@@ -11,7 +11,8 @@ export function Layout() {
   const mainRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { data, refresh } = useData<{ total: number }>(user?.profile_complete ? '/unread' : null, MESSAGE_POLL_MS);
+  // 未读数刷新时保留旧值，避免收到新消息后铃铛角标先消失再出现。
+  const { data, refresh } = useData<{ total: number }>(user?.profile_complete ? '/unread' : null, MESSAGE_POLL_MS, true);
   useEffect(() => {
     window.addEventListener('inbox-changed', refresh);
     return () => window.removeEventListener('inbox-changed', refresh);
@@ -171,7 +172,7 @@ export function PersonalLayout() {
             {title}
           </NavLink>
         ))}
-        {user?.is_admin && <NavLink to="/admin">后台管理</NavLink>}
+        {user?.is_admin && <NavLink className="sidemenu-admin" to="/admin">后台管理</NavLink>}
       </nav>
       <section>
         <Outlet />
