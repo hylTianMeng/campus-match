@@ -2,13 +2,15 @@
 
 from datetime import datetime, timedelta, timezone
 import json
+import sqlite3
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import admin, optional_user
 from ..organizer_service import active_organizer, manages_topic, organizer_identities, record
 from ..db import write_db, get_db_readonly, now
-from ..schemas import TopicAliasCreate, TopicArchive, TopicBatchMerge, TopicMerge, TopicPeriodEdit
+from ..schemas import TopicAdminCreate, TopicAdminEdit, TopicAliasCreate, TopicArchive, TopicBatchMerge, TopicMerge, TopicPeriodEdit
 from ..services import OPEN_POSITIONS_BY_POST, post_views
 from ..topic_service import (
     PERIOD_REQUIRED_CATEGORIES,
@@ -16,7 +18,9 @@ from ..topic_service import (
     canonical_period,
     canonical_topic,
     normalize_topic_part,
+    resolve_post_topic,
     same_period,
+    save_topic_resources,
     topic_payload,
 )
 
@@ -240,12 +244,23 @@ def topic_detail(
 
 
 @router.get("/admin/topics")
-def admin_topics(user=Depends(admin), db=write_db):
+def admin_topics(
+    certification: Optional[str] = Query(default=None, pattern=r'^(|platform|organizer)$'),
+    user=Depends(admin),
+    db=write_db,
+):
+    where = ""
+    params = []
+    if certification is not None:
+        where = "WHERE t.certification=?"
+        params.append(certification)
     rows = db.execute(
         "SELECT t.*,count(p.id) AS post_count,"
         "count(CASE WHEN p.status='open' THEN 1 END) AS active_post_count FROM topics t "
-        "LEFT JOIN posts p ON p.topic_id=t.id GROUP BY t.id "
-        "ORDER BY CASE t.status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END,t.category,t.name,t.period"
+        "LEFT JOIN posts p ON p.topic_id=t.id "
+        f"{where} GROUP BY t.id "
+        "ORDER BY CASE t.status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END,t.category,t.name,t.period",
+        params,
     ).fetchall()
     result = []
     for topic in rows:
@@ -261,6 +276,100 @@ def admin_topics(user=Depends(admin), db=write_db):
         )]
         result.append(item)
     return result
+
+
+@router.post("/admin/topics", status_code=201)
+def create_admin_topic(data: TopicAdminCreate, user=Depends(admin), db=write_db):
+    """管理员直接创建平台认证主题。"""
+    if data.category not in TOPIC_CATEGORIES:
+        raise HTTPException(422, "该分类暂不支持主题专区")
+    period = canonical_period(data.period) if data.category in PERIOD_REQUIRED_CATEGORIES else ""
+    before = {row["id"] for row in db.execute("SELECT id FROM topics WHERE category=?", (data.category,))}
+    topic_id = resolve_post_topic(
+        db, data.category, topic_id=None, name=data.name, period=period,
+        creator_id=user["id"], required=True, description=data.description,
+    )
+    if topic_id in before:
+        raise HTTPException(409, {"message": "该主题已存在", "topic_id": topic_id})
+    db.execute(
+        "UPDATE topics SET official_url=?,certification='platform',certified_at=?,certified_by=?,updated_at=? WHERE id=?",
+        (data.official_url, now(), user["id"], now(), topic_id),
+    )
+    record(db, user, "topic.created", "平台认证", topic_id=topic_id)
+    return topic_payload(db.execute("SELECT * FROM topics WHERE id=?", (topic_id,)).fetchone(), include_resources=True)
+
+
+@router.patch("/admin/topics/{topic_id}/edit")
+def edit_admin_topic(topic_id: int, data: TopicAdminEdit, user=Depends(admin), db=write_db):
+    topic = db.execute("SELECT * FROM topics WHERE id=? AND status<>'merged'", (topic_id,)).fetchone()
+    if not topic:
+        raise HTTPException(404, "主题不存在或已合并")
+
+    new_category = data.category or topic["category"]
+
+    # period 迁移：必填类之间保留；非必填 → 必填须补 period；必填 → 非必填清空。
+    if new_category in PERIOD_REQUIRED_CATEGORIES:
+        if topic["category"] in PERIOD_REQUIRED_CATEGORIES:
+            new_period = topic["period"]
+        else:
+            if not data.period:
+                raise HTTPException(422, "切换到该分类需要填写学期或届次")
+            new_period = canonical_period(data.period)
+    else:
+        new_period = ""
+
+    new_name = (data.name or topic["name"]).strip()
+    new_normalized_name = normalize_topic_part(new_name)
+    new_normalized_period = normalize_topic_part(new_period)
+
+    changed_key = (new_category, new_normalized_name, new_normalized_period) != (
+        topic["category"], topic["normalized_name"], topic["normalized_period"],
+    )
+    if changed_key:
+        if db.execute(
+            "SELECT 1 FROM topics WHERE category=? AND normalized_name=? AND normalized_period=? "
+            "AND id<>? AND status<>'merged'",
+            (new_category, new_normalized_name, new_normalized_period, topic_id),
+        ).fetchone() or db.execute(
+            "SELECT 1 FROM topic_aliases WHERE category=? AND normalized_name=? AND normalized_period=? "
+            "AND topic_id<>?",
+            (new_category, new_normalized_name, new_normalized_period, topic_id),
+        ).fetchone():
+            raise HTTPException(409, "该名称和学期/届次已属于其他主题")
+
+    alias_count = 0
+    if new_category != topic["category"]:
+        alias_count = db.execute("DELETE FROM topic_aliases WHERE topic_id=?", (topic_id,)).rowcount
+
+    try:
+        db.execute(
+            "UPDATE topics SET name=?,category=?,period=?,normalized_name=?,normalized_period=?,"
+            "description=COALESCE(?,description),updated_at=? WHERE id=?",
+            (new_name, new_category, new_period, new_normalized_name, new_normalized_period,
+             data.description, now(), topic_id),
+        )
+    except sqlite3.IntegrityError as exc:
+        # 并发兜底：唯一索引 topic_canonical_key 命中时给出更友好的 409。
+        raise HTTPException(409, "该名称已属于其他主题，请刷新后重试") from exc
+
+    # 分类变化时，同步回写该主题下所有关联招募的分类，保持帖子分类与所属主题一致。
+    if new_category != topic["category"]:
+        db.execute(
+            "UPDATE posts SET category=?,updated_at=? WHERE topic_id=?",
+            (new_category, now(), topic_id),
+        )
+
+    # 若新规范名恰好与本主题某条别名重复（仅名称编辑、同分类时可能），删除该冗余别名。
+    db.execute(
+        "DELETE FROM topic_aliases WHERE topic_id=? AND category=? AND normalized_name=? AND normalized_period=?",
+        (topic_id, new_category, new_normalized_name, new_normalized_period),
+    )
+
+    record(db, user, "topic.edited",
+           f'名称「{topic["name"]}」→「{new_name}」；分类「{topic["category"]}」→「{new_category}」'
+           + (f"；清理别名 {alias_count} 条" if alias_count else ""),
+           topic_id=topic_id)
+    return topic_payload(db.execute("SELECT * FROM topics WHERE id=?", (topic_id,)).fetchone(), include_resources=True)
 
 
 @router.post("/admin/topics/{topic_id}/aliases", status_code=201)

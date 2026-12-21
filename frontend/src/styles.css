@@ -4306,10 +4306,21 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .organizer-review-heading h4 { margin: 0; }
 .organizer-review-item .actions { margin-top: 4px; }
 .organizer-admin-views {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  max-width: 390px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.organizer-admin-views a {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.topic-admin-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
 }
 .identity-panel {
   padding: clamp(14px, 2.5vw, 24px);

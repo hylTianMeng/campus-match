@@ -214,6 +214,21 @@ class TopicPeriodEdit(Input):
     period: str = Field(min_length=1, max_length=60)
 
 
+class TopicAdminEdit(Input):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    category: Optional[Literal['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践']] = None
+    period: Optional[str] = Field(default=None, max_length=60)
+    description: Optional[str] = Field(default=None, max_length=10000)
+
+
+class TopicAdminCreate(Input):
+    category: Literal['课程项目', '学科竞赛', '学术科研', '兴趣活动', '公益实践']
+    name: str = Field(min_length=1, max_length=100)
+    period: str = Field(default="", max_length=60)
+    description: str = Field(default="", max_length=10000)
+    official_url: str = Field(default="", max_length=1000)
+
+
 class ApplicationCreate(Input):
     role_id: int
     message: str = Field(default="", max_length=2000)

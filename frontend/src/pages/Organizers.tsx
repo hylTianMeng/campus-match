@@ -362,8 +362,8 @@ function CreateTopic({
     <Modal title="创建官方主题" onClose={() => !busy && !uploading && onClose()}>
       <form className="topic-info-form" onSubmit={submit}>
         <p>代表组织：{identity.organization}</p>
-        <p className="notice">主题发布后，名称和分类无法修改。</p>
-        <Field label="分类">
+        <p className="notice">主题发布后，名称和分类默认锁定；如需更正请联系管理员。</p>
+        <Field label="分类 *">
           <select name="category" value={category} onChange={(event) => setCategory(event.target.value)}>
             <option>学科竞赛</option>
             <option>课程项目</option>
@@ -372,13 +372,13 @@ function CreateTopic({
             <option>公益实践</option>
           </select>
         </Field>
-        <Field label="主题名称">
+        <Field label="主题名称 *">
           <input name="name" required maxLength={100} />
         </Field>
         {(category === '课程项目' || category === '学科竞赛') && (
-          <Field label="学期 / 届次"><TopicPeriodInput name="period" /></Field>
+          <Field label="学期 / 届次 *"><TopicPeriodInput name="period" /></Field>
         )}
-        <Field label="主题介绍（选填）">
+        <Field label="主题介绍">
           <textarea name="description" maxLength={10000} rows={6} />
         </Field>
         <ResourceEditor purpose="topic" value={resources} onChange={setResources} busy={busy} onUploading={setUploading} />
@@ -657,7 +657,8 @@ export function OrganizerAdmin() {
   const ready = data.data !== undefined || Boolean(data.error);
   const [params] = useSearchParams();
   const requestedView = params.get('view');
-  const view = requestedView === 'history' || requestedView === 'identities' ? requestedView : 'pending';
+  const view = requestedView && ['identity', 'merge', 'claim', 'history', 'identities'].includes(requestedView)
+    ? requestedView : 'identity';
   const [identityStatus, setIdentityStatus] = useState('all');
   const { toast } = useSession();
   const [operation, setOperation] = useState<{
@@ -673,13 +674,27 @@ export function OrganizerAdmin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [renaming, setRenaming] = useState<{ id: number; name: string }>();
-  const visible = (item: { status: string }) => (item.status === 'pending') === (view === 'pending');
-  const requests = data.data?.requests.filter(visible) ?? [];
-  const claims = data.data?.claims.filter(visible) ?? [];
-  const merges = data.data?.merges.filter(visible) ?? [];
-  const pendingCount = data.data
-    ? [...data.data.requests, ...data.data.claims, ...data.data.merges].filter((item) => item.status === 'pending').length
-    : undefined;
+  const isHistory = view === 'history';
+  const requests = (view === 'identity' || isHistory)
+    ? (data.data?.requests ?? []).filter((r) => isHistory ? r.status !== 'pending' : r.status === 'pending') : [];
+  const merges = (view === 'merge' || isHistory)
+    ? (data.data?.merges ?? []).filter((m) => isHistory ? m.status !== 'pending' : m.status === 'pending') : [];
+  const claims = (view === 'claim' || isHistory)
+    ? (data.data?.claims ?? []).filter((c) => isHistory ? c.status !== 'pending' : c.status === 'pending') : [];
+  const requestPendingCount = data.data?.requests.filter((r) => r.status === 'pending').length;
+  const mergePendingCount = data.data?.merges.filter((m) => m.status === 'pending').length;
+  const claimPendingCount = data.data?.claims.filter((c) => c.status === 'pending').length;
+  const emptyTitle = view === 'identity' ? '暂无待审核身份申请'
+    : view === 'merge' ? '暂无待审核主题合并申请'
+    : view === 'claim' ? '暂无待审核主题接管申请'
+    : '暂无审核历史';
+  const emptyView = view !== 'identities' && (
+    view === 'history'
+      ? !requests.length && !claims.length && !merges.length
+      : view === 'identity' ? !requests.length
+      : view === 'merge' ? !merges.length
+      : !claims.length
+  );
   const identities = view === 'identities' ? (data.data?.organizers ?? [])
     .filter((identity) => identityStatus === 'all'
       || (identityStatus === 'active' && identity.active)
@@ -760,9 +775,17 @@ export function OrganizerAdmin() {
         <button className="btn secondary" disabled={data.pending} onClick={data.refresh}>刷新列表</button>
       </Header>
       <nav className="tabs organizer-admin-views" aria-label="审核视图">
-        <Link to="/admin/organizers" className={view === 'pending' ? 'active' : ''}
-          aria-current={view === 'pending' ? 'page' : undefined}>
-          待审核{pendingCount !== undefined && '（' + pendingCount + '）'}
+        <Link to="?view=identity" className={view === 'identity' ? 'active' : ''}
+          aria-current={view === 'identity' ? 'page' : undefined}>
+          身份申请审核{requestPendingCount !== undefined && '（' + requestPendingCount + '）'}
+        </Link>
+        <Link to="?view=merge" className={view === 'merge' ? 'active' : ''}
+          aria-current={view === 'merge' ? 'page' : undefined}>
+          主题合并申请审核{mergePendingCount !== undefined && '（' + mergePendingCount + '）'}
+        </Link>
+        <Link to="?view=claim" className={view === 'claim' ? 'active' : ''}
+          aria-current={view === 'claim' ? 'page' : undefined}>
+          主题接管申请审核{claimPendingCount !== undefined && '（' + claimPendingCount + '）'}
         </Link>
         <Link to="?view=history" className={view === 'history' ? 'active' : ''}
           aria-current={view === 'history' ? 'page' : undefined}>审核历史</Link>
@@ -771,10 +794,8 @@ export function OrganizerAdmin() {
       </nav>
       <LoadState {...data} retry={data.refresh} />
       <ErrorNote error={operation ? undefined : error} />
-      {data.data && view !== 'identities' && !requests.length && !claims.length && !merges.length && (
-        <Empty title={view === 'pending' ? '全部申请已处理' : '暂无审核历史'} />
-      )}
-      {view !== 'identities' && !!requests.length && <section className="panel">
+      {data.data && emptyView && <Empty title={emptyTitle} />}
+      {(view === 'identity' || isHistory) && !!requests.length && <section className="panel">
         <h2>身份申请</h2>
         {requests.map((r) => (
           <article key={r.id} className="organizer-review-item">
@@ -874,13 +895,13 @@ export function OrganizerAdmin() {
           </div>
         </section>
       )}
-      {view !== 'identities' && !!claims.length && <section className="panel">
+      {(view === 'claim' || isHistory) && !!claims.length && <section className="panel">
         <h2>主题接管申请</h2>
         {[...claimsByTopic].map(([topicId, group]) => (
           <div className="organizer-request" key={topicId}>
             <div className="between organizer-card-heading">
               <h3><Link to={'/topic/' + topicId}>{group[0].topic_name}{group[0].period && ' · ' + group[0].period}</Link></h3>
-              <span className="small muted">{group.length} 条{view === 'pending' ? '待审核' : ''}申请</span>
+              <span className="small muted">{group.length} 条{view === 'claim' ? '待审核' : ''}申请</span>
             </div>
             <div className="organizer-grid">
               {group.map((claim) => (
@@ -909,7 +930,7 @@ export function OrganizerAdmin() {
           </div>
         ))}
       </section>}
-      {view !== 'identities' && !!merges.length && <section className="panel">
+      {(view === 'merge' || isHistory) && !!merges.length && <section className="panel">
         <h2>主题合并申请</h2>
         {merges.map((r) => (
           <article className="organizer-review-item" key={r.id}>
