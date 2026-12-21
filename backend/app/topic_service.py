@@ -47,7 +47,20 @@ def topic_key(name: str, period: str) -> tuple[str, str]:
     return normalize_topic_part(name), normalize_topic_part(period)
 
 
-def canonical_period(value: str) -> str:
+def canonical_period(value: str, category: str = "课程项目") -> str:
+    if category == "学科竞赛":
+        compact = re.sub(r"\s+", "", normalize_topic_part(value))
+        year = re.fullmatch(r"([0-9]{4})年?", compact)
+        if year and year[1] != "0000":
+            return f"{year[1]}年"
+        if re.fullmatch(r"第([1-9][0-9]*|[一二三四五六七八九十百千万两][零〇一二三四五六七八九十百千万两]*)届", compact):
+            return compact
+        # 兼容已有竞赛主题和旧客户端的学期格式。
+        try:
+            return canonical_period(value)
+        except HTTPException:
+            raise HTTPException(422, "请填写赛事届次或年份，例如第十五届、2026年")
+
     match = re.fullmatch(r'([0-9]{4})\s*年?\s*(秋季学期|春季学期|暑假|夏季学期|寒假)', normalize_topic_part(value))
     if not match or match[1] == '0000':
         raise HTTPException(422, '请填写四位年份和时段，例如 2026年秋季学期')
@@ -132,7 +145,7 @@ def resolve_post_topic(
             raise HTTPException(422, "该分类主题无需填写学期或届次")
 
     try:
-        standard_period = canonical_period(period) if category in PERIOD_REQUIRED_CATEGORIES else None
+        standard_period = canonical_period(period, category) if category in PERIOD_REQUIRED_CATEGORIES else None
     except HTTPException:
         standard_period = None
     period = standard_period or period
@@ -173,7 +186,7 @@ def resolve_post_topic(
                 })
             return target["id"]
     if category in PERIOD_REQUIRED_CATEGORIES and not standard_period:
-        canonical_period(period)
+        canonical_period(period, category)
 
     created = now()
     try:

@@ -196,14 +196,14 @@ def post_tags(db=write_db):
     return [row["value"] for row in rows]
 
 
-def _post_matches(db, request, q, terms, visibility, *, category="", tag="", fuzzy=False, unthemed_only=False):
-    matches, params = matching_posts(visibility, terms, category, tag, unthemed_only=unthemed_only)
+def _post_matches(db, request, q, terms, visibility, *, category="", tag="", fuzzy=False, unthemed_only=False, themed_only=False):
+    matches, params = matching_posts(visibility, terms, category, tag, unthemed_only=unthemed_only, themed_only=themed_only)
     if not fuzzy or not terms:
         return matches, params, None
 
     query = " ".join(q.split())
     if not db.execute(matches + "SELECT 1 FROM matches LIMIT 1", params).fetchone():
-        suggestion = spelling_suggestion(db, query, category, tag, unthemed_only=unthemed_only)
+        suggestion = spelling_suggestion(db, query, category, tag, unthemed_only=unthemed_only, themed_only=themed_only)
         if suggestion:
             return matches, params, suggestion
 
@@ -211,7 +211,7 @@ def _post_matches(db, request, q, terms, visibility, *, category="", tag="", fuz
     if len(query) >= (3 if query.isascii() else 2):
         semantic = semantic_scores(db, embedder, query)
         if semantic:
-            matches, params = matching_posts(visibility, terms, category, tag, semantic, unthemed_only=unthemed_only)
+            matches, params = matching_posts(visibility, terms, category, tag, semantic, unthemed_only=unthemed_only, themed_only=themed_only)
     return matches, params, None
 
 
@@ -297,16 +297,19 @@ def posts(
     include_open_positions: bool = False,
     fuzzy: bool = False,
     unthemed_only: bool = False,
+    themed_only: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
 ):
+    if themed_only and unthemed_only:
+        raise HTTPException(422, "不能同时筛选已关联和未关联主题")
     terms = search_terms(db, q)
     visibility = PUBLIC_RECRUITMENT
     if user and user["is_admin"] and not public_only:
         visibility = "p.status='open' AND u.banned=0 AND u.deleted_at IS NULL"
     matches, params, suggestion = _post_matches(
         db, request, q, terms, visibility, category=category, tag=tag, fuzzy=fuzzy,
-        unthemed_only=unthemed_only,
+        unthemed_only=unthemed_only, themed_only=themed_only,
     )
 
     order = "m.created_at DESC,m.id DESC"

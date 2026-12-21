@@ -13,7 +13,8 @@ const terms = ['春季学期', '夏季学期', '暑假', '秋季学期', '寒假
 const finalYear = new Date().getFullYear() + 5;
 const years = Array.from({ length: finalYear - 1999 }, (_, index) => String(finalYear - index));
 
-export function TopicPeriodInput({ name, value, defaultValue = '', onChange, 'aria-invalid': invalid }: {
+export function TopicPeriodInput({ category, name, value, defaultValue = '', onChange, 'aria-invalid': invalid }: {
+  category: string;
   name?: string;
   value?: string;
   defaultValue?: string;
@@ -22,6 +23,16 @@ export function TopicPeriodInput({ name, value, defaultValue = '', onChange, 'ar
 }) {
   const [draft, setDraft] = useState(defaultValue);
   const period = value ?? draft;
+  if (category === '学科竞赛') {
+    return (
+      <input type="text" name={name} required maxLength={60} value={period}
+        aria-label="届次或年份" aria-invalid={invalid} placeholder="例如第十五届、第15届或2026年"
+        onChange={(event) => {
+          setDraft(event.target.value);
+          onChange?.(event.target.value);
+        }} />
+    );
+  }
   const [, year = '', rawTerm = ''] = period.normalize('NFKC').match(/^([0-9]{4})?\s*年?\s*(.*)$/) ?? [];
   const term = rawTerm.replace(/^([秋春夏])季?$/, '$1季学期');
   function update(nextYear: string, nextTerm: string) {

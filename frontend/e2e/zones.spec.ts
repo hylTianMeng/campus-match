@@ -49,14 +49,14 @@ test('course zone shows public recruitment without a topic', async ({ page }) =>
     const params = new URL(route.request().url()).searchParams;
     const category = params.get('category') ?? '';
     expect(params.get('public_only')).toBe('true');
-    expect(params.get('unthemed_only')).toBe('true');
+    expect(params.has('unthemed_only')).toBeFalsy();
     return route.fulfill({ json: { total: 1, open_positions: 3, items: [
       makePost(1, category, `${category}无主题招募`, '2026-12-04T10:00:00Z', '2026-12-20T10:00:00Z'),
     ] } });
   });
 
   await page.goto('/#/zone/course-projects');
-  const list = page.getByRole('region', { name: '未关联主题的招募' });
+  const list = page.getByRole('region', { name: /^正在招募/ });
   await expect(list.getByRole('heading', { name: '课程项目无主题招募' })).toBeVisible();
   await expect(page.getByText('这个专区还没有正在招募的帖子')).toHaveCount(0);
 });
@@ -97,7 +97,7 @@ test('competition topics stay above a single recruitment list when sorting', asy
   await expect(recruitment.getByRole('heading', { level: 3 })).toHaveText(['已关联赛事的招募', '独立竞赛招募']);
   await expect(recruitment.getByRole('link', { name: '新工科创新赛', exact: true })).toHaveAttribute('href', '#/topic/11');
   expect(await directory.evaluate((element) =>
-    Boolean(element.compareDocumentPosition(document.querySelector('#competition-recruitment')!) & Node.DOCUMENT_POSITION_FOLLOWING),
+    Boolean(element.compareDocumentPosition(document.querySelector('#zone-recruitment')!) & Node.DOCUMENT_POSITION_FOLLOWING),
   )).toBeTruthy();
   await page.getByRole('combobox', { name: '主题排序' }).click();
   await page.getByRole('option', { name: '近 7 天热度' }).click();
@@ -143,8 +143,8 @@ test('three category zones browse public posts, summarize demand and share navig
 
   await page.goto('/#/zone/academic-research');
   await expect(page.getByRole('heading', { name: '学术科研专区' })).toBeVisible();
-  await expect(page.locator('.zone-demand-item strong').nth(0)).toHaveText('2');
-  await expect(page.locator('.zone-demand-item strong').nth(1)).toHaveText('3');
+  await expect(page.locator('.zone-demand-item strong').nth(1)).toHaveText('2');
+  await expect(page.locator('.zone-demand-item strong').nth(2)).toHaveText('3');
   const cards = page.locator('.grid article.card h3');
   await expect(cards.nth(0)).toContainText('最新发布招募');
   const sort = page.getByRole('combobox', { name: '招募排序' });
@@ -164,10 +164,10 @@ test('three category zones browse public posts, summarize demand and share navig
     await expect(page.getByRole('heading', { name: `${label}专区` })).toBeVisible();
     await expect(sort).toBeVisible();
     if (label === '兴趣活动') {
-      await expect(page.locator('.zone-demand-item strong').nth(0)).toHaveText('0');
+      await expect(page.locator('.zone-demand-item strong').nth(1)).toHaveText('0');
       await expect(page.getByText('暂时没有兴趣活动招募')).toBeVisible();
     } else {
-      await expect(page.locator('.zone-demand-item strong').nth(0)).toHaveText('2');
+      await expect(page.locator('.zone-demand-item strong').nth(1)).toHaveText('2');
     }
   }
 
@@ -195,4 +195,35 @@ test('three category zones browse public posts, summarize demand and share navig
     requests.some((request) => request.category === '' && request.includeTotal
       && !request.includeOpenPositions && request.publicOnly === 'true'),
   ).toBeTruthy();
+});
+
+test('zone expands six topics and keeps overall totals when filtering', async ({ page }) => {
+  const topics = Array.from({ length: 7 }, (_, id) => ({
+    id: id + 1, name: '研究方向' + id, recruitment_count: 1, open_positions: 1,
+  }));
+  await page.route('**/api/topics?*', route => route.fulfill({ json: topics }));
+  await page.route('**/api/posts?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const themed = params.get('themed_only') === 'true';
+    const plain = params.get('unthemed_only') === 'true';
+    const total = themed ? 7 : plain ? 1 : 8;
+    const items = [
+      { ...makePost(1, '学术科研', '课题招募', '2026-12-04', '2026-12-20'), topic_id: 1 },
+      makePost(2, '学术科研', '独立科研招募', '2026-12-03', '2026-12-19'),
+    ].filter(item => themed ? item.id === 1 : plain ? item.id === 2 : true);
+    return route.fulfill({ json: { items, total, open_positions: total } });
+  });
+  await page.goto('/#/zone/academic-research');
+  const cards = page.locator('.topic-card');
+  await expect(cards).toHaveCount(6);
+  await page.getByRole('button', { name: /展开更多主题/ }).click();
+  await expect(cards).toHaveCount(7);
+  await page.getByRole('button', { name: /收起主题/ }).click();
+  await expect(cards).toHaveCount(6);
+  const list = page.getByRole('region', { name: /^正在招募/ });
+  await list.getByRole('button', { name: '已关联主题' }).click();
+  await expect(list.locator('h3')).toHaveText(['课题招募']);
+  await list.getByRole('button', { name: '未关联主题' }).click();
+  await expect(list.locator('h3')).toHaveText(['独立科研招募']);
+  await expect(page.locator('.zone-demand-item strong')).toHaveText(['7', '8', '8']);
 });

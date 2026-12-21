@@ -381,8 +381,14 @@ export function Publish() {
     if (baseEditable && !form.category) errs.category = '请选择一级分类';
     if (baseEditable && TOPIC_CATEGORIES.includes(form.category)) {
       if (topicMode === 'new' && !form.topic_name?.trim()) errs.topic_name = '请填写主题名称';
-      if (topicMode === 'new' && topicRequiresPeriod && !new RegExp('^' + topicPeriodPattern + '$').test(form.topic_period?.trim() ?? ''))
-        errs.topic_period = '请选择年份和学期';
+      if (topicMode === 'new' && topicRequiresPeriod) {
+        const period = (form.topic_period ?? '').normalize('NFKC').replace(/\s+/g, '');
+        const semester = new RegExp('^' + topicPeriodPattern + '$').test(period);
+        if (topicCategory === '学科竞赛') {
+          if (!semester && !/^((?!0000)[0-9]{4}年?|第([1-9][0-9]*|[一二三四五六七八九十百千万两][零〇一二三四五六七八九十百千万两]*)届)$/.test(period))
+            errs.topic_period = '请填写赛事届次或年份，例如第十五届、2026年';
+        } else if (!semester) errs.topic_period = '请选择年份和学期';
+      }
       if (topicMode === 'new') {
         const invalid = resourceError(form.topic_resources ?? []);
         if (invalid) errs.topic_resources = invalid;
@@ -670,7 +676,7 @@ export function Publish() {
                         </Field>
                         {topicRequiresPeriod && (
                           <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
-                            <TopicPeriodInput
+                            <TopicPeriodInput category={topicCategory}
                               {...invalidField('topic_period')}
                               value={form.topic_period ?? ''}
                               onChange={(period) => {

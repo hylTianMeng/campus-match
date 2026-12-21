@@ -418,7 +418,7 @@ def has_certification_source(official_url, resources):
 @router.post('/topics', status_code=201)
 def create_topic(data: TopicCreate, user=Depends(student), db=write_db):
     identity = require_identity(db, user, data.identity_id)
-    period = canonical_period(data.period) if data.category in PERIOD_REQUIRED_CATEGORIES else data.period
+    period = canonical_period(data.period, data.category) if data.category in PERIOD_REQUIRED_CATEGORIES else data.period
     before = {row['id'] for row in db.execute('SELECT id FROM topics WHERE category=?', (data.category,))}
     topic_id = resolve_post_topic(db, data.category, topic_id=None, name=data.name, period=period, creator_id=user['id'], required=True)
     if topic_id in before:

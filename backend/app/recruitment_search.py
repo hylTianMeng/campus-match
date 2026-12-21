@@ -61,12 +61,14 @@ POST_SCORE = f"""(
 )"""
 
 
-def matching_posts(visibility, terms, category="", tag="", semantic=None, *, unthemed_only=False):
+def matching_posts(visibility, terms, category="", tag="", semantic=None, *, unthemed_only=False, themed_only=False):
     filters = [visibility]
     params = [json.dumps(terms, ensure_ascii=False)]
     if category:
         filters.append("p.category=?")
         params.append(category)
+    if themed_only:
+        filters.append("p.topic_id IS NOT NULL")
     if unthemed_only:
         filters.append("p.topic_id IS NULL")
     tag_values = tag if isinstance(tag, (list, tuple, set)) else [tag]
@@ -117,12 +119,12 @@ def one_edit_apart(left, right):
     return short[first:] == long[first + 1:]
 
 
-def spelling_suggestion(db, query, category, tag, *, unthemed_only=False):
+def spelling_suggestion(db, query, category, tag, *, unthemed_only=False, themed_only=False):
     query = " ".join(query.split())
     words = list(SPELLING_WORD.finditer(query))
     if not words:
         return None
-    matches, params = matching_posts(PUBLIC_RECRUITMENT, [], category, tag, unthemed_only=unthemed_only)
+    matches, params = matching_posts(PUBLIC_RECRUITMENT, [], category, tag, unthemed_only=unthemed_only, themed_only=themed_only)
     rows = db.execute(matches + """
         SELECT value,count(*) AS uses FROM (
             SELECT j.value FROM matches m JOIN posts p ON p.id=m.id JOIN json_each(p.tags) j
@@ -143,7 +145,7 @@ def spelling_suggestion(db, query, category, tag, *, unthemed_only=False):
                 continue
             matches, params = matching_posts(
                 PUBLIC_RECRUITMENT, search_terms(db, corrected), category, tag,
-                unthemed_only=unthemed_only,
+                unthemed_only=unthemed_only, themed_only=themed_only,
             )
             if db.execute(matches + "SELECT 1 FROM matches LIMIT 1", params).fetchone():
                 return corrected

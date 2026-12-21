@@ -52,7 +52,7 @@ export function TopicAdminCreate({ onClose, onSaved }: {
       <form className="topic-info-form" onSubmit={submit}>
         <p className="notice">创建的主题将直接设为平台认证主题。</p>
         <Field label="分类 *">
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+          <select value={category} onChange={(event) => { setCategory(event.target.value); setPeriod(''); }}>
             {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
           </select>
         </Field>
@@ -60,8 +60,8 @@ export function TopicAdminCreate({ onClose, onSaved }: {
           <input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} />
         </Field>
         {needsPeriod && (
-          <Field label="学期 / 届次 *">
-            <TopicPeriodInput value={period} onChange={setPeriod} />
+          <Field label={category === '学科竞赛' ? '届次 / 年份 *' : '学期 *'}>
+            <TopicPeriodInput key={category} category={category} value={period} onChange={setPeriod} />
           </Field>
         )}
         <Field label="主题介绍">

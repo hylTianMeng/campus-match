@@ -157,7 +157,7 @@ export function TopicManager() {
         <Modal title="更正学期 / 届次" onClose={() => { if (!busy) { setError(''); setEditingPeriod(null); } }}>
           <form className="topic-info-form" onSubmit={savePeriod}>
             <p>{editingPeriod.name} · 当前为 {editingPeriod.period}</p>
-            <Field label="正确的学期 / 届次"><TopicPeriodInput name="period" defaultValue={editingPeriod.period} /></Field>
+            <Field label="正确的学期 / 届次"><TopicPeriodInput category={editingPeriod.category} name="period" defaultValue={editingPeriod.period} /></Field>
             <ErrorNote error={error} />
             <button className="btn" disabled={busy}>保存更正</button>
           </form>
