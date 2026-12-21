@@ -166,6 +166,12 @@ export interface TopicSummary {
   latest_at: string | null;
   heat_score?: number;
 }
+export interface TopicAdminEditInput {
+  name?: string;
+  category?: string;
+  period?: string;
+  description?: string;
+}
 export interface TopicPageData {
   can_edit: boolean;
   can_request_merge: boolean;
