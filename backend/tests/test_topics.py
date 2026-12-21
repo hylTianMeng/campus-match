@@ -313,11 +313,11 @@ def test_admin_topic_edit_migrates_period_and_clears_aliases(client):
 
     kept = client.patch(
         f"/api/admin/topics/{course['topic_id']}/edit",
-        json={"category": "学科竞赛", "period": "2026年春季学期"},
+        json={"category": "学科竞赛", "period": "第十五届"},
     )
     assert kept.status_code == 200, kept.text
     assert kept.json()["category"] == "学科竞赛"
-    assert kept.json()["period"] == "2026年秋季学期"
+    assert kept.json()["period"] == "第十五届"
 
 
 def test_admin_can_create_platform_topic(client):
@@ -350,3 +350,44 @@ def test_admin_can_create_platform_topic(client):
         "official_url": "https://example.com/dup",
     })
     assert duplicate.status_code == 409
+
+
+def test_zone_filters_totals_and_heat(client):
+    login(client, "chen")
+    for category, period in [("学术科研", None), ("兴趣活动", None), ("公益实践", None),
+                             ("课程项目", "2026年寒假"), ("学科竞赛", "2026")]:
+        post = create_post(client, category=category, title="主题招募", topic_name="测试主题", topic_period=period)
+        create_post(client, category=category, title="独立招募", topic_name=None, topic_period=None)
+        params = {"category": category, "public_only": True}
+        topics = client.get("/api/topics", params={**params, "sort_by_heat": True}).json()
+        topic = next(t for t in topics if t["id"] == post["topic_id"])
+        assert topic["heat_score"] > 0
+        if category == "学科竞赛":
+            assert topic["period"] == "2026年"
+        params.update(include_total=True, include_open_positions=True, limit=1)
+        all_posts = client.get("/api/posts", params=params).json()
+        themed = client.get("/api/posts", params={**params, "themed_only": True}).json()
+        plain = client.get("/api/posts", params={**params, "unthemed_only": True}).json()
+        assert themed["items"][0]["id"] == post["id"]
+        assert plain["items"][0]["topic_id"] is None
+        for key in ("total", "open_positions"):
+            assert all_posts[key] == themed[key] + plain[key]
+    assert client.get("/api/posts", params={"themed_only": True, "unthemed_only": True}).status_code == 422
+
+
+def test_competition_topic_periods(client):
+    login(client, "chen")
+    def publish(period):
+        return create_post(client, category="学科竞赛", title="组队参赛",
+                           topic_name="校园创新赛", topic_period=period)["topic_id"]
+
+    year = publish("2026")
+    assert publish("2026年") == year
+    edition = publish("第十五届")
+    assert edition != year
+    assert publish("第 十五 届") == edition
+    login(client, "lin")
+    path = f"/api/admin/topics/{edition}/period"
+    assert client.patch(path, json={"period": "2026"}).status_code == 409
+    assert client.patch(path, json={"period": "待定"}).status_code == 422
+    assert client.patch(path, json={"period": "第16届"}).json()["period"] == "第16届"

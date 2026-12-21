@@ -120,6 +120,7 @@ def list_topics(
     for_posting: bool = False,
     public_only: bool = False,
     activity: bool = False,
+    sort_by_heat: bool = False,
     include_archived: bool = False,
     user=Depends(optional_user),
     db=Depends(get_db_readonly),
@@ -129,7 +130,7 @@ def list_topics(
     include_private = bool(user and user["is_admin"] and not public_only)
     include_archived = include_archived and not for_posting
     summaries = _topic_counts(db, category, include_private, include_archived)
-    use_heat = category == "学科竞赛" and not for_posting and not activity
+    use_heat = (sort_by_heat or category == "学科竞赛") and not for_posting and not activity
     heat = _heat_counts(db, category, period, include_private) if use_heat else {}
     topics = db.execute(
         "SELECT * FROM topics WHERE category=? AND (status='active' OR (? AND status='archived')) ORDER BY name,period,id",
@@ -283,7 +284,7 @@ def create_admin_topic(data: TopicAdminCreate, user=Depends(admin), db=write_db)
     """管理员直接创建平台认证主题。"""
     if data.category not in TOPIC_CATEGORIES:
         raise HTTPException(422, "该分类暂不支持主题专区")
-    period = canonical_period(data.period) if data.category in PERIOD_REQUIRED_CATEGORIES else ""
+    period = canonical_period(data.period, data.category) if data.category in PERIOD_REQUIRED_CATEGORIES else ""
     before = {row["id"] for row in db.execute("SELECT id FROM topics WHERE category=?", (data.category,))}
     topic_id = resolve_post_topic(
         db, data.category, topic_id=None, name=data.name, period=period,
@@ -307,14 +308,14 @@ def edit_admin_topic(topic_id: int, data: TopicAdminEdit, user=Depends(admin), d
 
     new_category = data.category or topic["category"]
 
-    # period 迁移：必填类之间保留；非必填 → 必填须补 period；必填 → 非必填清空。
+    # period 迁移：同类编辑保留；非必填 → 必填须补 period；必填 → 非必填清空。
     if new_category in PERIOD_REQUIRED_CATEGORIES:
-        if topic["category"] in PERIOD_REQUIRED_CATEGORIES:
+        if topic["category"] == new_category:
             new_period = topic["period"]
         else:
             if not data.period:
                 raise HTTPException(422, "切换到该分类需要填写学期或届次")
-            new_period = canonical_period(data.period)
+            new_period = canonical_period(data.period, new_category)
     else:
         new_period = ""
 
@@ -466,7 +467,7 @@ def edit_topic_period(topic_id: int, data: TopicPeriodEdit, user=Depends(admin),
         raise HTTPException(404, "主题不存在或已合并")
     if topic["category"] not in PERIOD_REQUIRED_CATEGORIES:
         raise HTTPException(422, "该分类主题没有学期或届次")
-    period = canonical_period(data.period)
+    period = canonical_period(data.period, topic["category"])
     if period == topic["period"]:
         return topic_payload(topic)
     key = normalize_topic_part(period)

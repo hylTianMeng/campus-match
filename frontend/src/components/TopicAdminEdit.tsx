@@ -25,7 +25,7 @@ export function TopicAdminEdit({
   const [description, setDescription] = useState(topic.description);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const needsPeriod = PERIOD_CATEGORIES.includes(category) && !PERIOD_CATEGORIES.includes(topic.category);
+  const needsPeriod = PERIOD_CATEGORIES.includes(category) && category !== topic.category;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,13 +59,13 @@ export function TopicAdminEdit({
           <input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} />
         </Field>
         <Field label="分类 *">
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+          <select value={category} onChange={(event) => { setCategory(event.target.value); setPeriod(''); }}>
             {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
           </select>
         </Field>
         {needsPeriod && (
-          <Field label="学期 / 届次 *">
-            <TopicPeriodInput value={period} onChange={setPeriod} />
+          <Field label={category === '学科竞赛' ? '届次 / 年份 *' : '学期 *'}>
+            <TopicPeriodInput key={category} category={category} value={period} onChange={setPeriod} />
           </Field>
         )}
         <Field label="主题介绍">

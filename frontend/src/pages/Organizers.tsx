@@ -382,7 +382,7 @@ function CreateTopic({
           <input name="name" required maxLength={100} />
         </Field>
         {(category === '课程项目' || category === '学科竞赛') && (
-          <Field label="学期 / 届次 *"><TopicPeriodInput name="period" /></Field>
+          <Field label={category === '学科竞赛' ? '届次 / 年份 *' : '学期 *'}><TopicPeriodInput key={category} category={category} name="period" /></Field>
         )}
         <Field label="主题介绍">
           <textarea name="description" maxLength={10000} rows={6} />
