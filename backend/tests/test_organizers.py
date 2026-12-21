@@ -174,8 +174,8 @@ def test_platform_certification_without_manager_archive_and_migration(client):
 
 def test_reviewed_merge_preserves_target_and_moves_posts(client):
     login(client, 'zhou')
-    source = topic(client, '相似课程主题')
-    p = client.post('/api/posts', json={'title': '待迁移招募', 'category': '课程项目', 'description': '测试', 'topic_id': source['id'], 'deadline': (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(), 'roles': [{'name': '成员', 'capacity': 2}]}).json()
+    source = topic(client, '相似课程主题', '学科竞赛', period='2026年寒假')
+    p = client.post('/api/posts', json={'title': '待迁移招募', 'category': '学科竞赛', 'description': '测试', 'topic_id': source['id'], 'deadline': (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(), 'roles': [{'name': '成员', 'capacity': 2}]}).json()
     identity(client)
     target = topic(client, identity_id=current_identity(client)['id'])
     second_source = topic(client, '另一个相似课程主题')
@@ -189,10 +189,15 @@ def test_reviewed_merge_preserves_target_and_moves_posts(client):
     assert client.get(f"/api/posts/{p['id']}").json()['topic_id'] == source['id']
     assert client.post(f"/api/admin/topics/{source['id']}/merge", json={'target_topic_id': target['id']}).status_code == 403
     login(client, 'lin')
+    request = client.get('/api/admin/organizers').json()['merges'][0]
+    assert (request['target_category'], request['target_period']) == (target['category'], target['period'])
+    item = next(s for s in request['sources'] if s['id'] == source['id'])
+    assert (item['category'], item['period']) == ('学科竞赛', '2026年寒假')
     review = client.post(f'/api/admin/topic-merge-requests/{rid}/review', json={'approve': True, 'reason': '核实为相同主题'})
     assert review.status_code == 200, review.text
     assert client.post(f'/api/admin/topic-merge-requests/{rid}/review', json={'approve': True, 'reason': '重复'}).status_code == 409
-    assert client.get(f"/api/posts/{p['id']}").json()['topic_id'] == target['id']
+    moved = client.get(f"/api/posts/{p['id']}").json()
+    assert (moved['topic_id'], moved['category']) == (target['id'], target['category'])
     assert client.get(f"/api/topics/{source['id']}").json()['merged_into_id'] == target['id']
     assert client.get(f"/api/topics/{second_source['id']}").json()['merged_into_id'] == target['id']
     detail = client.get(f"/api/topics/{target['id']}").json()['topic']
@@ -210,7 +215,7 @@ def test_merge_reject_stale_and_banned_identity(client):
     source = topic(client, '相似主题')
     unrelated = topic(client, '竞赛主题', '学科竞赛')
     login(client, 'chen')
-    assert client.post('/api/topic-merge-requests', json={'source_id': unrelated['id'], 'target_id': target['id'], 'statement': '跨分类'}).status_code == 422
+    assert client.post('/api/topic-merge-requests', json={'source_id': unrelated['id'], 'target_id': target['id'], 'statement': '跨分类'}).status_code == 201
     rid = client.post('/api/topic-merge-requests', json={'source_id': source['id'], 'target_id': target['id'], 'statement': '合并'}).json()['id']
     login(client, 'lin')
     assert client.post(f'/api/admin/topics/{source["id"]}/merge', json={'target_topic_id': target['id']}).status_code == 200
@@ -299,7 +304,7 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     assert client.get(detail).json()['maintenance_status'] == 'maintained'
 
 
-def test_cross_period_merge_rejected_and_admin_can_correct_period(client):
+def test_cross_period_merge_application_and_admin_can_correct_period(client):
     identity(client)
     target = topic(client, identity_id=current_identity(client)['id'])
     source = topic(client, '软件工程课程', period='2026年寒假')
@@ -307,17 +312,18 @@ def test_cross_period_merge_rejected_and_admin_can_correct_period(client):
     source_id = source['id']
     period_path = f'/api/admin/topics/{source_id}/period'
     merge_request = {'source_id': source_id, 'target_id': target['id'], 'statement': '重复主题'}
-    assert client.post('/api/topic-merge-requests', json=merge_request).status_code == 422
+    assert client.post('/api/topic-merge-requests', json=merge_request).status_code == 201
+    request = client.get('/api/organizer').json()['merges'][0]
+    assert request['sources'][0]['period'] == source['period']
+    assert request['target_period'] == target['period']
     assert client.patch(period_path, json={'period': target['period']}).status_code == 403
     login(client, 'lin')
-    assert client.post(f'/api/admin/topics/{source_id}/merge', json={'target_topic_id': target['id']}).status_code == 422
     assert client.patch(period_path, json={'period': '寒假'}).status_code == 422
     assert client.patch(period_path, json={'period': conflict['period']}).status_code == 409
     fixed = client.patch(period_path, json={'period': target['period']})
     assert fixed.status_code == 200, fixed.text
     assert fixed.json()['id'] == source_id and fixed.json()['period'] == target['period']
-    login(client, 'chen')
-    assert client.post('/api/topic-merge-requests', json=merge_request).status_code == 201
+    assert client.post(f'/api/admin/topics/{conflict["id"]}/merge', json={'target_topic_id': target['id']}).status_code == 200
 
 
 def test_only_one_current_organizer_per_organization(client):
@@ -454,9 +460,8 @@ def test_admin_batch_merge_rolls_back_if_one_source_is_incompatible(client):
     login(client, 'lin')
     path = '/api/admin/topics/merge'
     data = {'target_topic_id': target['id'], 'source_ids': [source['id'], other['id']]}
-    assert client.post(path, json=data).status_code == 422
+    assert client.post(path, json={**data, 'source_ids': [source['id'], target['id']]}).status_code == 422
     assert client.get(f"/api/topics/{source['id']}").json()['merged_into_id'] is None
-    assert client.patch(f"/api/admin/topics/{other['id']}/period", json={'period': target['period']}).status_code == 200
     assert client.post(path, json=data).status_code == 200
     for item in (source, other):
         assert client.get(f"/api/topics/{item['id']}").json()['merged_into_id'] == target['id']

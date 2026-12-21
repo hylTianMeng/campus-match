@@ -4400,6 +4400,27 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   min-height: 44px;
   padding-inline: 14px;
 }
+.discover-search-actions .btn.discover-filter-toggle {
+  position: relative;
+  width: 44px;
+  padding: 0;
+}
+.discover-filter-toggle[aria-expanded="true"] {
+  background: #f6f0fb;
+  border-color: currentColor;
+}
+.discover-filter-toggle > span {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--p);
+  color: white;
+  font-size: 11px;
+  line-height: 18px;
+}
 .discover-search-submit-icon {
   display: none;
 }

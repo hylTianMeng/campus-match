@@ -6,7 +6,7 @@ import { useSession } from '../context';
 import type { TopicSummary } from '../types';
 import { Badge, Empty, ErrorNote, Field, Header, LoadState, LoadingGate, Modal } from '../components/ui';
 import { TopicPeriodInput } from '../components/TopicPeriodInput';
-import { TopicMergePicker } from '../components/TopicMergePicker';
+import { mergeDetails, TopicMergePicker } from '../components/TopicMergePicker';
 import { TopicAdminEdit } from '../components/TopicAdminEdit';
 import { TopicAdminCreate } from '../components/TopicAdminCreate';
 
@@ -165,12 +165,12 @@ export function TopicManager() {
       )}
       {pendingMerge && (
         <Modal title="合并主题" onClose={() => !busy && setPendingMerge(null)}>
-          <p>合并到：{topicLabel(pendingMerge)}。相关招募和别名会迁移到目标主题，原链接会跳转。</p>
+          <p>相关招募和别名会迁移到目标主题，原链接会跳转。</p>
           <TopicMergePicker target={pendingMerge} topics={topics.data ?? []} selected={mergeSources} onChange={setMergeSources} busy={busy} />
           {!!mergeSources.length && (
             <ul>
               {topics.data?.filter((topic) => mergeSources.includes(topic.id)).map((topic) => (
-                <li key={topic.id}>{topicLabel(topic)} · 迁移 {topic.post_count} 条招募
+                <li key={topic.id}>{topic.name}{mergeDetails(topic, pendingMerge)} · 迁移 {topic.post_count} 条招募
                   {topic.has_information && ' · 介绍和资料保留在目标页的来源资料中'}</li>
               ))}
             </ul>

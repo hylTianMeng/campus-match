@@ -56,10 +56,6 @@ const zoneNavigation = CATEGORY_ORDER.map((category) => ({
 }));
 
 function ZoneNavigation({ activeKind }: { activeKind: string }) {
-  const activeZone = zones[activeKind as keyof typeof zones];
-  const allRecruitmentsPath = activeZone
-    ? '/discover?category=' + encodeURIComponent(activeZone.category)
-    : '/discover';
   return (
     <nav className="zone-tabs" aria-label="五大分区导航">
       {zoneNavigation.map((item) => (
@@ -72,7 +68,7 @@ function ZoneNavigation({ activeKind }: { activeKind: string }) {
           {item.label}
         </Link>
       ))}
-      <Link to={allRecruitmentsPath}>全部招募</Link>
+      <Link to="/discover">全部招募</Link>
     </nav>
   );
 }
