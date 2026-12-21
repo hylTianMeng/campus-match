@@ -165,12 +165,18 @@ export function Discover() {
         >
           <button
             type="button"
-            className="btn secondary"
+            className="btn secondary discover-filter-toggle"
+            aria-label={filterCount ? `筛选（${filterCount}）` : '筛选'}
+            title={filtersOpen ? '收起筛选' : '展开筛选'}
             aria-expanded={filtersOpen}
             aria-controls="discover-filters"
             onClick={() => setFiltersOpen((open) => !open)}
           >
-            筛选{filterCount > 0 ? `（${filterCount}）` : ''}
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 4h18v2l-7 8v5l-4 2v-7L3 6z" />
+            </svg>
+            {filterCount > 0 && <span aria-hidden="true">{filterCount}</span>}
           </button>
         </RecruitmentSearch>
         <div id="discover-filters" hidden={!filtersOpen}>

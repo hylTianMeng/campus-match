@@ -161,9 +161,11 @@ def resolve_post_topic(
         topic = matching[0] if matching else None
     if topic:
         target = canonical_topic(db, topic)
-        if target and same_period(target["period"], period) and target["status"] != "active":
+        if target and (target["category"] != category or not same_period(target["period"], period)):
+            raise HTTPException(409, "该名称已合并至其他分类或学期的主题，请选择目标主题或更换名称")
+        if target and target["status"] != "active":
             raise HTTPException(409, "该主题已归档，请选择其他主题")
-        if target and same_period(target["period"], period):
+        if target:
             if resources or description.strip():
                 raise HTTPException(409, {
                     'message': '已有同名主题。可选择该主题发布，或修改新主题名称以保留介绍和资料。',

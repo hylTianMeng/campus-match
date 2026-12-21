@@ -4,7 +4,7 @@ import { ApiError, useData, write } from '../api';
 import { useSession } from '../context';
 import type { ResourceItem, TopicPageData, TopicSummary } from '../types';
 import { TopicPeriodInput } from '../components/TopicPeriodInput';
-import { TopicMergePicker } from '../components/TopicMergePicker';
+import { mergeDetails, TopicMergePicker } from '../components/TopicMergePicker';
 import { ResourceEditor, resourceError, resourceInput } from '../components/ResourceEditor';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { Badge, Header, Field, ErrorNote, LoadState, LoadingGate, Modal, Empty, date } from '../components/ui';
@@ -27,7 +27,9 @@ interface IdentityRequest {
 interface MergeRequest {
   id: number;
   target_id: number;
-  sources: { id: number; name: string; post_count?: number; has_information?: number }[];
+  target_category: TopicSummary['category'];
+  target_period: string;
+  sources: { id: number; name: string; category: TopicSummary['category']; period: string; post_count?: number; has_information?: number }[];
   target_name: string;
   user_name?: string;
   statement: string;
@@ -90,13 +92,17 @@ export function TopicBadge({ topic, showOrganization = true }: { topic: TopicSum
   );
 }
 
+function mergeTarget(request: MergeRequest) {
+  return { category: request.target_category, period: request.target_period };
+}
+
 function MergeLinks({ request }: { request: MergeRequest }) {
   return (
     <>
-      {request.sources.map((source, index) => (
-        <span key={source.id}>{index > 0 && '、'}<Link to={'/topic/' + source.id}>{source.name}</Link></span>
+      合并到：<Link to={'/topic/' + request.target_id}>{request.target_name}</Link>{mergeDetails(mergeTarget(request))}
+      {request.sources.map((source) => (
+        <span key={source.id}><br />来源：<Link to={'/topic/' + source.id}>{source.name}</Link>{mergeDetails(source, mergeTarget(request))}</span>
       ))}
-      {' → '}<Link to={'/topic/' + request.target_id}>{request.target_name}</Link>
     </>
   );
 }
@@ -638,10 +644,14 @@ function MergeForm({ topic, onClose, onSaved }: { topic: TopicSummary; onClose: 
   return (
     <Modal title="申请合并主题" onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="topic-info-form">
-        <p>合并到：{[topic.name, topic.period].filter(Boolean).join(' · ')}</p>
         <p className="small muted">审核通过后，招募和别名会迁移至目标主题，原链接会跳转。来源介绍和资料会在目标页保留。</p>
         <LoadState {...data} retry={data.refresh} />
         {data.data && <TopicMergePicker target={topic} topics={data.data} selected={selected} onChange={setSelected} busy={busy} />}
+        {data.data && selected.length > 0 && <ul>
+          {data.data.filter((source) => selected.includes(source.id)).map((source) => (
+            <li key={source.id}>{source.name}{mergeDetails(source, topic)}</li>
+          ))}
+        </ul>}
         <Field label="合并理由"><textarea name="statement" required maxLength={2000} /></Field>
         <ErrorNote error={error} />
         <button className="btn" disabled={busy || !selected.length}>提交审核</button>
@@ -1017,10 +1027,11 @@ export function OrganizerAdmin() {
             )}
             {operation.mergeImpact && (
               <div className="notice">
-                <p>合并到「{operation.mergeImpact.target_name}」。</p>
+                <p>合并到：{operation.mergeImpact.target_name}{mergeDetails(mergeTarget(operation.mergeImpact))}</p>
+                <p>迁移的招募将同步改为目标分类。</p>
                 <ul>
                   {operation.mergeImpact.sources.map((source) => (
-                    <li key={source.id}>{source.name} · 迁移 {source.post_count ?? 0} 条招募
+                    <li key={source.id}>{source.name}{mergeDetails(source, mergeTarget(operation.mergeImpact!))} · 迁移 {source.post_count ?? 0} 条招募
                       {!!source.has_information && ' · 介绍和资料保留在目标主题'}</li>
                   ))}
                 </ul>

@@ -420,21 +420,17 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
     target = db.execute("SELECT * FROM topics WHERE id=?", (data.target_topic_id,)).fetchone()
     if not source or not target or source["status"] == "merged":
         raise HTTPException(404, "主题不存在或已合并")
-    if source["id"] == target["id"] or source["category"] != target["category"]:
-        raise HTTPException(422, "只能将主题合并到同分类的其他主题")
     target = canonical_topic(db, target)
     if not target or target["status"] != "active":
         raise HTTPException(409, "合并目标必须是有效主题")
     if source["id"] == target["id"]:
         raise HTTPException(422, "主题不能合并到自身或自己的合并目标")
-    if not same_period(source["period"], target["period"]):
-        raise HTTPException(422, "只能合并同学期或同届次的主题")
     if source["organization_id"] and source["organization_id"] != target["organization_id"]:
         raise HTTPException(409, "有负责组织的主题只能合并至同一组织的主题")
 
     source_key = (source["normalized_name"], source["normalized_period"])
     target_key = (target["normalized_name"], target["normalized_period"])
-    if source_key != target_key:
+    if source_key != target_key or source["category"] != target["category"]:
         db.execute(
             "UPDATE topic_aliases SET topic_id=? WHERE category=? AND normalized_name=? AND normalized_period=?",
             (target["id"], source["category"], *source_key),
@@ -444,7 +440,10 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
             (target["id"], source["category"], source["name"], source["period"], *source_key, now()),
         )
     db.execute("UPDATE topic_aliases SET topic_id=? WHERE topic_id=?", (target["id"], source["id"]))
-    db.execute("UPDATE posts SET topic_id=? WHERE topic_id=?", (target["id"], source["id"]))
+    db.execute(
+        "UPDATE posts SET topic_id=?, category=?, updated_at=? WHERE topic_id=?",
+        (target["id"], target["category"], now(), source["id"]),
+    )
     db.execute("UPDATE topics SET status='merged',merged_into_id=?,updated_at=? WHERE id=?", (target["id"], now(), source["id"]))
     db.execute("UPDATE topics SET updated_at=? WHERE id=?", (now(), target["id"]))
     record(db, user, 'topic.merged', f'来源主题 #{source["id"]}；目标主题 #{target["id"]}', topic_id=target['id'])

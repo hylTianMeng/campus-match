@@ -172,9 +172,11 @@ test('three category zones browse public posts, summarize demand and share navig
   }
 
   await navigation.getByRole('link', { name: '全部招募' }).click();
+  await expect(page).toHaveURL(/#\/discover$/);
   await expect(page.getByRole('heading', { name: '全部招募' })).toBeVisible();
   await page.getByRole('button', { name: /^筛选/ }).click();
-  await expect(page.getByRole('button', { name: '公益实践', exact: true })).toHaveAttribute(
+  const categoriesFilter = page.getByRole('group', { name: '招募分区' });
+  await expect(categoriesFilter.getByRole('button', { name: '全部', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -190,7 +192,7 @@ test('three category zones browse public posts, summarize demand and share navig
   expect(zoneRequests.every((request) => request.publicOnly === 'true')).toBeTruthy();
   expect(zoneRequests.every((request) => request.includeTotal)).toBeTruthy();
   expect(
-    requests.some((request) => request.category === '公益实践' && request.includeTotal
+    requests.some((request) => request.category === '' && request.includeTotal
       && !request.includeOpenPositions && request.publicOnly === 'true'),
   ).toBeTruthy();
 });

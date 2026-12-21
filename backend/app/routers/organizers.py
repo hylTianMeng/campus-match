@@ -11,7 +11,7 @@ from ..db import write_db, get_db_readonly, now, notify
 from ..schemas import Input, AttachmentUpload, ResourceItem
 from ..attachments import decode_attachment, attachment_response
 from ..organizer_service import active_organizer, identity_active, manages_topic, organizer_identities, require_identity, record
-from ..topic_service import PERIOD_REQUIRED_CATEGORIES, canonical_period, normalize_topic_part, resolve_post_topic, same_period, save_topic_resources, topic_payload
+from ..topic_service import PERIOD_REQUIRED_CATEGORIES, canonical_period, normalize_topic_part, resolve_post_topic, save_topic_resources, topic_payload
 
 router = APIRouter(prefix='/api', tags=['组织者与主题认证'])
 
@@ -115,7 +115,7 @@ def request_payload(row):
 
 def merge_sources(db, request):
     return db.execute(
-        'SELECT id,name FROM topics WHERE id=? OR id IN '
+        'SELECT id,name,category,period FROM topics WHERE id=? OR id IN '
         '(SELECT topic_id FROM topic_merge_sources WHERE request_id=?) ORDER BY name,id',
         (request['source_id'], request['id']),
     ).fetchall()
@@ -123,7 +123,7 @@ def merge_sources(db, request):
 
 def merge_impact(db, request):
     return [dict(row) for row in db.execute(
-        'SELECT t.id,t.name,count(p.id) AS post_count,'
+        'SELECT t.id,t.name,t.category,t.period,count(p.id) AS post_count,'
         "(t.description<>'' OR t.official_url<>'' OR json_array_length(t.resources_json)>0) AS has_information "
         'FROM topics t LEFT JOIN posts p ON p.topic_id=t.id WHERE t.id=? OR t.id IN '
         '(SELECT topic_id FROM topic_merge_sources WHERE request_id=?) GROUP BY t.id ORDER BY t.name,t.id',
@@ -136,7 +136,8 @@ def merge_requests(db, user_id=None):
     return [
         {**dict(row), 'sources': merge_impact(db, row) if user_id is None else [dict(source) for source in merge_sources(db, row)]}
         for row in db.execute(
-            'SELECT r.*,u.name AS user_name,s.name AS source_name,t.name AS target_name '
+            'SELECT r.*,u.name AS user_name,s.name AS source_name,t.name AS target_name,'
+            't.category AS target_category,t.period AS target_period '
             'FROM topic_merge_requests r JOIN users u ON u.id=r.applicant_id '
             'JOIN topics s ON s.id=r.source_id JOIN topics t ON t.id=r.target_id '
             f'{where} ORDER BY r.id DESC', (user_id,) if user_id is not None else (),
@@ -155,10 +156,8 @@ def get_topic(db, topic_id, *, active=False):
 
 def merge_target(db, user, source_id, target_id):
     source, target = get_topic(db, source_id, active=True), get_topic(db, target_id, active=True)
-    if source_id == target_id or source['category'] != target['category']:
-        raise HTTPException(422, '只能合并同分类的不同主题')
-    if not same_period(source['period'], target['period']):
-        raise HTTPException(422, '只能合并同学期或同届次的主题')
+    if source_id == target_id:
+        raise HTTPException(422, '主题不能合并到自身')
     if not manages_topic(db, user, target):
         raise HTTPException(403, '只能申请合并至所属组织的主题')
     if source['organization_id'] and source['organization_id'] != target['organization_id']:
