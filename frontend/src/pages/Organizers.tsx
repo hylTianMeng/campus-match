@@ -1,5 +1,6 @@
 import { AdminFilter } from '../components/AdminFilter';
-import { useState, type FormEvent } from 'react';
+import { ADMIN_PAGE_SIZE, Pager } from '../components/Pager';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, useData, write, MESSAGE_POLL_MS } from '../api';
 import { useSession } from '../context';
@@ -692,6 +693,7 @@ export function OrganizerAdmin() {
   const view = requestedView && ['identity', 'merge', 'claim', 'history', 'identities'].includes(requestedView)
     ? requestedView : 'identity';
   const [identityStatus, setIdentityStatus] = useState('all');
+  const [page, setPage] = useState(0);
   const { toast } = useSession();
   const [operation, setOperation] = useState<{
     path: string;
@@ -740,6 +742,23 @@ export function OrganizerAdmin() {
     if (group) group.push(claim);
     else claimsByTopic.set(claim.topic_id, [claim]);
   }
+  // 后台列表翻页：各栏目按每页 50 条分页，历史栏目三类记录同步翻页。
+  const claimGroups = [...claimsByTopic];
+  const listTotal = view === 'identity' ? requests.length
+    : view === 'merge' ? merges.length
+    : view === 'claim' ? claimGroups.length
+    : view === 'identities' ? identities.length
+    : Math.max(requests.length, merges.length, claimGroups.length);
+  const maxPage = Math.max(0, Math.ceil(listTotal / ADMIN_PAGE_SIZE) - 1);
+  const currentPage = Math.min(page, maxPage);
+  const pageRequests = requests.slice(currentPage * ADMIN_PAGE_SIZE, (currentPage + 1) * ADMIN_PAGE_SIZE);
+  const pageMerges = merges.slice(currentPage * ADMIN_PAGE_SIZE, (currentPage + 1) * ADMIN_PAGE_SIZE);
+  const pageClaims = claimGroups.slice(currentPage * ADMIN_PAGE_SIZE, (currentPage + 1) * ADMIN_PAGE_SIZE);
+  const pageIdentities = identities.slice(currentPage * ADMIN_PAGE_SIZE, (currentPage + 1) * ADMIN_PAGE_SIZE);
+  const hasNextPage = listTotal > (currentPage + 1) * ADMIN_PAGE_SIZE;
+  useEffect(() => {
+    setPage(0);
+  }, [view]);
 
   function choose(path: string, label: string, approve?: boolean, details?: {
     claimImpact?: ClaimImpact;
@@ -826,9 +845,9 @@ export function OrganizerAdmin() {
       <LoadState {...data} retry={data.refresh} />
       <ErrorNote error={operation ? undefined : error} />
       {data.data && emptyView && <Empty title={emptyTitle} />}
-      {(view === 'identity' || isHistory) && !!requests.length && <section className="panel">
+      {(view === 'identity' || isHistory) && !!pageRequests.length && <section className="panel">
         <h2>身份申请</h2>
-        {requests.map((r) => (
+        {pageRequests.map((r) => (
           <article key={r.id} className="notice">
             <h3>
               {r.user_name} · {r.organization} · {statusText[r.status]}
@@ -873,13 +892,13 @@ export function OrganizerAdmin() {
         <div className="identity-panel-heading">
           <h2 id="identity-heading">组织者身份</h2>
           {!!data.data.organizers.length && (
-            <AdminFilter label="筛选身份状态" value={identityStatus} onChange={setIdentityStatus}
+            <AdminFilter label="筛选身份状态" value={identityStatus} onChange={value => { setIdentityStatus(value); setPage(0); }}
               options={[["all", "全部状态"], ["active", "有效"], ["expired", "已到期"], ["banned", "账号已封禁"]]} />
           )}
         </div>
-        {identities.length ? (
+        {pageIdentities.length ? (
           <ul className="identity-list">
-            {identities.map((identity) => (
+            {pageIdentities.map((identity) => (
               <li key={identity.id} className="identity-row">
                 <div>
                   <div className="identity-name">
@@ -907,6 +926,7 @@ export function OrganizerAdmin() {
           </ul>
         ) : <p className="muted">{data.data.organizers.length ? '当前筛选下没有组织者身份。' : '暂无可调整的组织者身份。'}</p>}
       </section>}
+      {view === 'identities' && <Pager page={currentPage} setPage={setPage} hasNext={hasNextPage} />}
       {view === 'identities' && !!data.data?.organizations.length && (
         <section className="panel">
           <h2>组织</h2>
@@ -920,9 +940,9 @@ export function OrganizerAdmin() {
           </div>
         </section>
       )}
-      {(view === 'claim' || isHistory) && !!claims.length && <section className="panel">
+      {(view === 'claim' || isHistory) && !!pageClaims.length && <section className="panel">
         <h2>主题接管申请</h2>
-        {[...claimsByTopic].map(([topicId, group]) => (
+        {pageClaims.map(([topicId, group]) => (
           <div className="organizer-request" key={topicId}>
             <div className="between organizer-card-heading">
               <h3><Link to={'/topic/' + topicId}>{group[0].topic_name}{group[0].period && ' · ' + group[0].period}</Link></h3>
@@ -955,9 +975,9 @@ export function OrganizerAdmin() {
           </div>
         ))}
       </section>}
-      {(view === 'merge' || isHistory) && !!merges.length && <section className="panel">
+      {(view === 'merge' || isHistory) && !!pageMerges.length && <section className="panel">
         <h2>主题合并申请</h2>
-        {merges.map((r) => (
+        {pageMerges.map((r) => (
           <article className="notice" key={r.id}>
             <h3>
               {r.user_name} · {statusText[r.status]}
@@ -1004,6 +1024,7 @@ export function OrganizerAdmin() {
           </p>
         ))}
       </details>}
+      {view !== 'identities' && <Pager page={currentPage} setPage={setPage} hasNext={hasNextPage} />}
       {renaming && (
         <Modal title="修改组织名称" onClose={() => !busy && setRenaming(undefined)}>
           <form className="topic-info-form" onSubmit={rename}>

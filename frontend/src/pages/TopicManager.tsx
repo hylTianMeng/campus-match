@@ -1,6 +1,6 @@
 import { AdminFilter } from '../components/AdminFilter';
+import { ADMIN_PAGE_SIZE, Pager } from '../components/Pager';
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { TopicBadge } from './Organizers';
 import { useData, write } from '../api';
 import { useSession } from '../context';
@@ -28,12 +28,15 @@ export function TopicManager() {
   const [category, setCategory] = useState('');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
   const topics = useData<ManagedTopic[]>('/admin/topics', 0, true, true);
   const filteredTopics = topics.data?.filter(topic =>
     (certification === 'all' || (topic.certification || '') === certification) &&
     (!category || topic.category === category) &&
     (!query || [topic.name, ...topic.aliases.map(alias => alias.name)].some(name => name.includes(query)))
   );
+  const pageTopics = filteredTopics?.slice(page * ADMIN_PAGE_SIZE, (page + 1) * ADMIN_PAGE_SIZE);
+  const hasNextPage = (filteredTopics?.length ?? 0) > (page + 1) * ADMIN_PAGE_SIZE;
   const ready = topics.data !== undefined || Boolean(topics.error);
   const [editingPeriod, setEditingPeriod] = useState<ManagedTopic | null>(null);
   const [editingTopic, setEditingTopic] = useState<ManagedTopic | null>(null);
@@ -101,11 +104,11 @@ export function TopicManager() {
       <Header title="主题管理">
         <button className="btn" disabled={busy} onClick={() => { setError(''); setCreating(true); }}>创建平台主题</button>
       </Header>
-      <form className="search admin-search" onSubmit={event => { event.preventDefault(); setQuery(q.trim()); }}>
+      <form className="search admin-search" onSubmit={event => { event.preventDefault(); setQuery(q.trim()); setPage(0); }}>
         <input aria-label="搜索主题" placeholder="搜索主题名称或别名" value={q} onChange={event => setQ(event.target.value)} />
-        <AdminFilter label="按主题类型筛选" value={certification} onChange={setCertification}
+        <AdminFilter label="按主题类型筛选" value={certification} onChange={value => { setCertification(value); setPage(0); }}
           options={[["all", "全部类型"], ["", "普通主题"], ["platform", "平台主题"], ["organizer", "官方主题"]]} />
-        <AdminFilter label="一级分类" value={category} onChange={setCategory}
+        <AdminFilter label="一级分类" value={category} onChange={value => { setCategory(value); setPage(0); }}
           options={[["", "全部分类"], ...['学科竞赛', '课程项目', '学术科研', '兴趣活动', '公益实践'].map(item => [item, item] as [string, string])]} />
         <button className="btn">搜索</button>
       </form>
@@ -113,7 +116,7 @@ export function TopicManager() {
       <LoadState {...topics} retry={topics.refresh} />
       {topics.data && !filteredTopics?.length && <Empty title="没有符合条件的主题" />}
       <div className="topic-admin-list">
-        {filteredTopics?.map((topic) => (
+        {pageTopics?.map((topic) => (
           <section className="panel topic-admin-card" key={topic.id}>
             <div className="between topic-admin-heading">
               <div>
@@ -132,9 +135,8 @@ export function TopicManager() {
                 {topic.aliases.map((alias) => <span className="tag" key={alias.id}>{alias.name}{alias.period ? ` · ${alias.period}` : ''}</span>)}
               </div>
             )}
-            <div className="topic-admin-footer">
-              <Link to={'/topic/' + topic.id}>查看 / 编辑主题资料</Link>
-              {topic.status !== 'merged' && (
+            {topic.status !== 'merged' && (
+              <div className="topic-admin-footer">
                 <div className="actions topic-admin-actions">
                   <button className="btn secondary" disabled={busy} onClick={() => { setError(''); setEditingTopic(topic); }}>
                     编辑主题
@@ -157,11 +159,12 @@ export function TopicManager() {
                     }}
                   >合并其他主题至此</button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </section>
         ))}
       </div>
+      <Pager page={page} setPage={setPage} count={pageTopics?.length} hasNext={hasNextPage} />
       {editingPeriod && (
         <Modal title="更正学期 / 届次" onClose={() => { if (!busy) { setError(''); setEditingPeriod(null); } }}>
           <form className="topic-info-form" onSubmit={savePeriod}>
@@ -174,16 +177,18 @@ export function TopicManager() {
       )}
       {pendingMerge && (
         <Modal title="合并主题" onClose={() => !busy && setPendingMerge(null)}>
-          <p>相关招募和别名会迁移到目标主题，原链接会跳转。</p>
-          <TopicMergePicker target={pendingMerge} topics={topics.data ?? []} selected={mergeSources} onChange={setMergeSources} busy={busy} />
-          {!!mergeSources.length && (
-            <ul>
-              {topics.data?.filter((topic) => mergeSources.includes(topic.id)).map((topic) => (
-                <li key={topic.id}>{topic.name}{mergeDetails(topic, pendingMerge)} · 迁移 {topic.post_count} 条招募
-                  {topic.has_information && ' · 介绍和资料保留在目标页的来源资料中'}</li>
-              ))}
-            </ul>
-          )}
+          <div className="topic-merge-body">
+            <p>相关招募和别名会迁移到目标主题，原链接会跳转。</p>
+            <TopicMergePicker target={pendingMerge} topics={topics.data ?? []} selected={mergeSources} onChange={setMergeSources} busy={busy} />
+            {!!mergeSources.length && (
+              <ul className="topic-merge-selected">
+                {topics.data?.filter((topic) => mergeSources.includes(topic.id)).map((topic) => (
+                  <li key={topic.id}>{topic.name}{mergeDetails(topic, pendingMerge)} · 迁移 {topic.post_count} 条招募
+                    {topic.has_information && ' · 介绍和资料保留在目标页的来源资料中'}</li>
+                ))}
+              </ul>
+            )}
+          </div>
           <ErrorNote error={error} />
           <div className="actions">
             <button className="btn secondary" disabled={busy} onClick={() => setPendingMerge(null)}>取消</button>

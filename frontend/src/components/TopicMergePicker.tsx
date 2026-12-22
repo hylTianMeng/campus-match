@@ -45,7 +45,7 @@ export function TopicMergePicker({ target, topics, selected, onChange, busy }: {
     .sort((a, b) => a.distance - b.distance || a.topic.name.localeCompare(b.topic.name, 'zh-CN'));
   return (
     <>
-      <p>合并到：{target.name}{mergeDetails(target)}</p>
+      <p className="topic-merge-target">合并到：<strong>{target.name}</strong>{mergeDetails(target)}</p>
       <p className="small muted">合并后以目标主题的分类、学期或届次为准，迁移的招募将同步改为目标分类。</p>
       <details className="topic-merge-picker">
         <summary>{selected.length ? `已勾选 ${selected.length} 个来源主题` : '下拉勾选来源主题'}</summary>

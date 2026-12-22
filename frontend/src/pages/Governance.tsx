@@ -1,10 +1,10 @@
 import { AdminPendingBadge } from '../components/AdminPendingBadge';
 import { AdminFilter } from '../components/AdminFilter';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
 import { api, useData, write, refreshInbox, MESSAGE_POLL_MS } from '../api';
 import { useSession } from '../context';
-import { LOADING_DELAY_MS, useDelayedFlag } from '../loading';
+import { Pager } from '../components/Pager';
 import type { Person, ChatMessage } from '../types';
 import { Header, LoadState, Empty, ErrorNote, Modal, Field, Badge, date, LoadingGate } from '../components/ui';
 import { BlockButton } from '../components/SafetyActions';
@@ -39,60 +39,6 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
     </>
   ) : (
     <Empty title="需要正常管理员权限" />
-  );
-}
-function Pager({
-  page,
-  setPage,
-  count,
-  pending = false,
-}: {
-  page: number;
-  setPage: (value: number) => void;
-  count?: number;
-  pending?: boolean;
-}) {
-  // 翻页请求超过阈值才提示“正在加载…”，快请求不闪提示。
-  const showLoading = useDelayedFlag(pending, LOADING_DELAY_MS);
-  const [target, setTarget] = useState<number>();
-  const sawPending = useRef(false);
-  // 新一页数据就绪后再回到页面顶部：避免停在旧页底部时，新页变短导致视口被滚动夹取而“上移”。
-  useEffect(() => {
-    if (target === undefined || target !== page) {
-      sawPending.current = false;
-      return;
-    }
-    if (pending) {
-      sawPending.current = true;
-      return;
-    }
-    if (sawPending.current) {
-      sawPending.current = false;
-      setTarget(undefined);
-      window.scrollTo({ top: 0 });
-    }
-  }, [target, page, pending]);
-  function go(next: number) {
-    if (pending) return;
-    setTarget(next);
-    setPage(next);
-  }
-  return (
-    <div className="actions admin-pager" style={{ marginTop: 16 }}>
-      <button className="btn secondary" disabled={page === 0 || pending} onClick={() => go(page - 1)}>
-        上一页
-      </button>
-      <span className="admin-pager-page" role="status" aria-live="polite">
-        {showLoading ? '正在加载…' : `第 ${page + 1} 页`}
-      </span>
-      <button
-        className="btn secondary"
-        disabled={pending || count === undefined || count < 50}
-        onClick={() => go(page + 1)}
-      >
-        下一页
-      </button>
-    </div>
   );
 }
 

@@ -1,4 +1,5 @@
 import { AdminFilter } from '../components/AdminFilter';
+import { ADMIN_PAGE_SIZE, Pager } from '../components/Pager';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, write } from '../api';
@@ -20,12 +21,18 @@ export function Admin() {
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [banned, setBanned] = useState('');
+  const [page, setPage] = useState(0);
   const [target, setTarget] = useState<AdminUser>();
   const [action, setAction] = useState<'ban' | 'unban'>('ban');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const params = new URLSearchParams({ q: query, banned });
+  const params = new URLSearchParams({
+    q: query,
+    banned,
+    limit: String(ADMIN_PAGE_SIZE),
+    offset: String(page * ADMIN_PAGE_SIZE),
+  });
   const path = user?.is_admin ? '/admin/users?' + params.toString() : null;
   const data = useData<AdminUser[]>(path, 0, true, true);
   const ready = !path || data.data !== undefined || Boolean(data.error);
@@ -62,6 +69,7 @@ export function Admin() {
         onSubmit={(e) => {
           e.preventDefault();
           setQuery(q);
+          setPage(0);
         }}
       >
         <input
@@ -70,7 +78,7 @@ export function Admin() {
           onChange={(e) => setQ(e.target.value)}
           placeholder="昵称或邮箱"
         />
-        <AdminFilter label="封禁筛选" value={banned} onChange={setBanned}
+        <AdminFilter label="封禁筛选" value={banned} onChange={value => { setBanned(value); setPage(0); }}
           options={[['', '全部状态'], ['0', '正常'], ['1', '已封禁']]} />
         <button className="btn">搜索</button>
       </form>
@@ -138,6 +146,7 @@ export function Admin() {
           </table>
         </div>
       )}
+      <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />
       {target && (
         <Modal
           title={action === 'ban' ? '封禁用户' : '解封用户'}
