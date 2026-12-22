@@ -27,6 +27,8 @@ body {
   margin: 0;
 }
 html {
+  /* Windows 的非覆盖式滚动条出现/消失时，保持导航和正文的可用宽度一致。 */
+  scrollbar-gutter: stable;
   scroll-padding-block-start: calc(var(--topbar-height, 72px) + 12px);
 }
 a {
@@ -109,7 +111,7 @@ small,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 max(28px, calc((100vw - 1280px) / 2));
+  padding: 0 max(28px, calc((100% - 1280px) / 2));
   background: rgb(255 255 255 / 96%);
   border-bottom: 1px solid var(--line);
   gap: 20px;
