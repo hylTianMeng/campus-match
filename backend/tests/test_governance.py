@@ -209,7 +209,7 @@ def test_independent_restrictions_expiry_and_history(client):
                 post["id"],
             ),
         )
-    assert client.get("/api/admin/posts").json()[0]["status"] == "ended"
+    assert post["id"] not in {row["id"] for row in client.get("/api/admin/posts").json()}
     assert (
         client.post(
             f"/api/admin/posts/{post['id']}/restore", json={"reason": "late"}
@@ -791,3 +791,28 @@ def test_admin_message_report_attachment_download(client):
         client.get(f"/api/admin/reports/{report_id}/message-attachment/{other_id}").status_code
         == 404
     )
+
+
+def test_admin_posts_filter_before_pagination_and_hide_inactive(client):
+    login(client, 'chen')
+    active = new_post(client)
+    removed = new_post(client)
+    ended = new_post(client)
+    login(client, 'shen')
+    deleted_owner = new_post(client)
+    assert client.get('/api/admin/posts').status_code == 403
+    login(client)
+    assert client.post(f"/api/admin/posts/{removed['id']}/take-down", json={'reason': '测试下架'}).status_code == 200
+    with connect() as db:
+        db.execute("UPDATE posts SET status='ended' WHERE id=?", (ended['id'],))
+        db.execute("UPDATE users SET deleted_at=? WHERE id=?", (now(), deleted_owner['owner_id']))
+    query = {'q': '集成测试招募'}
+    rows = client.get('/api/admin/posts', params=query).json()
+    assert [row['id'] for row in rows] == [removed['id'], active['id']]
+    for state, expected in [('0', active['id']), ('1', removed['id'])]:
+        response = client.get('/api/admin/posts', params={**query, 'taken_down': state, 'limit': 1})
+        assert response.status_code == 200
+        assert [row['id'] for row in response.json()] == [expected]
+        assert client.get('/api/admin/posts', params={**query, 'taken_down': state, 'limit': 1, 'offset': 1}).json() == []
+    assert client.get('/api/admin/posts', params={'q': '不存在的标题'}).json() == []
+    assert client.get('/api/admin/posts', params={'taken_down': 'invalid'}).status_code == 422

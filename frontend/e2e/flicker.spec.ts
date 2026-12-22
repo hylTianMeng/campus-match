@@ -2,8 +2,8 @@ import { test, expect, request, type Page } from '@playwright/test';
 
 async function login(page: Page, account: string) {
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(account + '@example.test');
-  await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
+  await page.getByLabel('邮箱 *', { exact: true }).fill(account + '@example.test');
+  await page.getByLabel('密码 *', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '全部招募', exact: true })).toBeVisible();
 }
@@ -39,7 +39,7 @@ test('post detail keeps its content while refreshing after an action', async ({ 
   await page.goto('/#/detail/' + post.id);
   await expect(page.getByRole('heading', { name: post.title, exact: true })).toBeVisible();
   await slowDown(page, '**/api/posts/' + post.id);
-  await page.getByLabel('下架理由（必填）').fill('刷新稳定性测试');
+  await page.getByLabel('下架理由 *').fill('刷新稳定性测试');
   await page.getByRole('button', { name: '下架招募', exact: true }).click();
   // 刷新请求进行中：详情内容仍在，不出现加载占位。
   await page.waitForTimeout(120);
@@ -110,7 +110,7 @@ test('zone sort keeps previous recruitments while loading', async ({ page }) => 
 
 test('home renders at once when data is ready and shows a skeleton only when slow', async ({ page }) => {
   await login(page, 'chen');
-  await slowDown(page, '**/api/posts?sort=latest&limit=6', 800);
+  await slowDown(page, '**/api/posts?sort=latest&limit=9', 800);
   await page.goto('/#/');
   // 加载阈值内不渲染半成品首页（标题/搜索区先出现，招募列表随后弹入）。
   await page.waitForTimeout(120);

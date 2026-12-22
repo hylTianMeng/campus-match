@@ -1,0 +1,100 @@
+import { expect, test } from '@playwright/test';
+
+async function openPublish(page: import('@playwright/test').Page) {
+  const login = await page.request.post('/api/auth/login', { data: { email: 'chen@example.test', password: 'CampusCrew-Dev-2026' } });
+  expect(login.ok()).toBeTruthy();
+  await page.goto('/#/publish');
+  await expect(page.getByRole('combobox', { name: '一级分类', exact: true })).toBeVisible();
+}
+
+test('category, growing role description and restrictions work on desktop and mobile', async ({ page }) => {
+  await openPublish(page);
+  const summary = page.getByLabel('招募说明 *', { exact: true });
+  const initialHeight = await summary.evaluate((element) => element.getBoundingClientRect().height);
+  expect(initialHeight).toBeLessThanOrEqual(46);
+  await summary.fill('招募说明内容\n'.repeat(7));
+  await expect.poll(() => summary.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(initialHeight);
+  await summary.fill('简短招募说明');
+  await expect.poll(() => summary.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(46);
+  await expect(summary).toHaveCSS('resize', 'none');
+  await expect(page.locator('.publish-page')).not.toContainText('它们会显示在招募卡片上，也可用于搜索');
+  const category = page.getByRole('combobox', { name: '一级分类', exact: true });
+  await category.click();
+  await page.getByRole('option', { name: '兴趣活动', exact: true }).click();
+  await expect(category).toHaveText('兴趣活动');
+  await page.getByRole('button', { name: /新增岗位/ }).click();
+  await expect(page.locator('.publish-page')).not.toContainText('选填');
+  await expect(page.getByText('填写提示', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('填写后会在公开招募详情中展示，访客也可查看。', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('☷　申请限制', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('接收新申请')).toHaveCount(0);
+  const description = page.getByLabel('岗位描述', { exact: true });
+  const short = await description.evaluate((element) => element.getBoundingClientRect().height);
+  expect(short).toBeLessThanOrEqual(46);
+  await description.fill('岗位描述\n'.repeat(7));
+  await expect.poll(() => description.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(short);
+  await description.fill('简短描述');
+  await expect.poll(() => description.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(46);
+  await expect(description).toHaveCSS('resize', 'none');
+  await page.getByRole('button', { name: '大二', exact: true }).click();
+  await expect(page.getByRole('button', { name: '大二', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '选择学院或书院' }).click();
+  for (const school of ['环境学院', '建筑学院', '材料学院', '医学院', '理学院', '经济管理学院', '万科公共卫生与健康学院']) {
+    await page.getByLabel('搜索学院或书院').fill(school);
+    await page.getByRole('checkbox', { name: school, exact: true }).check();
+  }
+  expect((await page.getByRole('button', { name: '选择学院或书院' }).boundingBox())!.width).toBeLessThanOrEqual(40);
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(page.getByRole('button', { name: '移除建筑学院' })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.locator('#pf-sec-basic').screenshot({ path: '../.run/publish121-basic.png' });
+  await page.locator('.roleform').first().screenshot({ path: '../.run/publish121-role.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByLabel('招募标题 *', { exact: true }).fill('Issue121发布验证');
+  await page.getByLabel('招募说明 *', { exact: true }).fill('验证新的发布界面提交数据');
+  await page.getByLabel('岗位名称 *', { exact: true }).fill('活动伙伴');
+  const deadline = new Date(Date.now() + 7 * 86400000);
+  await page.getByLabel('招募截止时间 *', { exact: true }).fill(new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  await page.getByRole('button', { name: '正式发布招募', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Issue121发布验证', exact: true })).toBeVisible();
+});
+
+test('supplementary resources validate, respect limits and restore from private drafts', async ({ page }) => {
+  await openPublish(page);
+  const extras = page.locator('#pf-sec-extras');
+  await expect(extras.getByRole('tab')).toHaveCount(0);
+  await expect(extras).not.toContainText('暂无');
+  const linkButton = extras.getByRole('button', { name: /网页链接/ });
+  await linkButton.click();
+  await extras.getByLabel('资料标题 *', { exact: true }).fill('项目介绍');
+  await extras.getByLabel('网页地址 *', { exact: true }).fill('https://example.com');
+  await extras.getByLabel('添加文档资料', { exact: true }).setInputFiles({ name: '计划.txt', mimeType: 'text/plain', buffer: Buffer.from('招募计划') });
+  await expect(extras.getByRole('button', { name: /文档资料/ })).toContainText('1/3');
+  const filename = await extras.locator('.attachment-file > span').boundingBox();
+  const download = await extras.getByRole('link', { name: '下载附件：计划.txt' }).boundingBox();
+  expect(download!.x).toBeGreaterThan(filename!.x);
+  expect(Math.abs(download!.y - filename!.y)).toBeLessThan(4);
+  const saved = await page.waitForResponse((response) => response.url().includes('/api/drafts') && ['POST', 'PUT'].includes(response.request().method()) && JSON.parse(response.request().postData() ?? '{}').payload?.extras?.items?.length === 2);
+  expect(saved.ok()).toBeTruthy();
+  const draft = (await saved.json()).id;
+  await page.goto('/#/publish?draft=' + draft);
+  await expect(extras.getByLabel('资料标题 *', { exact: true }).first()).toHaveValue('项目介绍');
+  await extras.getByRole('button', { name: '预览：计划.txt' }).click();
+  await expect(page.getByRole('dialog').getByText('招募计划', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '关闭弹窗' }).click();
+  await linkButton.click();
+  await linkButton.click();
+  await expect(linkButton).toBeDisabled();
+  await expect(linkButton).toContainText('3/3');
+  await extras.getByRole('button', { name: '移除', exact: true }).last().click();
+  await expect(linkButton).toBeEnabled();
+  await extras.getByLabel('添加图片作品', { exact: true }).setInputFiles({ name: '错误.gif', mimeType: 'image/gif', buffer: Buffer.from('invalid') });
+  await expect(extras.getByText('图片作品仅支持 PNG、JPG 或 JPEG 格式')).toBeVisible();
+  await expect(extras.getByRole('button', { name: /图片作品/ })).toContainText('0/4');
+  await page.route('**/api/attachments', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: '测试上传失败' }) }));
+  await extras.getByLabel('添加文档资料', { exact: true }).setInputFiles({ name: '失败.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+  await expect(extras.getByText('测试上传失败')).toBeVisible();
+  await expect(extras.getByRole('button', { name: /文档资料/ })).toContainText('1/3');
+  await page.locator('#pf-sec-extras').screenshot({ path: '../.run/publish121-extras.png' });
+});

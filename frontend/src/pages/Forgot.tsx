@@ -36,7 +36,7 @@ export function Forgot() {
             void requestCode();
           }}
         >
-          <Field label="校园邮箱">
+          <Field label="校园邮箱 *">
             <input
               type="email"
               required
@@ -70,10 +70,10 @@ export function Forgot() {
             }
           }}
         >
-          <Field label="校园邮箱">
+          <Field label="校园邮箱 *">
             <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
-          <Field label="验证码">
+          <Field label="验证码 *">
             <input
               inputMode="numeric"
               maxLength={6}
@@ -84,7 +84,7 @@ export function Forgot() {
             />
           </Field>
           {devCode && <div className="notice success">开发态验证码：{devCode}</div>}
-          <Field label="新密码（至少 8 位）">
+          <Field label="新密码（至少 8 位） *">
             <input
               type="password"
               autoComplete="new-password"

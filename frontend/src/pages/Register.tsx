@@ -68,7 +68,7 @@ export function Register() {
           else await sendCode();
         }}
       >
-        <Field label="校园邮箱">
+        <Field label="校园邮箱 *">
           <input
             type="email"
             autoComplete="email"
@@ -79,7 +79,7 @@ export function Register() {
             placeholder="you@mails.tsinghua.edu.cn"
           />
         </Field>
-        <Field label="昵称">
+        <Field label="昵称 *">
           <input
             required
             maxLength={40}
@@ -88,7 +88,7 @@ export function Register() {
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field label="密码（至少 8 位）">
+        <Field label="密码（至少 8 位） *">
           <input
             type="password"
             autoComplete="new-password"
@@ -100,7 +100,7 @@ export function Register() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
-        <Field label="确认密码">
+        <Field label="确认密码 *">
           <input
             type="password"
             autoComplete="new-password"
@@ -113,7 +113,7 @@ export function Register() {
           />
         </Field>
         {sent && (
-          <Field label="验证码">
+          <Field label="验证码 *">
             <input
               inputMode="numeric"
               maxLength={6}

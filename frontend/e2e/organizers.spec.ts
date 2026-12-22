@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function login(page: Page, name: string) {
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(name + '@example.test');
-  await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
+  await page.getByLabel('邮箱 *', { exact: true }).fill(name + '@example.test');
+  await page.getByLabel('密码 *', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL(/#\/discover$/);
 }
@@ -32,21 +32,21 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     await owner.goto('/#/organizer');
     await owner.getByRole('button', { name: '申请组织者身份', exact: true }).click();
     let dialog = owner.getByRole('dialog');
-    await dialog.getByLabel('组织名称', { exact: true }).fill('端到端测试课程团队');
-    await dialog.getByLabel('申请说明', { exact: true }).fill('组织本学期课程项目');
+    await dialog.getByLabel('组织名称 *', { exact: true }).fill('端到端测试课程团队');
+    await dialog.getByLabel('申请说明 *', { exact: true }).fill('组织本学期课程项目');
     await dialog.getByLabel('证明链接', { exact: true }).fill('https://example.test/team');
     await dialog.getByRole('button', { name: '提交申请', exact: true }).click();
     const identityApplication = owner.getByRole('article').filter({ hasText: '端到端测试课程团队' });
     await expect(identityApplication.getByText('待审核', { exact: true })).toBeVisible();
     await login(admin, 'lin');
     await admin.setViewportSize({ width: 320, height: 800 });
-    await admin.getByRole('link', { name: '后台', exact: true }).click();
+    await admin.getByRole('link', { name: /^后台/ }).click();
     const adminNav = admin.getByRole('navigation', { name: '管理功能' });
-    const reviewLink = adminNav.getByRole('link', { name: '组织者审核', exact: true });
+    const reviewLink = adminNav.getByRole('link', { name: /^组织者审核/ });
     await expect(reviewLink).toBeInViewport({ ratio: 1 });
     await reviewLink.click();
     await expect(reviewLink).toHaveAttribute('aria-current', 'page');
-    await expect(admin.getByRole('link', { name: '待审核（1）', exact: true })).toBeVisible();
+    await expect(admin.getByRole('link', { name: '身份申请审核', exact: true })).toBeVisible();
     await admin.getByRole('button', { name: '通过', exact: true }).click();
     dialog = admin.getByRole('dialog');
     await dialog.getByLabel('身份有效天数（从本次操作起）').fill('30');
@@ -59,9 +59,11 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     const identity = admin.getByRole('listitem').filter({ hasText: '端到端测试课程团队' });
     await expect(identity.getByText('有效', { exact: true })).toBeVisible();
     const identityStatus = admin.getByRole('combobox', { name: '筛选身份状态' });
-    await identityStatus.selectOption('expired');
+    await identityStatus.click();
+    await admin.getByRole('option', { name: '已到期', exact: true }).click();
     await expect(identity).toHaveCount(0);
-    await identityStatus.selectOption('active');
+    await identityStatus.click();
+    await admin.getByRole('option', { name: '有效', exact: true }).click();
     await expect(identity).toBeVisible();
     expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await admin.getByRole('button', { name: '调整有效期', exact: true }).click();
@@ -79,7 +81,7 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     await owner.getByRole('button', { name: '创建官方主题' }).click();
     dialog = owner.getByRole('dialog');
     await dialog.getByRole('combobox', { name: '分类', exact: true }).selectOption('课程项目');
-    await dialog.getByLabel('主题名称', { exact: true }).fill('端到端官方课程');
+    await dialog.getByLabel('主题名称 *', { exact: true }).fill('端到端官方课程');
     await dialog.getByRole('combobox', { name: '年份', exact: true }).selectOption('2026');
     await dialog.getByRole('combobox', { name: '学期', exact: true }).selectOption('秋季学期');
     await expect(dialog.getByText('主题发布后，名称和分类无法修改。')).toBeVisible();
@@ -131,7 +133,7 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     await dialog.getByText('下拉勾选来源主题').click();
     for (const name of sourceNames) await dialog.getByRole('checkbox', { name: new RegExp(name) }).check();
     await expect(dialog.getByText('已勾选 2 个来源主题')).toBeVisible();
-    await dialog.getByLabel('合并理由', { exact: true }).fill('同一课程，统一主题资料');
+    await dialog.getByLabel('合并理由 *', { exact: true }).fill('同一课程，统一主题资料');
     await dialog.getByRole('button', { name: '提交审核', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await admin.goto('/#/admin/organizers');
@@ -229,7 +231,7 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     await courseCard.getByRole('button', { name: '接管平台认证主题' }).click();
     dialog = owner.getByRole('dialog');
     await dialog.getByRole('combobox', { name: '平台认证主题', exact: true }).selectOption(String(ordinaryId));
-    await dialog.getByLabel('接管理由', { exact: true }).fill('负责组织线下招募');
+    await dialog.getByLabel('接管理由 *', { exact: true }).fill('负责组织线下招募');
     await dialog.getByRole('button', { name: '提交审核', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     const myClaims = owner.getByRole('region', { name: '我的申请' });

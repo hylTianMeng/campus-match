@@ -222,7 +222,6 @@ def topic_payload(topic, *, include_resources=False):
         "certification": topic["certification"],
         "certified_at": topic["certified_at"],
         "organization": topic["organization_label"],
-        "organization_id": topic["organization_id"],
         "id": topic["id"],
         "category": topic["category"],
         "name": topic["name"],

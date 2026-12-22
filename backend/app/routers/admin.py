@@ -1,10 +1,12 @@
 """Administrator endpoints for user management (list / ban / unban)."""
 
+from typing import Literal
+
 from ..academic import display_grade
 from fastapi import APIRouter, Body, Depends, Query
 
 from ..auth import admin
-from ..db import write_db
+from ..db import write_db, get_db_readonly
 from ..schemas import BanUser, UnbanUser, TakedownPost
 from ..governance import set_user_ban, set_post_restriction
 
@@ -14,6 +16,36 @@ router = APIRouter(prefix="/api/admin", tags=["管理"])
 def _avatar_url(user):
     return f"/api/users/{user['id']}/avatar" if user["avatar_path"] else None
 
+
+
+@router.get("/pending")
+def pending_reviews(user=Depends(admin), db=Depends(get_db_readonly)):
+    """Return unresolved review counts, independent of notification read status."""
+    counts = {
+        key: db.execute(f"SELECT count(*) FROM {table} WHERE status='pending'").fetchone()[0]
+        for key, table in (
+            ("identity", "organizer_requests"), ("claim", "topic_claim_requests"),
+            ("merge", "topic_merge_requests"), ("reports", "reports"),
+        )
+    }
+    counts["organizers"] = counts["identity"] + counts["claim"] + counts["merge"]
+    counts["total"] = counts["organizers"] + counts["reports"]
+    return counts
+
+
+@router.post("/notices/read-reviewed")
+def read_review_notices(
+    kind: Literal["report", "organizer", "claim", "merge"],
+    ids: list[int] = Body(..., max_length=200),
+    user=Depends(admin),
+    db=write_db,
+):
+    """Mark only this administrator's notifications for displayed review records as read."""
+    db.executemany(
+        "UPDATE notices SET is_read=1 WHERE user_id=? AND kind='admin_review' AND event_key=? AND is_read=0",
+        [(user["id"], f"{kind}-pending:{record_id}:{user['id']}") for record_id in set(ids)],
+    )
+    return {"ok": True}
 
 
 @router.get("/users")

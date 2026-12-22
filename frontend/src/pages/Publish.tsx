@@ -4,6 +4,8 @@ import { api, ApiError, useData, write } from '../api';
 import { useSession } from '../context';
 import type { Draft, Post, PostInput, RoleInput, InformationItem, ResourceItem, TopicSummary } from '../types';
 import { Header, Field, ErrorNote, LoadState, LoadingGate, Modal, tagsFrom } from '../components/ui';
+import { Combobox } from '../components/Combobox';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
 import { AttachmentFile } from '../components/AttachmentFile';
 import { RestrictionEditor } from '../components/RoleRestrictions';
 import { ResourceEditor, resourceError, resourceInput } from '../components/ResourceEditor';
@@ -25,12 +27,6 @@ const TOPIC_NAME_EXAMPLES: Record<string, string> = {
   '公益实践': '例如：社区数字助老实践',
 };
 const PERIOD_REQUIRED_CATEGORIES = ['课程项目', '学科竞赛'];
-const PUBLISH_SECTIONS = [
-  ['basic', '基本信息'],
-  ['roles', '招募岗位'],
-  ['time', '时间、地点与标签'],
-  ['extras', '补充信息'],
-] as const;
 const blankPost = (): PostInput => ({
   title: '',
   category: '',
@@ -430,7 +426,7 @@ export function Publish() {
     window.requestAnimationFrame(() => {
       const field = document.getElementById(`pf-${first}`);
       const input = field?.querySelector<HTMLElement>(
-        'input:not(:disabled), select:not(:disabled), textarea:not(:disabled)',
+        'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button[role="combobox"]:not(:disabled)',
       );
       input?.focus({ preventScroll: true });
       field?.scrollIntoView({ block: 'center' });
@@ -460,8 +456,12 @@ export function Publish() {
   return (
     <div className="publish-page">
       <Header
-        title={edit ? '编辑已发布招募' : '发布招募'}
-        sub={edit ? undefined : '填写招募信息。编辑内容会自动保存为私有草稿。'}
+        title={edit ? '编辑已发布招募' : '让一个想法，找到伙伴'}
+        sub={
+          edit
+            ? '保存信息调整；时间、地点和岗位变更会通知相关申请者。'
+            : '按岗位描述合作期待。填写时会自动保存为私有草稿。'
+        }
       >
         {!edit && (
           <Link className="btn secondary" to="/drafts">
@@ -576,25 +576,10 @@ export function Publish() {
           }
         }}
       >
-        <div className="columns publish-columns">
-          <nav className="panel publish-nav" aria-label="表单分区">
-            <h2>表单分区</h2>
-            {PUBLISH_SECTIONS.map(([section, name]) => (
-              <button type="button" key={section} onClick={() => {
-                const heading = document.getElementById(`pf-heading-${section}`);
-                heading?.focus({ preventScroll: true });
-                heading?.scrollIntoView({ block: 'start' });
-              }}>
-                {name}
-              </button>
-            ))}
-          </nav>
-          <div className="publish-sections">
-            <section className="panel publish-section" aria-labelledby="pf-heading-basic">
-              <div className="publish-section-heading">
-                <h2 id="pf-heading-basic" tabIndex={-1}>{PUBLISH_SECTIONS[0][1]}</h2>
-                <span className="small muted">带 * 为必填</span>
-              </div>
+        <div className="columns publish-fullwidth">
+          <section>
+            <div className="panel" id="pf-sec-basic">
+              <h2>基本信息</h2>
               <Field label="招募标题 *" id="pf-title">
                 <input
                   required
@@ -606,112 +591,99 @@ export function Publish() {
                 />
                 {fieldErr('title')}
               </Field>
-              <div className="formgrid publish-classification">
-                <Field label="一级分类 *" id="pf-category">
-                  <select
-                    required
-                    disabled={ended || uploading}
-                    {...invalidField('category')}
-                    value={form.category}
-                    onChange={(e) => {
-                      set('category', e.target.value);
-                      clearTopic();
-                    }}
-                  >
-                    <option value="">请选择分类</option>
-                    {categories.data?.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                  {fieldErr('category')}
-                </Field>
-                {!ended && topicCategory && (
-                  <>
-                    <Field label="主题（选填）" id="pf-topic">
-                      <select
-                        {...invalidField('topic')}
-                        disabled={topicOptions.loading || uploading}
-                        value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
-                        onChange={(e) => {
-                          if (e.target.value === 'new') {
-                            clearTopic('new');
-                          } else if (e.target.value) {
-                            const selected = topicOptions.data?.find((item) => item.id === Number(e.target.value));
-                            if (selected) selectTopic(selected.id, selected);
-                          } else {
-                            clearTopic();
-                          }
-                        }}
-                      >
-                        <option value="">暂不关联主题</option>
-                        {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
-                        <option value={form.topic_id}>{form.topic_name || `主题 #${form.topic_id}`}{form.topic_period ? ` · ${form.topic_period}` : ''}{form.topic_id === archivedTopicId ? '（已归档）' : ''}</option>
-                        )}
-                        {topicOptions.data?.map((item) => (
-                          <option key={item.id} value={item.id}>{item.name}{item.period ? ' · ' + item.period : ''}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 官方认证' : ''}</option>
-                        ))}
-                        <option value="new">＋ 创建新主题</option>
-                      </select>
-                      {fieldErr('topic')}
-                    </Field>
-                    {(topicOptions.loading || topicOptions.error) && (
-                      <div className="wide">
-                        <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
-                      </div>
-                    )}
-                    {topicMode === 'new' && (
-                      <div className={'formgrid wide publish-topic-editor' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
-                        <Field label={TOPIC_NAME_LABELS[topicCategory]} id="pf-topic_name">
-                          <input
-                            {...invalidField('topic_name')}
-                            maxLength={100}
-                            value={form.topic_name ?? ''}
-                            onChange={(e) => {
-                              setTopicMode('new');
-                              set('topic_name', e.target.value);
-                            }}
-                            placeholder={TOPIC_NAME_EXAMPLES[topicCategory]}
-                          />
-                          {fieldErr('topic_name')}
-                        </Field>
-                        {topicRequiresPeriod && (
-                          <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
-                            <TopicPeriodInput category={topicCategory}
-                              {...invalidField('topic_period')}
-                              value={form.topic_period ?? ''}
-                              onChange={(period) => {
-                                setTopicMode('new');
-                                set('topic_period', period);
-                              }}
-                            />
-                            {fieldErr('topic_period')}
-                          </Field>
-                        )}
-                        <div className="wide">
-                          <Field label="主题介绍（选填）">
-                            <textarea value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} />
-                          </Field>
-                        </div>
-                        <div className="wide publish-resources" id="pf-topic_resources">
-                          <h3>主题资料（选填）</h3>
-                          <ResourceEditor purpose="topic" value={form.topic_resources ?? []}
-                            onChange={(items) => set('topic_resources', items)} busy={busy || uploading} onUploading={setUploading} />
-                          {fieldErr('topic_resources')}
-                        </div>
-                      </div>
-                    )}
-                    <p className="small muted wide publish-field-note">关联后，这条招募会显示在对应的主题页面。</p>
-                  </>
-                )}
-                {categories.error && <div className="wide"><ErrorNote error={categories.error} /></div>}
+              <div id="pf-category">
+                <Combobox label="一级分类" required options={categories.data ?? []} value={form.category}
+                  disabled={ended || uploading} {...invalidField('category')}
+                  onChange={(category) => { set('category', category); clearTopic(); }} />
+                {fieldErr('category')}
               </div>
+              <ErrorNote error={categories.error} />
+              {!ended && topicCategory && (
+                <>
+                  <Field label="主题" id="pf-topic">
+                    <select
+                      {...invalidField('topic')}
+                      disabled={topicOptions.loading || uploading}
+                      value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
+                      onChange={(e) => {
+                        if (e.target.value === 'new') {
+                          clearTopic('new');
+                        } else if (e.target.value) {
+                          const selected = topicOptions.data?.find((item) => item.id === Number(e.target.value));
+                          if (selected) selectTopic(selected.id, selected);
+                        } else {
+                          clearTopic();
+                        }
+                      }}
+                    >
+                      <option value="">暂不关联主题</option>
+                      {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
+                      <option value={form.topic_id}>{form.topic_name || `主题 #${form.topic_id}`}{form.topic_period ? ` · ${form.topic_period}` : ''}{form.topic_id === archivedTopicId ? '（已归档）' : ''}</option>
+                      )}
+                      {topicOptions.data?.map((item) => (
+                        <option key={item.id} value={item.id}>{item.name}{item.period ? ' · ' + item.period : ''}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 官方认证' : ''}</option>
+                      ))}
+                      <option value="new">＋ 创建新主题</option>
+                    </select>
+                    {fieldErr('topic')}
+                  </Field>
+                  <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
+                  {topicMode === 'new' && (
+                    <div className={'formgrid' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
+                      <Field label={TOPIC_NAME_LABELS[topicCategory] + ' *'} id="pf-topic_name">
+                        <input
+                          {...invalidField('topic_name')}
+                          maxLength={100}
+                          value={form.topic_name ?? ''}
+                          onChange={(e) => {
+                            setTopicMode('new');
+                            set('topic_name', e.target.value);
+                          }}
+                          placeholder={TOPIC_NAME_EXAMPLES[topicCategory]}
+                        />
+                        {fieldErr('topic_name')}
+                      </Field>
+                      {topicRequiresPeriod && (
+                        <Field label={topicCategory === '课程项目' ? '学期 *' : '届次 / 年份 *'} id="pf-topic_period">
+                          <TopicPeriodInput category={topicCategory}
+                            {...invalidField('topic_period')}
+                            value={form.topic_period ?? ''}
+                            onChange={(period) => {
+                              setTopicMode('new');
+                              set('topic_period', period);
+                            }}
+                          />
+                          {fieldErr('topic_period')}
+                        </Field>
+                      )}
+                      <Field label="主题介绍">
+                        <textarea value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} placeholder="可以暂不填写，主题无需设置负责人。" />
+                      </Field>
+                      <div id="pf-topic_resources">
+                        <ResourceEditor compact purpose="topic" value={form.topic_resources ?? []}
+                          onChange={(items) => set('topic_resources', items)} busy={busy || uploading} onUploading={setUploading} />
+                        {fieldErr('topic_resources')}
+                      </div>
+                    </div>
+                  )}
+                  <p className="small muted">
+                    {topicCategory === '课程项目' || topicCategory === '学科竞赛'
+                      ? '主题按课程与学期或赛事与届次聚合。'
+                      : topicCategory === '学术科研'
+                        ? '可按具体课题或科研项目聚合同一方向的招募，无需填写周期。'
+                        : topicCategory === '兴趣活动'
+                          ? '可按活动或活动系列聚合招募，无需填写周期。'
+                          : '可按实践项目或活动聚合招募，无需填写周期。'}
+                    {' '}关联后，招募会显示在对应主题页面；不关联也可以正常发布。
+                  </p>
+                </>
+              )}
               {ended && form.topic_name && (
                 <p className="small muted">主题：{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}</p>
               )}
               <Field label="招募说明 *" id="pf-description">
-                <textarea
+                <AutoGrowTextarea aria-label="招募说明 *"
                   required
-                  rows={6}
                   maxLength={20000}
                   {...invalidField('description')}
                   value={form.description}
@@ -720,26 +692,22 @@ export function Publish() {
                 />
                 {fieldErr('description')}
               </Field>
-              <Field label="招募者联系方式（选填）">
+              <Field label="招募者联系方式">
                 <input
-                  aria-describedby="pf-contact-hint"
                   value={form.extras.contact ?? ''}
                   onChange={(e) => set('extras', { ...form.extras, contact: e.target.value })}
                 />
-                <small className="muted" id="pf-contact-hint" aria-hidden="true">填写后会在公开招募详情中展示，访客也可查看。</small>
               </Field>
-            </section>
-            <section className="panel publish-section" id="role-section" aria-labelledby="pf-heading-roles">
-              <div className="publish-section-heading">
-                <h2 id="pf-heading-roles" tabIndex={-1}>{PUBLISH_SECTIONS[1][1]}</h2>
-              </div>
+            </div>
+            <div className="panel" id="role-section">
+              <h2>招募岗位</h2>
               {form.roles.map((r, i) => (
-                <div className="roleform publish-role" key={roleKeys[i]}>
-                  <div className="between publish-item-heading">
+                <div className="roleform" key={roleKeys[i]}>
+                  <div className="between">
                     <h3>岗位 {i + 1}</h3>
                     {!ended && !r.application_count && (
                       <button
-                        className="link publish-remove"
+                        className="link"
                         type="button"
                         onClick={() => {
                           setRoleKeys((keys) => keys.filter((_, j) => i !== j));
@@ -754,7 +722,7 @@ export function Publish() {
                       </button>
                     )}
                   </div>
-                  <div className="formgrid publish-role-fields">
+                  <div className="formgrid" style={{ marginTop: 15 }}>
                     <Field label="岗位名称 *" id={`pf-role-${i}-name`}>
                       <input
                         required
@@ -781,7 +749,6 @@ export function Publish() {
                     <Field label="技能标签">
                       <input
                         disabled={ended}
-                        placeholder="例如：访谈、数据分析"
                         value={roleTagTexts[i] ?? ''}
                         onChange={(e) => {
                           const value = e.target.value;
@@ -792,28 +759,21 @@ export function Publish() {
                         }}
                       />
                     </Field>
-                    <div className="wide">
-                      <Field label="岗位描述">
-                        <textarea
-                          disabled={ended}
-                          value={r.description}
-                          onChange={(e) => setRole(i, { description: e.target.value })}
-                        />
-                      </Field>
-                    </div>
+                    <Field label="岗位描述">
+                      <AutoGrowTextarea aria-label="岗位描述"
+                        disabled={ended}
+                        value={r.description}
+                        onChange={(e) => setRole(i, { description: e.target.value })}
+                      />
+                    </Field>
                   </div>
                   <LoadState {...options} retry={options.refresh} />
                   {options.data && <RestrictionEditor role={r} options={options.data} disabled={ended} update={(patch) => setRole(i, patch)} />}
-                  <label className="small publish-accepting">
-                    <input type="checkbox" disabled={ended} checked={r.accepting ?? true} onChange={(e) => setRole(i, { accepting: e.target.checked })} />
-                    <span>接收新申请</span>
-                  </label>
-                  {!!r.application_count && <p className="small muted">已有 {r.application_count} 条申请记录，已录取 {r.accepted} 人；可停止接收新申请，保留已有记录。</p>}
+                  {!!r.application_count && <p className="small muted">已有 {r.application_count} 条申请记录，已录取 {r.accepted} 人；已有申请记录将继续保留。</p>}
                 </div>
               ))}
               {!ended && (
                 <div className="roleform add-role">
-                  {!form.roles.length && <p className="muted small">设置岗位后，队友可以按岗位提交申请。</p>}
                   <button
                     type="button"
                     className="btn secondary"
@@ -823,15 +783,13 @@ export function Publish() {
                       set('roles', [...form.roles, blankRole()]);
                     }}
                   >
-                    <span aria-hidden="true">＋</span> 新增岗位
+                    ＋ 新增岗位
                   </button>
                 </div>
               )}
-            </section>
-            <section className="panel publish-section" aria-labelledby="pf-heading-time">
-              <div className="publish-section-heading">
-                <h2 id="pf-heading-time" tabIndex={-1}>{PUBLISH_SECTIONS[2][1]}</h2>
-              </div>
+            </div>
+            <div className="panel" id="pf-sec-time">
+              <h2>时间、地点与标签</h2>
               <div className="formgrid">
                 <Field label="招募截止时间 *" id="pf-deadline">
                   <input
@@ -844,7 +802,7 @@ export function Publish() {
                   />
                   {fieldErr('deadline')}
                 </Field>
-                <Field label="活动时间（选填）" id="pf-event_time">
+                <Field label="活动时间" id="pf-event_time">
                   <input
                     disabled={ended}
                     type="datetime-local"
@@ -854,21 +812,19 @@ export function Publish() {
                   />
                   {fieldErr('event_time')}
                 </Field>
-                <Field label="活动地点（选填）">
+                <Field label="活动地点">
                   <input disabled={ended} value={form.place} onChange={(e) => set('place', e.target.value)} />
                 </Field>
-                <Field label="招募小标签（选填）">
+                <Field label="招募小标签">
                   <input
                     value={postTagText}
                     disabled={ended}
-                    aria-describedby="pf-tags-hint"
-                    placeholder="例如：零基础友好，周末活动"
+                    placeholder="例如：零基础友好，周末活动，设计协作"
                     onChange={(e) => {
                       setPostTagText(e.target.value);
                       set('tags', tagsFrom(e.target.value));
                     }}
                   />
-                  <small id="pf-tags-hint" className="muted" aria-hidden="true">用逗号分隔。标签会显示在招募卡片上，也可用于搜索。</small>
                 </Field>
               </div>
               {timeConflict && (
@@ -876,6 +832,7 @@ export function Publish() {
                   出现活动开始时间早于招募截止时间的不合理情况，请再次确认。
                 </div>
               )}
+              <p className="small muted">小标签用逗号分隔，可自由添加。</p>
               {!!form.tags.length && (
                 <div className="tags" aria-label="已添加的招募小标签">
                   {form.tags.map((tag) => (
@@ -896,43 +853,38 @@ export function Publish() {
                   ))}
                 </div>
               )}
-            </section>
-            <section className="panel publish-section" aria-labelledby="pf-heading-extras">
-              <div className="publish-section-heading">
-                <h2 id="pf-heading-extras" tabIndex={-1}>{PUBLISH_SECTIONS[3][1]}</h2>
-                <span className="small muted">选填</span>
-              </div>
-              <div className="publish-extra-text">
-                {informationItems.map((item, index) => item.type === 'text' && (
-                  <div className="roleform" key={index}>
-                    <div className="between publish-item-heading">
-                      <h3>文字说明</h3>
-                      <button type="button" className="link publish-remove" disabled={uploading || busy} onClick={() => set('extras', {
-                        ...form.extras, items: informationItems.filter((_, i) => i !== index),
-                      })}>移除</button>
-                    </div>
-                    <Field label="说明标题 *" id={'pf-item-' + index + '-title'}>
-                      <input required maxLength={100} disabled={uploading || busy}
-                        {...invalidField('item-' + index + '-title')} value={item.title}
-                        onChange={(e) => setItem(index, { title: e.target.value })} />
-                      {fieldErr('item-' + index + '-title')}
-                    </Field>
-                    <Field label="文字内容 *" id={'pf-item-' + index + '-content'}>
-                      <textarea required maxLength={5000} disabled={uploading || busy}
-                        {...invalidField('item-' + index + '-content')} value={item.content}
-                        onChange={(e) => setItem(index, { content: e.target.value })} />
-                      {fieldErr('item-' + index + '-content')}
-                    </Field>
+            </div>
+            <div className="panel" id="pf-sec-extras">
+              <h2>补充信息</h2>
+              {informationItems.map((item, index) => item.type === 'text' && (
+                <div className="roleform" key={index}>
+                  <div className="between">
+                    <h3>文字说明</h3>
+                    <button type="button" className="link" disabled={uploading || busy} onClick={() => set('extras', {
+                      ...form.extras, items: informationItems.filter((_, i) => i !== index),
+                    })}>移除</button>
                   </div>
-                ))}
-                <button type="button" className="btn secondary" disabled={uploading || busy || informationItems.length >= 20}
-                  onClick={() => set('extras', { ...form.extras, items: [...informationItems, { title: '', type: 'text', content: '', attachment_id: null }] })}>
-                  <span aria-hidden="true">＋</span> 添加文字说明
-                </button>
-              </div>
-              <div className="publish-resources" id="pf-resources">
+                  <Field label="说明标题 *" id={'pf-item-' + index + '-title'}>
+                    <input required maxLength={100} disabled={uploading || busy}
+                      {...invalidField('item-' + index + '-title')} value={item.title}
+                      onChange={(e) => setItem(index, { title: e.target.value })} />
+                    {fieldErr('item-' + index + '-title')}
+                  </Field>
+                  <Field label="文字内容 *" id={'pf-item-' + index + '-content'}>
+                    <textarea required maxLength={5000} disabled={uploading || busy}
+                      {...invalidField('item-' + index + '-content')} value={item.content}
+                      onChange={(e) => setItem(index, { content: e.target.value })} />
+                    {fieldErr('item-' + index + '-content')}
+                  </Field>
+                </div>
+              ))}
+              <button type="button" className="link publish-add-note" disabled={uploading || busy || informationItems.length >= 20}
+                onClick={() => set('extras', { ...form.extras, items: [...informationItems, { title: '', type: 'text', content: '', attachment_id: null }] })}>
+                ＋ 添加补充说明
+              </button>
+              <div id="pf-resources">
                 <h3>网页与附件</h3>
-                <ResourceEditor purpose="recruitment" value={recruitmentResources} maxItems={Math.min(10, 20 - textCount)}
+                <ResourceEditor compact purpose="recruitment" value={recruitmentResources} maxItems={Math.min(10, 20 - textCount)}
                   onChange={setRecruitmentResources} busy={busy || uploading} onUploading={setUploading} />
                 {fieldErr('resources')}
               </div>
@@ -1005,51 +957,49 @@ export function Publish() {
                 </div>
               )}
               </div>}
-            </section>
-          </div>
-        </div>
-        <div className="publish-footer">
-          <ErrorNote error={error} />
-          {existingTopicId && (
-            <button type="button" className="btn secondary" onClick={() => {
-              selectTopic(existingTopicId, topicOptions.data?.find((item) => item.id === existingTopicId));
-              setError('');
-            }}>改用已有主题</button>
-          )}
-          <div className="footbar">
-            <span className={'small ' + (saveStatus === 'error' ? 'error' : 'muted')} role="status">
-              {edit
-                ? '保留原发布时间'
-                : `草稿仅自己可见 · ${
-                    saveStatus === 'saving'
-                      ? '自动保存中…'
-                      : saveStatus === 'saved'
-                        ? '已自动保存'
-                        : saveStatus === 'error'
-                          ? `自动保存失败：${autoError}`
-                          : saveStatus === 'pending'
-                            ? '等待自动保存…'
-                            : '修改后自动保存'
-                  }`}
-            </span>
-            <div className="actions">
-              <Link className="btn ghost" to="/posts">
-                返回
-              </Link>
-              {!edit && (
-                <button
-                  type="button"
-                  className="btn secondary"
-                  disabled={busy || uploading}
-                  onClick={saveDraft}
-                >
-                  手动保存草稿
-                </button>
-              )}
-              <button className="btn" disabled={busy || uploading}>
-                {busy ? '保存中…' : edit ? '保存修改' : '正式发布招募'}
-              </button>
             </div>
+          </section>
+        </div>
+        <ErrorNote error={error} />
+        {existingTopicId && (
+          <button type="button" className="btn secondary" onClick={() => {
+            selectTopic(existingTopicId, topicOptions.data?.find((item) => item.id === existingTopicId));
+            setError('');
+          }}>改用已有主题</button>
+        )}
+        <div className="footbar">
+          <span className="small muted">
+            {edit
+              ? '保留原发布时间'
+              : `草稿仅自己可见 · ${
+                  saveStatus === 'saving'
+                    ? '自动保存中…'
+                    : saveStatus === 'saved'
+                      ? '已自动保存'
+                      : saveStatus === 'error'
+                        ? `自动保存失败：${autoError}`
+                        : saveStatus === 'pending'
+                          ? '等待自动保存…'
+                          : '修改后自动保存'
+                }`}
+          </span>
+          <div className="actions">
+            <Link className="btn ghost" to="/posts">
+              返回
+            </Link>
+            {!edit && (
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={busy || uploading}
+                onClick={saveDraft}
+              >
+                手动保存草稿
+              </button>
+            )}
+            <button className="btn" disabled={busy || uploading}>
+              {busy ? '保存中…' : edit ? '保存修改' : '正式发布招募'}
+            </button>
           </div>
         </div>
       </form>

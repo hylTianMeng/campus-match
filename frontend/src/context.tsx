@@ -11,13 +11,22 @@ import {
 } from 'react';
 import { ChatCache } from './chatCache';
 import { connectInbox } from './realtime';
-import { api, ApiError, clearStaleData, write } from './api';
+import { api, ApiError, clearStaleData, write, useData, MESSAGE_POLL_MS } from './api';
 import type { Person, User } from './types';
 
 /** localStorage 键：登录/退出/切换账号时写入版本号，用于跨标签页同步登录态。 */
 const SESSION_VERSION_KEY = 'campus_session_version';
 
+interface AdminPending {
+  identity: number;
+  claim: number;
+  merge: number;
+  organizers: number;
+  reports: number;
+  total: number;
+}
 interface Session {
+  adminPending?: AdminPending;
   chatCache: ChatCache;
   user: User | null;
   loading: boolean;
@@ -33,6 +42,7 @@ export const useSession = () => useContext(Context);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const cacheRef = useRef(new ChatCache(null));
   const [user, updateUser] = useState<User | null>(null);
+  const adminPending = useData<AdminPending>(user?.is_admin && !user.banned ? '/admin/pending' : null, MESSAGE_POLL_MS, true);
   const [openedPeers, setOpenedPeers] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState('');
@@ -140,6 +150,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider
       value={{
+        adminPending: user?.is_admin && !user.banned ? adminPending.data : undefined,
         chatCache: cacheRef.current,
         user,
         loading,

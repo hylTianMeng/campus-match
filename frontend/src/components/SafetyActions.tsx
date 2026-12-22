@@ -76,7 +76,7 @@ export function ReportButton({
               }
             }}
           >
-            <Field label="举报理由">
+            <Field label="举报理由 *">
               <textarea
                 required
                 maxLength={1000}
@@ -159,7 +159,7 @@ export function PersonReportButton({
                 setStep('form');
               }}
             >
-              <Field label="举报类型">
+              <Field label="举报类型 *">
                 <select
                   value={type}
                   onChange={(e) =>
@@ -176,7 +176,7 @@ export function PersonReportButton({
                 </select>
               </Field>
               {type === 'post' && (
-                <Field label="选择招募">
+                <Field label="选择招募 *">
                   <select
                     value={postId ?? ''}
                     onChange={(e) => setPostId(Number(e.target.value))}
@@ -197,7 +197,7 @@ export function PersonReportButton({
                 <p style={{ margin: '16px 0' }}>举报你与「{person.name}」的整个私信会话。</p>
               )}
               {type === 'chat_message' && (
-                <Field label="选择群聊">
+                <Field label="选择群聊 *">
                   <select
                     value={chatId ?? ''}
                     onChange={(e) => setChatId(Number(e.target.value))}
@@ -241,7 +241,7 @@ export function PersonReportButton({
               }}
             >
               <p style={{ margin: '16px 0' }}>举报将交由管理员人工核实。请说明具体问题。</p>
-              <Field label="举报理由">
+              <Field label="举报理由 *">
                 <textarea
                   required
                   maxLength={1000}

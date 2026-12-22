@@ -7,7 +7,7 @@ import { ApiError, useData, useStaleData, write, MESSAGE_POLL_MS, refreshInbox }
 import { useSession } from '../context';
 import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
-import { Avatar, Badge, Header, Empty, LoadState, ErrorNote, Modal, Skeleton, date } from '../components/ui';
+import { Avatar, Header, LoadState, ErrorNote, Modal, Skeleton, date } from '../components/ui';
 import { useDelayedFlag } from '../loading';
 import { GroupChatView } from '../components/GroupChat';
 import { MessageBody } from '../components/MessageBody';
@@ -110,7 +110,6 @@ function Notices() {
       </div>
       {/* 加载中不插入整块占位，避免通知列表随占位消失而上移。 */}
       {data.error && <LoadState loading={false} error={data.error} retry={data.refresh} />}
-      {data.data?.length === 0 && <Empty title="暂无通知" />}
       {confirmAll && (
         <Modal title="一键已读" onClose={() => !busy && setConfirmAll(false)}>
           <p style={{ margin: '18px 0' }}>
@@ -121,13 +120,15 @@ function Notices() {
           </button>
         </Modal>
       )}
-      <ul className="notice-list" aria-label="系统通知列表">
+      <div className={'notice-list' + (data.data?.length === 0 ? ' chat-placeholder' : '')}>
+        {data.data?.length === 0 && <h2>暂无系统通知</h2>}
         {data.data?.map((n) => (
-          <li className={'notice-item' + (n.is_read ? '' : ' unread')} key={n.id}>
-            <p className="notice-body">{n.body}</p>
-            <div className="notice-item-meta">
-              {!n.is_read && <Badge>未读</Badge>}
-              <time dateTime={n.created_at}>{date(n.created_at)}</time>
+          <div className="row" key={n.id}>
+            <div className="grow">
+              <h3>
+                {!n.is_read && <span className="num">新</span>} {n.body}
+              </h3>
+              <p>{date(n.created_at)}</p>
             </div>
             <div className="actions">
               <NoticeLink notice={n} onRead={() => void mark(n.id)} />
@@ -137,9 +138,9 @@ function Notices() {
                 </button>
               )}
             </div>
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
       {(page > 0 || (data.data?.length ?? 0) >= 50) && (
         <div className="actions notice-pagination">
           <button
@@ -638,7 +639,7 @@ export function Chats() {
             </Link>
           ))}
               {!recentCount && !keyword && conversations.data && (
-                <p className="conversation-empty">还没有联系人会话</p>
+                <p className="conversation-empty">还没有联系人</p>
               )}
             </>
           )}

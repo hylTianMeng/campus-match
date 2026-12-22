@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function login(page: Page, account: string) {
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(account + '@example.test');
-  await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
+  await page.getByLabel('邮箱 *', { exact: true }).fill(account + '@example.test');
+  await page.getByLabel('密码 *', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '全部招募', exact: true })).toBeVisible();
 }
@@ -49,12 +49,14 @@ test('admin user search and filter keep the previous table until new data arrive
   await expect(rows).toHaveCount(4);
 
   // 筛选：切换封禁状态时旧表格保留到新结果返回，空结果才显示空态。
-  await page.getByLabel('封禁筛选').selectOption('1');
+  await page.getByRole('combobox', { name: '封禁筛选' }).click();
+  await page.getByRole('option', { name: '已封禁', exact: true }).click();
   await page.waitForTimeout(120);
   await expect(rows).toHaveCount(4);
   await expect(page.locator('main .empty')).toHaveCount(0);
   await expect(page.locator('main .empty')).toContainText('没有符合条件的用户');
-  await page.getByLabel('封禁筛选').selectOption('');
+  await page.getByRole('combobox', { name: '封禁筛选' }).click();
+  await page.getByRole('option', { name: '全部状态', exact: true }).click();
   await page.waitForTimeout(120);
   await expect(page.locator('main .empty')).toContainText('没有符合条件的用户');
   await expect(rows).toHaveCount(4);
@@ -69,7 +71,7 @@ test('admin action refresh keeps the list in place', async ({ page }) => {
 
   // 封禁后刷新列表：旧表格在刷新期间保持显示，不会被清空后重新加载。
   await page.locator('main table tbody tr button:not([disabled])', { hasText: '封禁' }).first().click();
-  await page.getByLabel('封禁原因（必填）').fill('刷新稳定性测试');
+  await page.getByLabel('封禁原因 *').fill('刷新稳定性测试');
   await page.getByRole('button', { name: '确认封禁' }).click();
   await page.waitForTimeout(120);
   await expect(rows).toHaveCount(4);
@@ -211,11 +213,12 @@ test('admin report status filter keeps the empty state stable while switching', 
     };
     requestAnimationFrame(tick);
   });
-  await page.getByLabel('举报状态').selectOption('resolved');
+  await page.getByRole('combobox', { name: '举报状态' }).click();
+  await page.getByRole('option', { name: '已处理', exact: true }).click();
   await page.waitForTimeout(150);
   await expect(page.locator('main .empty')).toContainText('这里还没有记录');
   await expect(page.locator('main .loadstate')).toHaveCount(0);
-  await expect(page.getByLabel('举报状态')).toHaveValue('resolved');
+  await expect(page.getByRole('combobox', { name: '举报状态' })).toContainText('已处理');
   await page.waitForTimeout(600);
   await expect(page.locator('main .empty')).toContainText('这里还没有记录');
 

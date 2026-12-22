@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function login(page: Page, name: string) {
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(name + '@example.test');
-  await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
+  await page.getByLabel('邮箱 *', { exact: true }).fill(name + '@example.test');
+  await page.getByLabel('密码 *', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL(/#\/discover$/);
 }
@@ -107,7 +107,7 @@ test('real draft → publish → apply → owner approval → notification', asy
     .toISOString()
     .slice(0, 16);
   await owner.getByLabel('招募截止时间 *').fill(local);
-  await owner.getByLabel('招募者联系方式（选填）').fill('contact@example.test');
+  await owner.getByLabel('招募者联系方式').fill('contact@example.test');
   await owner.getByRole('button', { name: /添加文字说明/ }).click();
   await owner.getByLabel('说明标题 *').fill('预期成果');
   await owner.getByLabel('文字内容 *').fill('一份可以演示的作品');
@@ -143,7 +143,7 @@ test('real draft → publish → apply → owner approval → notification', asy
   await applicant.goto(detail);
   await applicant.getByRole('button', { name: '一键参与', exact: true }).click();
   await applicant.getByRole('dialog').getByRole('button', { name: '申请此岗位', exact: true }).click();
-  await applicant.getByLabel('申请留言（选填）').fill('我有 React 项目经验。');
+  await applicant.getByLabel('申请留言').fill('我有 React 项目经验。');
   await applicant.getByRole('button', { name: '添加网页或附件' }).click();
   await applicant.getByLabel('资料标题 *', { exact: true }).fill('作品链接');
   await applicant.getByLabel('网页地址 *', { exact: true }).fill('https://example.com/portfolio');
@@ -267,15 +267,15 @@ test('incomplete profile gates registration, login, navigation and business APIs
   await page.getByRole('button', { name: '发送验证码' }).click();
   const notice = page.getByText(/开发态验证码/);
   await expect(notice).toBeVisible();
-  await page.getByLabel('验证码', { exact: true }).fill((await notice.innerText()).match(/\d{6}/)![0]);
+  await page.getByLabel('验证码 *', { exact: true }).fill((await notice.innerText()).match(/\d{6}/)![0]);
   await page.getByRole('button', { name: '完成注册并登录' }).click();
   await expect(page).toHaveURL(/#\/profile$/);
   await page.getByRole('button', { name: '继续填写' }).click();
   await expect(page.getByText('请完善年级和院系信息，以继续使用平台功能。')).toBeVisible();
   await page.request.post('/api/auth/logout', { data: {} });
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(email);
-  await page.getByLabel('密码', { exact: true }).fill(password);
+  await page.getByLabel('邮箱 *', { exact: true }).fill(email);
+  await page.getByLabel('密码 *', { exact: true }).fill(password);
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL(/#\/profile$/);
   await page.getByRole('button', { name: '继续填写' }).click();

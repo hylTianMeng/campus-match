@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useData, write } from '../api';
+import { useData, write, MESSAGE_POLL_MS } from '../api';
 import { useSession } from '../context';
 import type { Application, Draft, Post, ResourceItem } from '../types';
 import { PostCard } from '../components/PostCard';
@@ -89,7 +89,7 @@ function useConfirmation(refresh: () => void) {
         }}
       >
         {dialog.reason && (
-          <Field label="操作原因（必填）">
+          <Field label="操作原因 *">
             <textarea required value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         )}
@@ -215,7 +215,7 @@ function ForceDeleteModal({
   );
 }
 export function Posts() {
-  const data = useData<Post[]>('/me/posts', 0, true, true),
+  const data = useData<Post[]>('/me/posts', MESSAGE_POLL_MS, true, true),
     { ask, modal } = useConfirmation(data.refresh),
     { toast } = useSession(),
     [forceDelete, setForceDelete] = useState<{ id: number; title: string }>();
@@ -233,21 +233,22 @@ export function Posts() {
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
       {Boolean(data.data?.length) && (
-        <div className="panel managed-posts">
+        <div className="panel">
           {data.data?.map((p) => (
             <div className="row" key={p.id}>
               <div className="grow">
                 <h3>
                   <Link to={'/detail/' + p.id}>{p.title}</Link>
                 </h3>
-                <div className="managed-post-meta">
-                  <Badge color={p.status === 'open' ? 'green' : p.end_reason === 'taken_down' ? 'red' : 'gray'}>
-                    {p.status === 'open' ? '招募中' : p.end_reason === 'taken_down' ? '已下架' : '已结束'}
-                  </Badge>
-                  <span>{p.category}</span>
-                  <strong>{p.pending_count} 人待审核</strong>
-                </div>
-                <time className="small muted" dateTime={p.updated_at}>更新于 {date(p.updated_at)}</time>
+                <p>
+                  {p.category} ·{' '}
+                  {p.status === 'open'
+                    ? '招募中'
+                    : p.end_reason === 'taken_down'
+                      ? '已下架'
+                      : '已结束'}{' '}
+                  · 更新于 {date(p.updated_at)}
+                </p>
               </div>
               <div className="actions">
                 <Link className="btn secondary" to={'/posts/' + p.id + '/applications'}>
@@ -274,7 +275,7 @@ export function Posts() {
                   </>
                 )}
                 <button
-                  className="link managed-post-delete"
+                  className="link"
                   onClick={() =>
                     ask({
                       title: '删除招募',
@@ -376,7 +377,7 @@ export function Drafts() {
 export function Applications({ team = false }: { team?: boolean }) {
   const { id } = useParams(),
     owner = Boolean(id),
-    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications', 0, true, true);
+    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications', MESSAGE_POLL_MS, true, true);
   const { ask, modal } = useConfirmation(data.refresh),
     [banError, setBanError] = useState(''),
     rows = data.data?.filter((a) => !team || a.status === 'accepted');

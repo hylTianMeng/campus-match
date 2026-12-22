@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function login(page: Page, account: string) {
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(account + '@example.test');
-  await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
+  await page.getByLabel('邮箱 *', { exact: true }).fill(account + '@example.test');
+  await page.getByLabel('密码 *', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '全部招募', exact: true })).toBeVisible();
 }
@@ -342,7 +342,8 @@ test('settings and empty management pages omit redundant sections', async ({ pag
     page.getByRole('heading', { name: '没有符合条件的用户', exact: true }),
   ).toBeVisible();
   await expect(page.locator('table')).toHaveCount(0);
-  await page.getByLabel('封禁筛选').selectOption('1');
+  await page.getByRole('combobox', { name: '封禁筛选' }).click();
+  await page.getByRole('option', { name: '已封禁', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: '没有符合条件的用户', exact: true }),
   ).toBeVisible();

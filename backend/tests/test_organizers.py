@@ -239,7 +239,9 @@ def test_multiple_identities_and_claim_preserve_topic_and_posts(client):
     second = next(row for row in home['identities'] if row['organization'] == '组织乙')
     official = topic(client, '组织乙的官方主题', identity_id=second['id'])
     home_topics = client.get('/api/organizer').json()['topics']
-    assert next(row for row in home_topics if row['id'] == official['id'])['organization_key'] == second['organization_key']
+    topic_row = next(row for row in home_topics if row['id'] == official['id'])
+    assert topic_row['organization'] == second['organization'] == '组织乙'
+    assert 'organization_id' not in topic_row and 'organization_key' not in topic_row
     login(client, 'zhou')
     ordinary = topic(client, '已有普通主题')
     topic_id = ordinary['id']
@@ -327,24 +329,35 @@ def test_cross_period_merge_application_and_admin_can_correct_period(client):
 
 
 def test_only_one_current_organizer_per_organization(client):
-    payload = {'organization': '课程团队', 'statement': '组织者申请', 'proof_url': 'https://example.test/proof'}
     login(client, 'chen')
-    first = client.post('/api/organizer/requests', json=payload)
+    first = client.post('/api/organizer/requests', json={
+        'organization': '课程团队', 'statement': '组织者申请',
+        'proof_url': 'https://example.test/proof',
+    })
     assert first.status_code == 201
-    login(client, 'zhou')
-    second = client.post('/api/organizer/requests', json={**payload, 'organization': ' 课程团队 '})
-    assert second.status_code == 201
     login(client, 'lin')
     review = {'approve': True, 'valid_days': 365, 'reason': '通过'}
-    first_path = f"/api/admin/organizer-requests/{first.json()['id']}/review"
-    second_path = f"/api/admin/organizer-requests/{second.json()['id']}/review"
-    assert client.post(first_path, json=review).status_code == 200
-    assert client.post(second_path, json=review).status_code == 409
+    assert client.post(f"/api/admin/organizer-requests/{first.json()['id']}/review", json=review).status_code == 200
     first_identity = client.get('/api/admin/organizers').json()['organizers'][0]
     with connect() as db:
         db.execute('UPDATE organizer_identities SET expires_at=? WHERE id=?',
                    ('2020-01-01T00:00:00+00:00', first_identity['id']))
+    payload = {
+        'organization': '课程团队', 'statement': '申请组织者身份',
+        'proof_url': 'https://example.test/proof',
+    }
+    login(client, 'zhou')
+    second = client.post('/api/organizer/requests', json=payload)
+    assert second.status_code == 201, second.text
+    assert client.post('/api/organizer/requests', json=payload).status_code == 409
+    login(client, 'shen')
+    third = client.post('/api/organizer/requests', json=payload)
+    assert third.status_code == 201, third.text
+    login(client, 'lin')
+    second_path = f"/api/admin/organizer-requests/{second.json()['id']}/review"
+    third_path = f"/api/admin/organizer-requests/{third.json()['id']}/review"
     assert client.post(second_path, json=review).status_code == 200
+    assert client.post(third_path, json=review).status_code == 409
     assert client.post(f"/api/admin/organizer-identities/{first_identity['id']}/validity",
                        json={'valid_days': 30, 'reason': '续期'}).status_code == 409
 
@@ -354,11 +367,14 @@ def test_banned_organizer_can_be_replaced_and_org_survives_rename(client):
     identity(client, organization=name)
     first = current_identity(client)
     official = topic(client, identity_id=first['id'])
-    organization_id = official['organization_id']
     login(client, 'lin')
+    organization_id = next(
+        organization['id'] for organization in client.get('/api/admin/organizers').json()['organizations']
+        if organization['name'] == name
+    )
     assert client.post(f"/api/admin/users/{first['user_id']}/ban", json={'reason': '管理测试'}).status_code == 200
     entry = next(row for row in client.get('/api/admin/organizers').json()['organizers'] if row['id'] == first['id'])
-    assert entry['banned'] and not entry['active']
+    assert entry['banned'] and not entry['active'] and 'organization_id' not in entry
     assert client.post(f"/api/admin/organizer-identities/{first['id']}/revoke",
                        json={'reason': '交接给新代表'}).status_code == 200
     assert client.post(f"/api/admin/organizations/{organization_id}/rename",
@@ -366,33 +382,80 @@ def test_banned_organizer_can_be_replaced_and_org_survives_rename(client):
     identity(client, name='zhou', organization='组织新名称')
     detail = client.get(f"/api/topics/{official['id']}").json()
     assert detail['topic']['organization'] == '组织新名称'
-    assert detail['topic']['organization_id'] == organization_id and detail['can_edit']
+    assert detail['can_edit'] and 'organization_id' not in detail['topic']
     assert detail['organizer']['id'] == current_identity(client)['user_id']
     init_db()
-    assert current_identity(client)['organization_id'] == organization_id
+    assert current_identity(client)['organization'] == '组织新名称'
+    assert 'organization_id' not in current_identity(client)
     login(client, 'lin')
     events = client.get('/api/admin/organizers').json()['events']
-    assert {'organizer.revoked', 'organization.renamed', 'organizer.approved'} <= {
-        row['action'] for row in events if row['organization_id'] == organization_id
-    }
+    assert all('organization_id' not in row for row in events)
+    with connect() as db:
+        actions = {row[0] for row in db.execute(
+            'SELECT action FROM topic_identity_events WHERE organization_id=?', (organization_id,)
+        )}
+    assert {'organizer.revoked', 'organization.renamed', 'organizer.approved'} <= actions
 
 
-def test_same_name_organizations_have_separate_management_rights(client):
-    identity(client, organization='同名组织')
-    first = current_identity(client)
-    official = topic(client, identity_id=first['id'])
-    proof = {'organization': '同名组织', 'statement': '独立成员及活动', 'proof_url': 'https://example.test/team'}
-    login(client, 'zhou')
-    request = client.post('/api/organizer/requests', json={**proof, 'new_organization': True})
-    assert request.status_code == 201, request.text
+def test_organizer_multiple_organizations_and_duplicate_names(client):
+    login(client, 'chen')
+    created = client.post('/api/organizer/requests', json={
+        'organization': '同名组织', 'statement': '申请组织者身份',
+        'proof_url': 'https://example.test/team',
+    })
+    assert created.status_code == 201, created.text
     login(client, 'lin')
-    approved = client.post(f"/api/admin/organizer-requests/{request.json()['id']}/review",
-                           json={'approve': True, 'reason': '核实为不同组织', 'valid_days': 30})
-    assert approved.status_code == 200, approved.text
+    before = next(r for r in client.get('/api/admin/organizers').json()['requests']
+                  if r['id'] == created.json()['id'])
+    assert before['new_organization'] == 1 and 'organization_id' not in before
+    assert client.post(f"/api/admin/organizer-requests/{created.json()['id']}/review",
+                       json={'approve': True, 'reason': '核实创建', 'valid_days': 30}).status_code == 200
+    login(client, 'chen')
+    first = current_identity(client)
+    assert 'organization_id' not in first
     login(client, 'zhou')
-    assert current_identity(client)['organization_id'] != first['organization_id']
-    assert client.patch(f"/api/topics/{official['id']}/info", json={'description': '修改'}).status_code == 403
-    assert client.post('/api/organizer/requests', json=proof).status_code == 422
+    duplicate = client.post('/api/organizer/requests', json={
+        'organization': ' 同名组织 ', 'statement': '重复申请',
+        'proof_url': 'https://example.test/team',
+    })
+    assert duplicate.status_code == 409
+    login(client, 'lin')
+    assert client.post(f"/api/admin/organizer-identities/{first['id']}/revoke",
+                       json={'reason': '交接给新代表'}).status_code == 200
+    login(client, 'zhou')
+    replacement = client.post('/api/organizer/requests', json={
+        'organization': '同名组织', 'statement': '接续组织者身份',
+        'proof_url': 'https://example.test/team',
+    })
+    assert replacement.status_code == 201, replacement.text
+    login(client, 'lin')
+    admin_requests = client.get('/api/admin/organizers').json()['requests']
+    replacement_request = next(r for r in admin_requests if r['id'] == replacement.json()['id'])
+    assert replacement_request['new_organization'] == 0 and 'organization_id' not in replacement_request
+    assert client.post(f"/api/admin/organizer-requests/{replacement.json()['id']}/review",
+                       json={'approve': True, 'reason': '核实接续', 'valid_days': 30}).status_code == 200
+    login(client, 'zhou')
+    assert current_identity(client)['organization'] == '同名组织'
+    other = client.post('/api/organizer/requests', json={
+        'organization': '另一组织', 'statement': '申请另一个组织',
+        'proof_url': 'https://example.test/team',
+    })
+    assert other.status_code == 201, other.text
+    login(client, 'lin')
+    assert client.post(f"/api/admin/organizer-requests/{other.json()['id']}/review",
+                       json={'approve': True, 'reason': '核实创建', 'valid_days': 30}).status_code == 200
+    login(client, 'zhou')
+    home = client.get('/api/organizer').json()
+    assert {item['organization'] for item in home['identities']} == {'同名组织', '另一组织'}
+    assert all(item['active'] and 'organization_id' not in item for item in home['identities'])
+    login(client, 'lin')
+    organizations = client.get('/api/admin/organizers').json()['organizations']
+    assert sum(organization['name'] == '同名组织' for organization in organizations) == 1
+    other_id = next(organization['id'] for organization in organizations if organization['name'] == '另一组织')
+    assert client.post(f'/api/admin/organizations/{other_id}/rename',
+                       json={'name': '同名组织', 'reason': '冲突重命名'}).status_code == 409
+    assert client.post(f'/api/admin/organizations/{other_id}/rename',
+                       json={'name': '另一个新名称', 'reason': '正常更名'}).status_code == 200
 
 
 def test_topic_resources_creation_edit_and_attachment_visibility(client):

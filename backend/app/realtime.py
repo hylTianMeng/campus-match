@@ -87,6 +87,20 @@ TRIGGERS = [
     trigger("notice", "INSERT", "notices", "VALUES(new.user_id,'notice.changed',0)"),
     trigger("notice_read", "UPDATE", "notices", "VALUES(new.user_id,'notice.changed',0)", "new.is_read<>old.is_read"),
 ]
+for op, row, condition in (("INSERT", "new", ""),
+                            ("UPDATE", "new", "new.status<>old.status"),
+                            ("DELETE", "old", "")):
+    TRIGGERS.append(trigger(f"application_{op}", op, "applications",
+        f"SELECT owner_id,'application.changed',0 FROM posts WHERE id={row}.post_id "
+        f"UNION SELECT {row}.user_id,'application.changed',0", condition))
+
+for table in ("reports", "organizer_requests", "topic_claim_requests", "topic_merge_requests"):
+    for op, condition in (("INSERT", "new.status='pending'"),
+                          ("UPDATE", "old.status<>new.status"),
+                          ("DELETE", "old.status='pending'")):
+        TRIGGERS.append(trigger(f"admin_{table}_{op}", op, table,
+            "SELECT id,'admin.changed',0 FROM users WHERE is_admin=1 AND banned=0 AND deleted_at IS NULL", condition))
+
 for op, row in [("INSERT", "new"), ("DELETE", "old")]:
     TRIGGERS.append(trigger("block_" + op, op, "blocks", f"VALUES({row}.blocker_id,'dm.info_changed',{row}.blocked_id),({row}.blocked_id,'dm.info_changed',{row}.blocker_id)"))
 for op in ("INSERT", "UPDATE"):
@@ -115,7 +129,7 @@ def write_transaction(db, lock):
         log.exception("Could not schedule committed inbox changes")
 
 
-def identity(digest, message_chat=None):
+def identity(digest, message_chat=None, admin_only=False):
     from .db import connect
     from .auth import session_user, profile_complete
     db = connect()
@@ -123,6 +137,8 @@ def identity(digest, message_chat=None):
         user = session_user(db, digest)
         if not user or not profile_complete(user):
             return None
+        if admin_only and (not user["is_admin"] or user["banned"]):
+            return False
         if message_chat is not None and not db.execute(
             """SELECT 1 FROM chat_members m JOIN group_chats c ON c.id=m.chat_id
                WHERE m.user_id=? AND m.chat_id=? AND m.deleted_at IS NULL AND c.retention_until IS NULL""",
@@ -160,7 +176,7 @@ async def websocket(socket: WebSocket):
             except asyncio.TimeoutError:
                 event = ("check", 0)
             kind, subject = event
-            authorized = await asyncio.to_thread(identity, digest, subject if kind == "group.changed" else None)
+            authorized = await asyncio.to_thread(identity, digest, subject if kind == "group.changed" else None, kind == "admin.changed")
             if authorized is False:
                 continue
             if authorized != uid:

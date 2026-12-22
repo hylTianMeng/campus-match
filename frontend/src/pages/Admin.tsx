@@ -1,3 +1,5 @@
+import { AdminFilter } from '../components/AdminFilter';
+import { ADMIN_PAGE_SIZE, Pager } from '../components/Pager';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, write } from '../api';
@@ -19,12 +21,18 @@ export function Admin() {
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [banned, setBanned] = useState('');
+  const [page, setPage] = useState(0);
   const [target, setTarget] = useState<AdminUser>();
   const [action, setAction] = useState<'ban' | 'unban'>('ban');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const params = new URLSearchParams({ q: query, banned });
+  const params = new URLSearchParams({
+    q: query,
+    banned,
+    limit: String(ADMIN_PAGE_SIZE),
+    offset: String(page * ADMIN_PAGE_SIZE),
+  });
   const path = user?.is_admin ? '/admin/users?' + params.toString() : null;
   const data = useData<AdminUser[]>(path, 0, true, true);
   const ready = !path || data.data !== undefined || Boolean(data.error);
@@ -55,14 +63,13 @@ export function Admin() {
   }
   return (
     <LoadingGate ready={ready}>
-      <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。" />
+      <Header title="后台用户管理" />
       <form
-        className="panel admin-user-search"
-        role="search"
-        aria-label="筛选用户"
+        className="search"
         onSubmit={(e) => {
           e.preventDefault();
           setQuery(q);
+          setPage(0);
         }}
       >
         <input
@@ -71,18 +78,15 @@ export function Admin() {
           onChange={(e) => setQ(e.target.value)}
           placeholder="昵称或邮箱"
         />
-        <select aria-label="封禁筛选" value={banned} onChange={(e) => setBanned(e.target.value)}>
-          <option value="">全部状态</option>
-          <option value="0">正常</option>
-          <option value="1">已封禁</option>
-        </select>
+        <AdminFilter label="封禁筛选" value={banned} onChange={value => { setBanned(value); setPage(0); }}
+          options={[['', '全部状态'], ['0', '正常'], ['1', '已封禁']]} />
         <button className="btn">搜索</button>
       </form>
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty title="没有符合条件的用户" />}
       {Boolean(data.data?.length) && (
-        <div className="panel admin-user-results">
-          <table aria-label="用户列表">
+        <div className="panel" style={{ overflowX: 'auto' }}>
+          <table>
             <thead>
               <tr>
                 <th>ID</th>
@@ -142,6 +146,7 @@ export function Admin() {
           </table>
         </div>
       )}
+      <Pager page={page} setPage={setPage} count={data.data?.length} pending={data.pending} />
       {target && (
         <Modal
           title={action === 'ban' ? '封禁用户' : '解封用户'}
@@ -158,7 +163,7 @@ export function Admin() {
               void submit();
             }}
           >
-            <Field label={action === 'ban' ? '封禁原因（必填）' : '操作说明（选填）'}>
+            <Field label={action === 'ban' ? '封禁原因 *' : '操作说明'}>
               <textarea
                 required={action === 'ban'}
                 maxLength={1000}
