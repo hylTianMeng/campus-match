@@ -5229,7 +5229,8 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .topic-admin-card h2 { margin: 8px 0 12px; overflow-wrap: anywhere; }
 .topic-admin-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
 .topic-admin-card .topic-aliases { margin-top: 18px; gap: 8px; }
-.topic-admin-footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 16px 24px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line, #eee7f2); }
+.topic-admin-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line, #eee7f2); }
+.topic-admin-footer > a { flex-shrink: 0; }
 .topic-admin-footer .topic-admin-actions { margin: 0; gap: 10px; }
 @media (max-width: 600px) {
   .admin-search > input { flex-basis: 100%; }

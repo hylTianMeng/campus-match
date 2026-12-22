@@ -1,6 +1,7 @@
 import { AdminFilter } from '../components/AdminFilter';
 import { ADMIN_PAGE_SIZE, Pager } from '../components/Pager';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { TopicBadge } from './Organizers';
 import { useData, write } from '../api';
 import { useSession } from '../context';
@@ -135,8 +136,9 @@ export function TopicManager() {
                 {topic.aliases.map((alias) => <span className="tag" key={alias.id}>{alias.name}{alias.period ? ` · ${alias.period}` : ''}</span>)}
               </div>
             )}
-            {topic.status !== 'merged' && (
-              <div className="topic-admin-footer">
+            <div className="topic-admin-footer">
+              <Link to={'/topic/' + topic.id}>查看主题</Link>
+              {topic.status !== 'merged' && (
                 <div className="actions topic-admin-actions">
                   <button className="btn secondary" disabled={busy} onClick={() => { setError(''); setEditingTopic(topic); }}>
                     编辑主题
@@ -159,8 +161,8 @@ export function TopicManager() {
                     }}
                   >合并其他主题至此</button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </section>
         ))}
       </div>
