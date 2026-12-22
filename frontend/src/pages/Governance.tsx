@@ -1,3 +1,4 @@
+import { useReviewNotices } from '../useReviewNotices';
 import { AdminPendingBadge } from '../components/AdminPendingBadge';
 import { AdminFilter } from '../components/AdminFilter';
 import { useEffect, useState } from 'react';
@@ -128,6 +129,7 @@ export function ReportAdmin() {
     true,
     true,
   );
+  useReviewNotices('report', data.data?.map(record => record.id) ?? [], !data.pending && !data.error && data.data !== undefined);
   const [selected, setSelected] = useState<Report>(),
     [action, setAction] = useState('dismiss'),
     [reason, setReason] = useState(''),
@@ -218,7 +220,7 @@ export function ReportAdmin() {
               }
             }}
           >
-            <Field label="处理方式">
+            <Field label="处理方式 *">
               <select value={action} onChange={(e) => setAction(e.target.value)}>
                 <option value="dismiss">驳回举报</option>
                 <option value="resolve">核实并记录处理</option>
@@ -228,7 +230,7 @@ export function ReportAdmin() {
                 )}
               </select>
             </Field>
-            <Field label="核实结论与内部原因">
+            <Field label="核实结论与内部原因 *">
               <textarea
                 required
                 maxLength={1000}
@@ -355,7 +357,7 @@ export function PostAdmin() {
               }
             }}
           >
-            <Field label="操作原因">
+            <Field label="操作原因 *">
               <textarea
                 required
                 value={reason}

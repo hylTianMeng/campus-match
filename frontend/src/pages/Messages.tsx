@@ -7,7 +7,7 @@ import { ApiError, useData, useStaleData, write, MESSAGE_POLL_MS, refreshInbox }
 import { useSession } from '../context';
 import type { Message, Notice, Person, Post, ChatSummary } from '../types';
 import { BlockButton } from '../components/SafetyActions';
-import { Avatar, Header, Empty, LoadState, ErrorNote, Modal, Skeleton, date } from '../components/ui';
+import { Avatar, Header, LoadState, ErrorNote, Modal, Skeleton, date } from '../components/ui';
 import { useDelayedFlag } from '../loading';
 import { GroupChatView } from '../components/GroupChat';
 import { MessageBody } from '../components/MessageBody';
@@ -110,7 +110,6 @@ function Notices() {
       </div>
       {/* 加载中不插入整块占位，避免通知列表随占位消失而上移。 */}
       {data.error && <LoadState loading={false} error={data.error} retry={data.refresh} />}
-      {data.data?.length === 0 && <Empty title="暂无通知" />}
       {confirmAll && (
         <Modal title="一键已读" onClose={() => !busy && setConfirmAll(false)}>
           <p style={{ margin: '18px 0' }}>
@@ -121,7 +120,8 @@ function Notices() {
           </button>
         </Modal>
       )}
-      <div className="notice-list">
+      <div className={'notice-list' + (data.data?.length === 0 ? ' chat-placeholder' : '')}>
+        {data.data?.length === 0 && <h2>暂无系统通知</h2>}
         {data.data?.map((n) => (
           <div className="row" key={n.id}>
             <div className="grow">
@@ -639,7 +639,7 @@ export function Chats() {
             </Link>
           ))}
               {!recentCount && !keyword && conversations.data && (
-                <p className="conversation-empty">还没有联系人会话</p>
+                <p className="conversation-empty">还没有联系人</p>
               )}
             </>
           )}

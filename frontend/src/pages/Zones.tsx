@@ -271,19 +271,24 @@ function CategoryZone({ kind }: { kind: keyof typeof zones }) {
           <div className="topic-grid">
             {(expanded ? topicList : topicList.slice(0, TOPIC_PREVIEW_SIZE)).map((topic) => (
               <Link to={'/topic/' + topic.id} className="topic-card panel" data-category={zone.category} key={topic.id}>
-                {topic.period && <span className="eyebrow">{topic.period}</span>}
-                <h3>{topic.name}</h3>
-                <TopicBadge topic={topic} />
-                {topic.status === 'archived' && <span className="small muted">已归档</span>}
+                <div className="topic-card-heading">
+                  <span className="topic-card-period">{topic.period || zone.category}</span>
+                  <TopicBadge topic={topic} showOrganization={false} />
+                </div>
+                <h3 title={topic.name}>{topic.name}</h3>
+                <p className="topic-card-organization" title={topic.organization || undefined}>
+                  {topic.organization}
+                  {topic.status === 'archived' && <span>已归档</span>}
+                </p>
                 <div className="topic-stats">
                   {topic.recruitment_count > 0 ? (
                     <>
-                      <span>{topic.recruitment_count} 条正在招募</span>
-                      <span>剩余 {topic.open_positions} 个名额</span>
+                      <span><strong>{topic.recruitment_count}</strong> 条正在招募</span>
+                      <span>剩余 <strong>{topic.open_positions}</strong> 个名额</span>
                     </>
                   ) : <span>暂无招募</span>}
                 </div>
-                <b>查看主题招募 <span aria-hidden="true">→</span></b>
+                <b><span aria-hidden="true">→</span> 查看主题招募</b>
               </Link>
             ))}
           </div>

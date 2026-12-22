@@ -630,7 +630,7 @@ export function Publish() {
                   <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
                   {topicMode === 'new' && (
                     <div className={'formgrid' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
-                      <Field label={TOPIC_NAME_LABELS[topicCategory]} id="pf-topic_name">
+                      <Field label={TOPIC_NAME_LABELS[topicCategory] + ' *'} id="pf-topic_name">
                         <input
                           {...invalidField('topic_name')}
                           maxLength={100}
@@ -681,12 +681,6 @@ export function Publish() {
               {ended && form.topic_name && (
                 <p className="small muted">主题：{form.topic_name}{form.topic_period ? ` · ${form.topic_period}` : ''}</p>
               )}
-              <Field label="招募者联系方式">
-                <input
-                  value={form.extras.contact ?? ''}
-                  onChange={(e) => set('extras', { ...form.extras, contact: e.target.value })}
-                />
-              </Field>
               <Field label="招募说明 *" id="pf-description">
                 <AutoGrowTextarea aria-label="招募说明 *"
                   required
@@ -697,6 +691,12 @@ export function Publish() {
                   placeholder="介绍目标、协作方式与投入期待"
                 />
                 {fieldErr('description')}
+              </Field>
+              <Field label="招募者联系方式">
+                <input
+                  value={form.extras.contact ?? ''}
+                  onChange={(e) => set('extras', { ...form.extras, contact: e.target.value })}
+                />
               </Field>
             </div>
             <div className="panel" id="role-section">

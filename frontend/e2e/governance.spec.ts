@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function login(page: Page, account: string) {
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(account + '@example.test');
-  await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
+  await page.getByLabel('邮箱 *', { exact: true }).fill(account + '@example.test');
+  await page.getByLabel('密码 *', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '全部招募', exact: true })).toBeVisible();
 }

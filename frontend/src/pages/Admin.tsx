@@ -163,7 +163,7 @@ export function Admin() {
               void submit();
             }}
           >
-            <Field label={action === 'ban' ? '封禁原因（必填）' : '操作说明（选填）'}>
+            <Field label={action === 'ban' ? '封禁原因 *' : '操作说明'}>
               <textarea
                 required={action === 'ban'}
                 maxLength={1000}

@@ -55,7 +55,7 @@ export function Auth() {
           }
         }}
       >
-        <Field label="邮箱">
+        <Field label="邮箱 *">
           <input
             type="email"
             autoComplete="username"
@@ -64,7 +64,7 @@ export function Auth() {
             onChange={(e) => setEmail(e.target.value)}
           />
         </Field>
-        <Field label="密码">
+        <Field label="密码 *">
           <input
             type="password"
             autoComplete="current-password"

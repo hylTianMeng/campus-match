@@ -300,7 +300,6 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             <section className="panel profile-edit-section">
               <div className="profile-edit-section-heading">
                 <div><span className="eyebrow">01 / PROFILE</span><h2>基本资料</h2></div>
-                <span className="small muted">帮助同学快速认识你</span>
               </div>
               <div className="formgrid">
                 <Field label="昵称 *">
@@ -317,10 +316,9 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             <section className="panel profile-edit-section profile-edit-about">
               <div className="profile-edit-section-heading">
                 <div><span className="eyebrow">02 / ABOUT</span><h2>个人介绍</h2></div>
-                <span className="small muted">介绍你的方向与合作偏好</span>
               </div>
               <Field label="个人简介">
-                <textarea rows={4} placeholder="简要介绍你的专业方向、技能或项目经验。"
+                <textarea rows={4} style={{ resize: 'none' }} placeholder="简要介绍你的专业方向、技能或项目经验。"
                   value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
               </Field>
               <Combobox
@@ -356,9 +354,8 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             <section className="panel profile-edit-section profile-edit-resources">
               <div className="profile-edit-section-heading">
                 <div><span className="eyebrow">03 / MATERIALS</span><h2>资料与连接</h2></div>
-                <span className="small muted">仅展示你主动添加的内容</span>
               </div>
-              <ResourceEditor purpose="profile" key={user!.id} value={form.resources}
+              <ResourceEditor compact purpose="profile" key={user!.id} value={form.resources}
                 onChange={(resources) => setForm((current) => ({ ...current, resources }))}
                 busy={busy} onUploading={setUploading} />
             </section>
@@ -459,7 +456,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             <p className="small muted" style={{ marginBottom: 16 }}>
               若使用 GitLab 账号登录，初始密码为 TsingMate123。
             </p>
-            <Field label="当前密码">
+            <Field label="当前密码 *">
               <input
                 type="password"
                 autoComplete="current-password"
@@ -468,7 +465,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
                 onChange={(e) => setCurPassword(e.target.value)}
               />
             </Field>
-            <Field label="新密码（至少 8 位）">
+            <Field label="新密码（至少 8 位） *">
               <input
                 type="password"
                 autoComplete="new-password"
@@ -479,7 +476,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
                 onChange={(e) => setNewPassword(e.target.value)}
               />
             </Field>
-            <Field label="确认新密码">
+            <Field label="确认新密码 *">
               <input
                 type="password"
                 autoComplete="new-password"
@@ -529,7 +526,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
               }
             }}
           >
-            <Field label="当前密码">
+            <Field label="当前密码 *">
               <input
                 type="password"
                 required

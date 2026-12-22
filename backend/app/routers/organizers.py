@@ -26,12 +26,10 @@ class LinkInput(Input):
 
 
 class OrganizerApplication(LinkInput):
-    organization: str = Field(min_length=1, max_length=100)
+    organization: str = Field(default='', max_length=100)
     statement: str = Field(min_length=1, max_length=3000)
     proof_url: str = Field(default='', max_length=1000)
     proof: AttachmentUpload | None = None
-    organization_id: int | None = Field(default=None, gt=0)
-    new_organization: bool = False
 
 
 class Review(Input):
@@ -110,7 +108,7 @@ def claim_requests(db, user_id=None):
 
 
 def request_payload(row):
-    return {key: row[key] for key in row.keys() if key not in ('content', 'title')}
+    return {key: row[key] for key in row.keys() if key not in ('content', 'title', 'organization_id')}
 
 
 def merge_sources(db, request):
@@ -174,7 +172,7 @@ def organizer_home(user=Depends(current_user), db=Depends(get_db_readonly)):
         'active': bool(organization_ids), 'identities': [identity_payload(row) for row in identities],
         'requests': [request_payload(r) for r in db.execute('SELECT * FROM organizer_requests WHERE user_id=? ORDER BY id DESC', (user['id'],))],
         'topics': [
-            {**topic_payload(row, include_resources=True), 'organization_key': row['organization_key']}
+            topic_payload(row, include_resources=True)
             for row in topics if row['organization_id'] in organization_ids
         ],
         'claims': claim_requests(db, user['id']),
@@ -187,38 +185,42 @@ def organizer_topic_options(user=Depends(student), db=Depends(get_db_readonly)):
     if not organizer_identities(db, user, active=True):
         raise HTTPException(403, '需要有效的组织者资格')
     return [
-        {**topic_payload(row), 'organization_key': row['organization_key']}
+        topic_payload(row)
         for row in db.execute("SELECT * FROM topics ORDER BY name,period,id")
     ]
 
 
-def find_organization(db, name, organization_id=None):
-    if organization_id is not None:
-        organization = db.execute('SELECT * FROM organizations WHERE id=?', (organization_id,)).fetchone()
-        if not organization:
-            raise HTTPException(422, '找不到该编号对应的组织')
-        if organization['name_key'] != normalize_topic_part(name):
-            raise HTTPException(422, '组织编号与当前组织名称不一致')
-        return organization
+def find_organization(db, name):
     organizations = db.execute('SELECT * FROM organizations WHERE name_key=? LIMIT 2', (normalize_topic_part(name),)).fetchall()
     if len(organizations) > 1:
-        raise HTTPException(422, '存在同名组织，请填写对应的组织编号')
+        raise HTTPException(422, '存在同名组织，无法匹配')
     return organizations[0] if organizations else None
 
 
 @router.post('/organizer/requests', status_code=201)
 def apply_organizer(data: OrganizerApplication, user=Depends(student), db=write_db):
-    if data.new_organization and data.organization_id is not None:
-        raise HTTPException(422, '登记新组织时无需填写已有组织编号')
-    organization = None if data.new_organization else find_organization(db, data.organization, data.organization_id)
+    name = data.organization.strip()
+    if not name:
+        raise HTTPException(422, '请填写组织名称')
+    key = normalize_topic_part(name)
+    organization = db.execute('SELECT * FROM organizations WHERE name_key=?', (key,)).fetchone()
+    new_organization = organization is None
     organization_id = organization['id'] if organization else None
-    key = organization['legacy_key'] if organization else normalize_topic_part(data.organization)
-    if active_organizer(db, organization_id) or db.execute(
+    organization_name = organization['name'] if organization else name
+    key = organization['legacy_key'] if organization else key
+    if new_organization and db.execute(
+        "SELECT 1 FROM organizer_requests WHERE status='pending' AND new_organization=1 AND organization_key=?",
+        (normalize_topic_part(organization_name),),
+    ).fetchone():
+        raise HTTPException(409, '该名称的组织已有待审核的申请')
+    if active_organizer(db, organization_id):
+        raise HTTPException(409, '该组织已有有效组织者')
+    if db.execute(
         "SELECT 1 FROM organizer_requests WHERE user_id=? AND status='pending' AND "
         "(organization_id=? OR (organization_id IS NULL AND organization_key=? AND new_organization=?))",
-        (user['id'], organization_id, normalize_topic_part(data.organization), data.new_organization),
+        (user['id'], organization_id, normalize_topic_part(organization_name), int(new_organization)),
     ).fetchone():
-        raise HTTPException(409, '该组织已有有效身份或待审核申请')
+        raise HTTPException(409, '你已有该组织的待审核申请')
     if not data.proof_url and not data.proof:
         raise HTTPException(422, '请提供证明链接或附件')
     filename, content = None, None
@@ -227,7 +229,7 @@ def apply_organizer(data: OrganizerApplication, user=Depends(student), db=write_
     request_id = db.execute(
         'INSERT INTO organizer_requests(user_id,organization,organization_key,organization_id,new_organization,'
         'title,statement,proof_url,filename,content,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-        (user['id'], data.organization, key, organization_id, data.new_organization,
+        (user['id'], organization_name, key, organization_id, int(new_organization),
          '', data.statement, data.proof_url, filename, content, now()),
     ).lastrowid
     notify_admins(db, '收到新的组织者身份申请，请前往审核。',
@@ -257,7 +259,10 @@ def organizer_admin(user=Depends(admin), db=Depends(get_db_readonly)):
         )],
         'claims': claim_requests(db),
         'merges': merge_requests(db),
-        'events': [dict(r) for r in db.execute('SELECT e.*,u.name AS actor_name FROM topic_identity_events e LEFT JOIN users u ON u.id=e.actor_id ORDER BY e.id DESC LIMIT 200')],
+        'events': [
+            {key: value for key, value in dict(r).items() if key != 'organization_id'}
+            for r in db.execute('SELECT e.*,u.name AS actor_name FROM topic_identity_events e LEFT JOIN users u ON u.id=e.actor_id ORDER BY e.id DESC LIMIT 200')
+        ],
     }
 
 
@@ -273,13 +278,25 @@ def review_organizer(request_id: int, data: OrganizerReview, user=Depends(admin)
         raise HTTPException(409, '申请人状态已变化，无法通过')
     expires_at = None
     organization_id = row['organization_id']
+    approved_name = row['organization']
     if data.approve:
         if data.valid_days is None:
             raise HTTPException(422, '通过身份审核时必须设置有效天数')
         if organization_id is not None:
             organization = db.execute('SELECT * FROM organizations WHERE id=?', (organization_id,)).fetchone()
+            if not organization:
+                raise HTTPException(409, '申请关联的组织已不存在')
+        elif row['new_organization']:
+            organization = None
+            if db.execute('SELECT 1 FROM organizations WHERE name_key=?',
+                          (normalize_topic_part(row['organization']),)).fetchone():
+                raise HTTPException(409, '已存在同名组织，不能重复创建')
         else:
-            organization = None if row['new_organization'] else find_organization(db, row['organization'])
+            organization = find_organization(db, row['organization'])
+            if organization is None and db.execute(
+                'SELECT 1 FROM organizations WHERE name_key=?', (normalize_topic_part(row['organization']),),
+            ).fetchone():
+                raise HTTPException(409, '已存在同名组织，不能重复创建')
         if organization and active_organizer(db, organization['id']):
             raise HTTPException(409, '该组织已有有效组织者')
         if organization is None:
@@ -289,6 +306,7 @@ def review_organizer(request_id: int, data: OrganizerReview, user=Depends(admin)
             ).lastrowid
             organization = db.execute('SELECT * FROM organizations WHERE id=?', (organization_id,)).fetchone()
         organization_id = organization['id']
+        approved_name = organization['name']
         expires_at = (datetime.now(timezone.utc) + timedelta(days=data.valid_days)).isoformat()
         db.execute(
             'INSERT INTO organizer_identities(user_id,organization_key,organization_id,organization,title,expires_at) '
@@ -297,8 +315,8 @@ def review_organizer(request_id: int, data: OrganizerReview, user=Depends(admin)
             (row['user_id'], organization['legacy_key'], organization_id, organization['name'], '', expires_at),
         )
     status = 'approved' if data.approve else 'rejected'
-    db.execute('UPDATE organizer_requests SET status=?,reviewer_id=?,reason=?,reviewed_at=?,organization_id=? WHERE id=?',
-               (status, user['id'], data.reason, now(), organization_id, request_id))
+    db.execute('UPDATE organizer_requests SET status=?,reviewer_id=?,reason=?,reviewed_at=?,organization_id=?,organization=? WHERE id=?',
+               (status, user['id'], data.reason, now(), organization_id, approved_name, request_id))
     detail = data.reason + (f'；有效期至 {expires_at}' if expires_at else '')
     record(db, user, 'organizer.' + status, f'{request_id}: {detail}', user_id=row['user_id'], organization_id=organization_id)
     notify(db, row['user_id'], '组织者身份申请' + ('已通过' if data.approve else '未通过') + '：' + detail)
@@ -348,13 +366,20 @@ def rename_organization(organization_id: int, data: OrganizationRename, user=Dep
     organization = db.execute('SELECT * FROM organizations WHERE id=?', (organization_id,)).fetchone()
     if not organization:
         raise HTTPException(404, '组织不存在')
-    if organization['name'] != data.name:
+    new_name = data.name.strip()
+    new_key = normalize_topic_part(new_name)
+    if organization['name'] != new_name:
+        if organization['name_key'] != new_key and db.execute(
+            'SELECT 1 FROM organizations WHERE name_key=? AND id<>?', (new_key, organization_id),
+        ).fetchone():
+            raise HTTPException(409, '已存在同名组织，不能重名')
         db.execute('UPDATE organizations SET name=?,name_key=? WHERE id=?',
-                   (data.name, normalize_topic_part(data.name), organization_id))
-        db.execute('UPDATE organizer_identities SET organization=? WHERE organization_id=?', (data.name, organization_id))
+                   (new_name, new_key, organization_id))
+        db.execute('UPDATE organizer_identities SET organization=? WHERE organization_id=?', (new_name, organization_id))
+        db.execute('UPDATE organizer_requests SET organization=? WHERE organization_id=?', (new_name, organization_id))
         db.execute('UPDATE topics SET organization_label=?,updated_at=? WHERE organization_id=?',
-                   (data.name, now(), organization_id))
-        record(db, user, 'organization.renamed', f'{organization["name"]} → {data.name}：{data.reason}',
+                   (new_name, now(), organization_id))
+        record(db, user, 'organization.renamed', f'{organization["name"]} → {new_name}：{data.reason}',
                organization_id=organization_id)
     return {'ok': True}
 

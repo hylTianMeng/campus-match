@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function login(page: Page, account: string) {
   await page.goto('/#/auth');
-  await page.getByLabel('邮箱', { exact: true }).fill(account + '@example.test');
-  await page.getByLabel('密码', { exact: true }).fill('CampusCrew-Dev-2026');
+  await page.getByLabel('邮箱 *', { exact: true }).fill(account + '@example.test');
+  await page.getByLabel('密码 *', { exact: true }).fill('CampusCrew-Dev-2026');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '全部招募', exact: true })).toBeVisible();
 }
@@ -71,7 +71,7 @@ test('admin action refresh keeps the list in place', async ({ page }) => {
 
   // 封禁后刷新列表：旧表格在刷新期间保持显示，不会被清空后重新加载。
   await page.locator('main table tbody tr button:not([disabled])', { hasText: '封禁' }).first().click();
-  await page.getByLabel('封禁原因（必填）').fill('刷新稳定性测试');
+  await page.getByLabel('封禁原因 *').fill('刷新稳定性测试');
   await page.getByRole('button', { name: '确认封禁' }).click();
   await page.waitForTimeout(120);
   await expect(rows).toHaveCount(4);

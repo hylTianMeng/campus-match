@@ -300,7 +300,7 @@ export function PersonPage() {
           {activeSection === 'posts' && (
             <div className="grid person-post-list">
               {p.posts?.map((post) => <PostCard key={post.id} post={post} />)}
-              {p.posts?.length === 0 && <Empty title="暂时没有公开招募" />}
+              {p.posts?.length === 0 && <p className="person-posts-empty">暂时没有公开招募</p>}
             </div>
           )}
           {activeSection === 'teams' && (
@@ -314,7 +314,7 @@ export function PersonPage() {
                   <span aria-hidden="true">↗</span>
                 </div>
               ))}
-              {p.teams?.length === 0 && <Empty title="暂时没有公开组队历史" />}
+              {p.teams?.length === 0 && <p className="person-posts-empty">暂时没有公开组队历史</p>}
             </div>
           )}
           {!activeSection && <Empty title="对方暂未公开合作记录" />}

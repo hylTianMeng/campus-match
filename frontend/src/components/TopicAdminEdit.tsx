@@ -50,7 +50,7 @@ export function TopicAdminEdit({
   }
 
   return (
-    <Modal title="编辑主题" onClose={() => !busy && onClose()}>
+    <Modal fixedHeader title="编辑主题" onClose={() => !busy && onClose()}>
       <form className="topic-info-form" onSubmit={submit}>
         <p className="notice">
           名称与分类由管理员更正；更正名称不改变招募关联。官方主题的分类/名称更正不影响其负责组织。

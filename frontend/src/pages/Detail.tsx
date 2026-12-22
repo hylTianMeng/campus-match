@@ -365,7 +365,7 @@ export function Detail() {
                 </>
               ) : post.status === 'open' ? (
                 <>
-                  <Field label="下架理由（必填）">
+                  <Field label="下架理由 *">
                     <textarea
                       value={adminReason}
                       maxLength={1000}
@@ -496,14 +496,14 @@ export function Detail() {
               }}
             >
               <h3 style={{ margin: '18px 0' }}>申请岗位：{role.name}</h3>
-              <Field label="申请留言（选填）">
+              <Field label="申请留言">
                 <textarea
                   value={message}
                   maxLength={2000}
                   onChange={(e) => setMessage(e.target.value)}
                 />
               </Field>
-              <Field label="相关经历（选填）">
+              <Field label="相关经历">
                 <textarea
                   value={experience}
                   maxLength={3000}

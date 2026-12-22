@@ -270,7 +270,6 @@ def admin_topics(
             "post_count": topic["post_count"],
             "active_post_count": topic["active_post_count"],
             "has_information": bool(topic["description"] or topic["official_url"] or json.loads(topic["resources_json"])),
-            "organization_key": topic["organization_key"],
         }
         item["aliases"] = [dict(alias) for alias in db.execute(
             "SELECT id,name,period FROM topic_aliases WHERE topic_id=? ORDER BY name,period", (topic["id"],)

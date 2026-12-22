@@ -40,7 +40,7 @@ export function TopicMergePicker({ target, topics, selected, onChange, busy }: {
   busy: boolean;
 }) {
   const name = normalizedName(target.name);
-  const options = topics.filter((topic) => topic.id !== target.id)
+  const options = topics.filter((topic) => topic.id !== target.id && topic.status === 'active')
     .map((topic) => ({ topic, distance: nameDistance(name, normalizedName(topic.name)) }))
     .sort((a, b) => a.distance - b.distance || a.topic.name.localeCompare(b.topic.name, 'zh-CN'));
   return (
@@ -52,7 +52,7 @@ export function TopicMergePicker({ target, topics, selected, onChange, busy }: {
         <fieldset disabled={busy} aria-label="来源主题">
           {options.map(({ topic }) => {
             const reason = topic.status !== 'active' ? '主题已归档或合并'
-              : topic.organization_id && topic.organization_id !== target.organization_id ? '所属组织不同' : '';
+              : topic.organization && topic.organization !== target.organization ? '所属组织不同' : '';
             const checked = selected.includes(topic.id);
             return (
               <label key={topic.id} className={reason ? 'muted' : ''}>

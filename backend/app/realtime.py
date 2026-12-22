@@ -87,6 +87,13 @@ TRIGGERS = [
     trigger("notice", "INSERT", "notices", "VALUES(new.user_id,'notice.changed',0)"),
     trigger("notice_read", "UPDATE", "notices", "VALUES(new.user_id,'notice.changed',0)", "new.is_read<>old.is_read"),
 ]
+for op, row, condition in (("INSERT", "new", ""),
+                            ("UPDATE", "new", "new.status<>old.status"),
+                            ("DELETE", "old", "")):
+    TRIGGERS.append(trigger(f"application_{op}", op, "applications",
+        f"SELECT owner_id,'application.changed',0 FROM posts WHERE id={row}.post_id "
+        f"UNION SELECT {row}.user_id,'application.changed',0", condition))
+
 for table in ("reports", "organizer_requests", "topic_claim_requests", "topic_merge_requests"):
     for op, condition in (("INSERT", "new.status='pending'"),
                           ("UPDATE", "old.status<>new.status"),

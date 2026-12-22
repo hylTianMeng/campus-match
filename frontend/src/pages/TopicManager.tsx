@@ -1,6 +1,6 @@
 import { AdminFilter } from '../components/AdminFilter';
 import { ADMIN_PAGE_SIZE, Pager } from '../components/Pager';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { TopicBadge } from './Organizers';
 import { useData, write } from '../api';
@@ -32,10 +32,15 @@ export function TopicManager() {
   const [page, setPage] = useState(0);
   const topics = useData<ManagedTopic[]>('/admin/topics', 0, true, true);
   const filteredTopics = topics.data?.filter(topic =>
+    topic.status === 'active' &&
     (certification === 'all' || (topic.certification || '') === certification) &&
     (!category || topic.category === category) &&
     (!query || [topic.name, ...topic.aliases.map(alias => alias.name)].some(name => name.includes(query)))
   );
+  const topicCount = filteredTopics?.length;
+  useEffect(() => {
+    if (topicCount !== undefined) setPage(current => Math.min(current, Math.max(0, Math.ceil(topicCount / ADMIN_PAGE_SIZE) - 1)));
+  }, [topicCount]);
   const pageTopics = filteredTopics?.slice(page * ADMIN_PAGE_SIZE, (page + 1) * ADMIN_PAGE_SIZE);
   const hasNextPage = (filteredTopics?.length ?? 0) > (page + 1) * ADMIN_PAGE_SIZE;
   const ready = topics.data !== undefined || Boolean(topics.error);
@@ -159,7 +164,7 @@ export function TopicManager() {
                       setMergeSources([]);
                       setPendingMerge(topic);
                     }}
-                  >合并其他主题至此</button>
+                  >合并其它主题</button>
                 </div>
               )}
             </div>
@@ -171,14 +176,14 @@ export function TopicManager() {
         <Modal title="更正学期 / 届次" onClose={() => { if (!busy) { setError(''); setEditingPeriod(null); } }}>
           <form className="topic-info-form" onSubmit={savePeriod}>
             <p>{editingPeriod.name} · 当前为 {editingPeriod.period}</p>
-            <Field label="正确的学期 / 届次"><TopicPeriodInput category={editingPeriod.category} name="period" defaultValue={editingPeriod.period} /></Field>
+            <Field label="正确的学期 / 届次 *"><TopicPeriodInput category={editingPeriod.category} name="period" defaultValue={editingPeriod.period} /></Field>
             <ErrorNote error={error} />
             <button className="btn" disabled={busy}>保存更正</button>
           </form>
         </Modal>
       )}
       {pendingMerge && (
-        <Modal title="合并主题" onClose={() => !busy && setPendingMerge(null)}>
+        <Modal fixedHeader title="合并主题" onClose={() => !busy && setPendingMerge(null)}>
           <div className="topic-merge-body">
             <p>相关招募和别名会迁移到目标主题，原链接会跳转。</p>
             <TopicMergePicker target={pendingMerge} topics={topics.data ?? []} selected={mergeSources} onChange={setMergeSources} busy={busy} />

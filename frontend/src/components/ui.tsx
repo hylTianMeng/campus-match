@@ -245,6 +245,8 @@ export function Field({
   );
 }
 export function Modal({
+  fixedHeader = false,
+  closeOnBackdrop = false,
   title,
   onClose,
   children,
@@ -252,8 +254,17 @@ export function Modal({
   title: string;
   onClose: () => void;
   children: ReactNode;
+  fixedHeader?: boolean;
+  closeOnBackdrop?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropPress = useRef(false);
+  const { pathname } = useLocation();
+  const isAdminPage = pathname === '/admin' || pathname.startsWith('/admin/');
+  function outsideDialog(x: number, y: number) {
+    const rect = ref.current!.getBoundingClientRect();
+    return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
+  }
   const id = useId();
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -265,7 +276,16 @@ export function Modal({
     };
   }, []);
   return (
-    <dialog ref={ref} aria-labelledby={id} onCancel={(event) => {
+    <dialog className={fixedHeader ? 'modal-fixed-header' : undefined} ref={ref} aria-labelledby={id}
+      onPointerDown={event => {
+        backdropPress.current = (isAdminPage || closeOnBackdrop) && event.target === event.currentTarget && outsideDialog(event.clientX, event.clientY);
+      }}
+      onClick={event => {
+        const dismiss = backdropPress.current && event.target === event.currentTarget && outsideDialog(event.clientX, event.clientY);
+        backdropPress.current = false;
+        if (dismiss) onClose();
+      }}
+      onCancel={(event) => {
       event.preventDefault();
       onClose();
     }}>
@@ -275,7 +295,7 @@ export function Modal({
           ×
         </button>
       </div>
-      {children}
+      {fixedHeader ? <div className="modal-scroll-body">{children}</div> : children}
     </dialog>
   );
 }

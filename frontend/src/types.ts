@@ -150,7 +150,6 @@ export interface TopicSummary {
   description: string;
   official_url: string;
   resources?: ResourceItem[];
-  organization_id?: number | null;
   certification: '' | 'platform' | 'organizer';
   certified_at: string | null;
   organization: string;

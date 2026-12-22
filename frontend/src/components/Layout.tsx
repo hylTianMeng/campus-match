@@ -160,7 +160,7 @@ const links = [
   ['/reports', '我的举报'],
 ];
 export function PersonalLayout() {
-  const { user, adminPending } = useSession();
+  const { user } = useSession();
   return (
     <div className="side-layout">
       <nav className="sidemenu" aria-label="个人中心">
@@ -173,7 +173,6 @@ export function PersonalLayout() {
             {title}
           </NavLink>
         ))}
-        {user?.is_admin && <NavLink to="/admin">后台管理<AdminPendingBadge count={adminPending?.total} /></NavLink>}
       </nav>
       <section>
         <Outlet />

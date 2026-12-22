@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useData, write } from '../api';
+import { useData, write, MESSAGE_POLL_MS } from '../api';
 import { useSession } from '../context';
 import type { Application, Draft, Post, ResourceItem } from '../types';
 import { PostCard } from '../components/PostCard';
@@ -89,7 +89,7 @@ function useConfirmation(refresh: () => void) {
         }}
       >
         {dialog.reason && (
-          <Field label="操作原因（必填）">
+          <Field label="操作原因 *">
             <textarea required value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         )}
@@ -215,7 +215,7 @@ function ForceDeleteModal({
   );
 }
 export function Posts() {
-  const data = useData<Post[]>('/me/posts', 0, true, true),
+  const data = useData<Post[]>('/me/posts', MESSAGE_POLL_MS, true, true),
     { ask, modal } = useConfirmation(data.refresh),
     { toast } = useSession(),
     [forceDelete, setForceDelete] = useState<{ id: number; title: string }>();
@@ -247,7 +247,7 @@ export function Posts() {
                     : p.end_reason === 'taken_down'
                       ? '已下架'
                       : '已结束'}{' '}
-                  · {p.pending_count} 人待审核 · 更新于 {date(p.updated_at)}
+                  · 更新于 {date(p.updated_at)}
                 </p>
               </div>
               <div className="actions">
@@ -377,7 +377,7 @@ export function Drafts() {
 export function Applications({ team = false }: { team?: boolean }) {
   const { id } = useParams(),
     owner = Boolean(id),
-    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications', 0, true, true);
+    data = useData<Application[]>(owner ? '/posts/' + id + '/applications' : '/me/applications', MESSAGE_POLL_MS, true, true);
   const { ask, modal } = useConfirmation(data.refresh),
     [banError, setBanError] = useState(''),
     rows = data.data?.filter((a) => !team || a.status === 'accepted');

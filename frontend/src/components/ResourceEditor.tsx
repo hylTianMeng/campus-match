@@ -82,10 +82,21 @@ export function ResourceEditor({
   compact?: boolean;
 }) {
   const editorId = useId();
+  const compactRoot = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<number | null>(null);
   const totalLimit = maxItems ?? PROFILE_RESOURCE_TOTAL_LIMIT;
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [activeProfileCategory, setActiveProfileCategory] = useState<ProfileResourceCategory>('link');
+  useEffect(() => {
+    if (!compact || busy || uploading || pendingFocus.current === null) return;
+    const item = compactRoot.current?.querySelector<HTMLElement>(`[data-resource-index="${pendingFocus.current}"]`);
+    const input = item?.querySelector<HTMLInputElement>('input');
+    if (!input || input.disabled) return;
+    pendingFocus.current = null;
+    input.focus({ preventScroll: true });
+    item?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [value, busy, uploading, compact]);
   const active = useRef(true);
   useEffect(() => {
     active.current = true;
@@ -130,7 +141,7 @@ export function ResourceEditor({
         },
       );
       if (active.current) {
-        if (index < 0) onChange([...value, { title: file.name.slice(0, 100), type: 'attachment', content: '', attachment_id: uploaded.id, filename: uploaded.filename }]);
+        if (index < 0) { pendingFocus.current = value.length; onChange([...value, { title: file.name.slice(0, 100), type: 'attachment', content: '', attachment_id: uploaded.id, filename: uploaded.filename }]); }
         else update(index, { attachment_id: uploaded.id, filename: uploaded.filename });
       }
     } catch (e) {
@@ -280,9 +291,9 @@ export function ResourceEditor({
   }
 
   if (compact) return (
-    <div className="resource-compact" aria-busy={uploading}>
+    <div ref={compactRoot} className="resource-compact" aria-busy={uploading}>
       {value.length > 0 && <div className="resource-unified-list" aria-label="已添加资料">
-        {value.map((item, index) => <div className="resource-unified-item" key={`${item.type}-${item.attachment_id ?? index}`}>
+        {value.map((item, index) => <div className="resource-unified-item" data-resource-index={index} key={`${item.type}-${item.attachment_id ?? index}`}>
           <div className="resource-item-heading"><span className="small muted">{PROFILE_RESOURCE_CATEGORIES.find((category) => category.key === categoryOf(item))?.title}</span>
             <button type="button" className="link publish-remove" disabled={busy || uploading} onClick={() => onChange(value.filter((_, i) => i !== index))}>移除</button>
           </div>
@@ -306,7 +317,7 @@ export function ResourceEditor({
               title={full ? '已达上限，移除一项后可继续添加' : category.description}
               onClick={() => {
                 setError('');
-                if (category.key === 'link') onChange([...value, { title: '', type: 'link', content: '', attachment_id: null }]);
+                if (category.key === 'link') { pendingFocus.current = value.length; onChange([...value, { title: '', type: 'link', content: '', attachment_id: null }]); }
                 else document.getElementById(inputId)?.click();
               }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -332,7 +343,7 @@ export function ResourceEditor({
 
   return (
     <>
-      <h2>网页与附件（选填）</h2>
+      <h2>网页与附件</h2>
       <p className="small muted">
         可添加个人主页、作品集或简历附件。随申请提交，仅本人和本次招募发布者可查看和下载。
       </p>
@@ -364,7 +375,7 @@ export function ResourceEditor({
                 onChange={(e) => update(index, { title: e.target.value })}
               />
             </Field>
-            <Field label="资料类型" id={`profile-resource-${index}-type`}>
+            <Field label="资料类型 *" id={`profile-resource-${index}-type`}>
               <select
                 value={item.type}
                 onChange={(e) =>
