@@ -4,7 +4,7 @@ from ..academic import display_grade
 from fastapi import APIRouter, Body, Depends, Query
 
 from ..auth import admin
-from ..db import write_db
+from ..db import write_db, get_db_readonly
 from ..schemas import BanUser, UnbanUser, TakedownPost
 from ..governance import set_user_ban, set_post_restriction
 
@@ -14,6 +14,21 @@ router = APIRouter(prefix="/api/admin", tags=["管理"])
 def _avatar_url(user):
     return f"/api/users/{user['id']}/avatar" if user["avatar_path"] else None
 
+
+
+@router.get("/pending")
+def pending_reviews(user=Depends(admin), db=Depends(get_db_readonly)):
+    """Return unresolved review counts, independent of notification read status."""
+    counts = {
+        key: db.execute(f"SELECT count(*) FROM {table} WHERE status='pending'").fetchone()[0]
+        for key, table in (
+            ("identity", "organizer_requests"), ("claim", "topic_claim_requests"),
+            ("merge", "topic_merge_requests"), ("reports", "reports"),
+        )
+    }
+    counts["organizers"] = counts["identity"] + counts["claim"] + counts["merge"]
+    counts["total"] = counts["organizers"] + counts["reports"]
+    return counts
 
 
 @router.get("/users")

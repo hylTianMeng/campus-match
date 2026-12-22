@@ -20,15 +20,17 @@ export function RestrictionEditor({ role, options, disabled, update }: {
   }
   const matches = options.schools.filter(school => school.includes(query.trim()));
   return <fieldset aria-label="申请限制" disabled={disabled} className="role-restrictions">
-    <div className="between"><strong>☷　申请限制</strong><small>选填 · 默认不限</small></div>
+    <div className="restriction-group">
     <p>年级限制</p>
     <div className="restriction-chips">
       <button type="button" aria-pressed={!grades.length} onClick={() => update({grades: []})}>不限</button>
       {options.grades.map(grade => <button type="button" key={grade} aria-pressed={grades.includes(grade)} onClick={() => toggle('grades', grade)}>{grade}</button>)}
     </div>
-    <div className="between school-heading"><span>学院限制</span><small>已选 {schools.length} 个学院或书院</small></div>
+    </div>
+    <div className="restriction-group">
+    <p>学院限制</p>
     <div className="school-picker">
-      <div className="school-selection">
+      <div className="school-selection" data-empty={!schools.length}>
         {schools.map(school => <button key={school} type="button" aria-label={'移除' + school} onClick={() => toggle('schools', school)}>{school}　×</button>)}
         <button type="button" className="school-toggle" aria-label="选择学院或书院" aria-expanded={open} onClick={() => setOpen(!open)}>
           {!schools.length && <span>不限学院</span>}<span aria-hidden="true">{open ? '⌃' : '⌄'}</span>
@@ -45,6 +47,7 @@ export function RestrictionEditor({ role, options, disabled, update }: {
           <button type="button" className="btn" onClick={() => { setOpen(false); setQuery(''); }}>完成</button>
         </div>
       </div>}
+    </div>
     </div>
   </fieldset>;
 }

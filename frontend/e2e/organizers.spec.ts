@@ -59,9 +59,11 @@ test('organizer workbench, topic editing, merging and competing claims', async (
     const identity = admin.getByRole('listitem').filter({ hasText: '端到端测试课程团队' });
     await expect(identity.getByText('有效', { exact: true })).toBeVisible();
     const identityStatus = admin.getByRole('combobox', { name: '筛选身份状态' });
-    await identityStatus.selectOption('expired');
+    await identityStatus.click();
+    await admin.getByRole('option', { name: '已到期', exact: true }).click();
     await expect(identity).toHaveCount(0);
-    await identityStatus.selectOption('active');
+    await identityStatus.click();
+    await admin.getByRole('option', { name: '有效', exact: true }).click();
     await expect(identity).toBeVisible();
     expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await admin.getByRole('button', { name: '调整有效期', exact: true }).click();

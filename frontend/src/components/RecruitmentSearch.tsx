@@ -23,7 +23,7 @@ export function RecruitmentSearch({
 }) {
   const id = useId();
   const label = discover ? '招募关键词' : '站内搜索';
-  const placeholder = discover ? '输入关键词' : '搜索课程、赛事或招募';
+  const placeholder = discover ? '搜索招募、主题、岗位或标签' : '搜索课程、赛事或招募';
   const [suggestionQuery, setSuggestionQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);

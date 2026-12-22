@@ -61,6 +61,7 @@ export async function removeAvatar(): Promise<User> {
 }
 function needsRefresh(path: string, change: { type: string; peer_id?: number; chat_id?: number }) {
   if (change.type === 'sync' || path === '/unread') return true;
+  if (path === '/admin/pending' || path === '/admin/organizers' || path.startsWith('/admin/reports?')) return change.type === 'admin.changed';
   if (path.startsWith('/notices?')) return change.type === 'notice.changed';
   if (path === '/conversations')
     return change.type.startsWith('dm.') || change.type === 'inbox.changed';

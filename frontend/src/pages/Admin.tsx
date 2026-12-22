@@ -1,3 +1,4 @@
+import { AdminFilter } from '../components/AdminFilter';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, write } from '../api';
@@ -55,11 +56,9 @@ export function Admin() {
   }
   return (
     <LoadingGate ready={ready}>
-      <Header title="后台用户管理" sub="查看用户并管理封禁状态。操作会记录在审计日志中。" />
+      <Header title="后台用户管理" />
       <form
-        className="panel admin-user-search"
-        role="search"
-        aria-label="筛选用户"
+        className="search"
         onSubmit={(e) => {
           e.preventDefault();
           setQuery(q);
@@ -71,18 +70,15 @@ export function Admin() {
           onChange={(e) => setQ(e.target.value)}
           placeholder="昵称或邮箱"
         />
-        <select aria-label="封禁筛选" value={banned} onChange={(e) => setBanned(e.target.value)}>
-          <option value="">全部状态</option>
-          <option value="0">正常</option>
-          <option value="1">已封禁</option>
-        </select>
+        <AdminFilter label="封禁筛选" value={banned} onChange={setBanned}
+          options={[['', '全部状态'], ['0', '正常'], ['1', '已封禁']]} />
         <button className="btn">搜索</button>
       </form>
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty title="没有符合条件的用户" />}
       {Boolean(data.data?.length) && (
-        <div className="panel admin-user-results">
-          <table aria-label="用户列表">
+        <div className="panel" style={{ overflowX: 'auto' }}>
+          <table>
             <thead>
               <tr>
                 <th>ID</th>

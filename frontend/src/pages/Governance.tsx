@@ -1,6 +1,8 @@
+import { AdminPendingBadge } from '../components/AdminPendingBadge';
+import { AdminFilter } from '../components/AdminFilter';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
-import { api, useData, write, refreshInbox } from '../api';
+import { api, useData, write, refreshInbox, MESSAGE_POLL_MS } from '../api';
 import { useSession } from '../context';
 import { LOADING_DELAY_MS, useDelayedFlag } from '../loading';
 import type { Person, ChatMessage } from '../types';
@@ -10,6 +12,7 @@ import { MessageBody } from './Messages';
 import { AttachmentFile } from '../components/AttachmentFile';
 
 export function AdminNav() {
+  const { adminPending } = useSession();
   return (
     <nav className="tabs admin-nav" aria-label="管理功能">
       {[
@@ -21,7 +24,7 @@ export function AdminNav() {
         ['/admin/history', '处罚历史'],
       ].map(([path, label]) => (
         <NavLink end key={path} to={path}>
-          {label}
+          {label}<AdminPendingBadge count={path === '/admin/organizers' ? adminPending?.organizers : path === '/admin/reports' ? adminPending?.reports : 0} />
         </NavLink>
       ))}
     </nav>
@@ -175,7 +178,7 @@ export function ReportAdmin() {
   const data = useData<Report[]>(
     '/admin/reports?' +
       new URLSearchParams({ status, target_type: type, limit: '50', offset: String(page * 50) }),
-    0,
+    MESSAGE_POLL_MS,
     true,
     true,
   );
@@ -187,34 +190,12 @@ export function ReportAdmin() {
   const { toast } = useSession();
   return (
     <LoadingGate ready={data.data !== undefined || Boolean(data.error)}>
-      <Header title="举报管理" sub="核实后处理举报，处罚成功后记录结果。" />
+      <Header title="举报管理" />
       <div className="actions" style={{ marginBottom: 16 }}>
-        <select
-          aria-label="举报状态"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(0);
-          }}
-        >
-          <option value="">全部状态</option>
-          <option value="pending">待处理</option>
-          <option value="resolved">已处理</option>
-          <option value="dismissed">已驳回</option>
-        </select>
-        <select
-          aria-label="举报类型"
-          value={type}
-          onChange={(e) => {
-            setType(e.target.value);
-            setPage(0);
-          }}
-        >
-          <option value="">全部类型</option>
-          <option value="post">招募</option>
-          <option value="message">私信会话</option>
-          <option value="chat_message">群聊</option>
-        </select>
+        <AdminFilter label="举报状态" value={status} onChange={value => { setStatus(value); setPage(0); }}
+          options={[["", "全部状态"], ["pending", "待处理"], ["resolved", "已处理"], ["dismissed", "已驳回"]]} />
+        <AdminFilter label="举报类型" value={type} onChange={value => { setType(value); setPage(0); }}
+          options={[["", "全部类型"], ["post", "招募"], ["message", "私信会话"], ["chat_message", "群聊"]]} />
       </div>
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
@@ -336,11 +317,12 @@ interface ModerationPost {
   deadline: string;
 }
 export function PostAdmin() {
+  const [takenDown, setTakenDown] = useState('');
   const [q, setQ] = useState(''),
     [query, setQuery] = useState(''),
     [page, setPage] = useState(0),
     data = useData<ModerationPost[]>(
-      '/admin/posts?' + new URLSearchParams({ q: query, limit: '50', offset: String(page * 50) }),
+      '/admin/posts?' + new URLSearchParams({ q: query, taken_down: takenDown, limit: '50', offset: String(page * 50) }),
       0,
       true,
       true,
@@ -352,7 +334,7 @@ export function PostAdmin() {
   const { toast } = useSession();
   return (
     <LoadingGate ready={data.data !== undefined || Boolean(data.error)}>
-      <Header title="招募管理" sub="独立下架限制与发布者账号状态分别保留。" />
+      <Header title="招募管理" />
       <form
         className="search"
         onSubmit={(e) => {
@@ -361,10 +343,13 @@ export function PostAdmin() {
           setPage(0);
         }}
       >
-        <input aria-label="招募标题" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input aria-label="招募标题" placeholder="搜索招募标题" value={q} onChange={(e) => setQ(e.target.value)} />
+        <AdminFilter label="下架状态" value={takenDown} onChange={value => { setTakenDown(value); setPage(0); }}
+          options={[["", "全部状态"], ["0", "未下架"], ["1", "已下架"]]} />
         <button className="btn">搜索</button>
       </form>
       <LoadState {...data} retry={data.refresh} />
+      {data.data?.length === 0 && <Empty title="没有符合条件的招募" />}
       {data.data?.map((p) => (
         <div className="panel panel-stack" key={p.id}>
           <h3>
@@ -468,7 +453,7 @@ export function ActionHistory() {
     data = useData<Action[]>('/admin/actions?limit=50&offset=' + page * 50, 0, false, true);
   return (
     <LoadingGate ready={data.data !== undefined || Boolean(data.error)}>
-      <Header title="处罚历史" sub="记录按时间保留，管理员可查看。" />
+      <Header title="处罚历史" />
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
       {data.data?.map((a, i) => (

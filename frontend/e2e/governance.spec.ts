@@ -342,7 +342,8 @@ test('settings and empty management pages omit redundant sections', async ({ pag
     page.getByRole('heading', { name: '没有符合条件的用户', exact: true }),
   ).toBeVisible();
   await expect(page.locator('table')).toHaveCount(0);
-  await page.getByLabel('封禁筛选').selectOption('1');
+  await page.getByRole('combobox', { name: '封禁筛选' }).click();
+  await page.getByRole('option', { name: '已封禁', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: '没有符合条件的用户', exact: true }),
   ).toBeVisible();

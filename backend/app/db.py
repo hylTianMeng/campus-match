@@ -320,6 +320,13 @@ def notify(db, user_id, text, post_id=None, *, event_key=None, kind="business", 
     )
 
 
+def notify_admins(db, text, *, event_key, target_path):
+    """Create private review alerts in the same transaction as the request."""
+    for row in db.execute("SELECT id FROM users WHERE is_admin=1 AND banned=0 AND deleted_at IS NULL").fetchall():
+        notify(db, row["id"], text, event_key=f"{event_key}:{row['id']}",
+               kind="admin_review", target_path=target_path)
+
+
 def expire_posts(db):
     for post in db.execute(
         "SELECT id,owner_id,title FROM posts WHERE status='open' AND deadline<=?", (now(),)

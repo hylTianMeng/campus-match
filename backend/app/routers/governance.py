@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from ..attachments import attachment_response
 from ..auth import current_user, student, admin, public_user
-from ..db import write_db, get_db_readonly, now, notify
+from ..db import write_db, get_db_readonly, now, notify, notify_admins
 from ..schemas import ReportCreate, ReportDecision, Reason
 from ..governance import require_visible, set_user_ban, set_post_restriction
 from ..services import require_post, transition
@@ -143,6 +143,8 @@ def create_report(data: ReportCreate, user=Depends(student), db=write_db):
             now(),
         ),
     ).lastrowid
+    notify_admins(db, "收到新的举报，请前往举报管理处理。",
+                  event_key=f"report-pending:{report_id}", target_path="/admin/reports")
     return {"id": report_id, "status": "pending"}
 
 
@@ -246,16 +248,18 @@ def resolve_report(
 @router.get("/admin/posts")
 def moderation_posts(
     q: str = "",
+    taken_down: str = Query("", pattern=r"^(|0|1)$", description="下架状态：空值为全部，0 为未下架，1 为已下架"),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(admin),
     db=write_db,
 ):
+    """按标题包含匹配搜索招募；排除已结束及发布者已注销的记录，筛选后分页。"""
     return [
         dict(r)
         for r in db.execute(
-            "SELECT p.id,p.title,p.status,p.end_reason,p.taken_down,p.deadline,p.owner_id,u.name AS owner_name,u.banned,u.deleted_at FROM posts p JOIN users u ON u.id=p.owner_id WHERE instr(p.title,?)>0 ORDER BY p.id DESC LIMIT ? OFFSET ?",
-            (q, limit, offset),
+            "SELECT p.id,p.title,p.status,p.end_reason,p.taken_down,p.deadline,p.owner_id,u.name AS owner_name,u.banned,u.deleted_at FROM posts p JOIN users u ON u.id=p.owner_id WHERE p.status='open' AND u.deleted_at IS NULL AND instr(p.title,?)>0 AND (?='' OR p.taken_down=?) ORDER BY p.id DESC LIMIT ? OFFSET ?",
+            (q.strip(), taken_down, taken_down, limit, offset),
         )
     ]
 

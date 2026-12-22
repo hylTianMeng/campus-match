@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, field_validator
 from ..auth import admin, student, current_user, optional_user
-from ..db import write_db, get_db_readonly, now, notify
+from ..db import write_db, get_db_readonly, now, notify, notify_admins
 from ..schemas import Input, AttachmentUpload, ResourceItem
 from ..attachments import decode_attachment, attachment_response
 from ..organizer_service import active_organizer, identity_active, manages_topic, organizer_identities, require_identity, record
@@ -230,6 +230,8 @@ def apply_organizer(data: OrganizerApplication, user=Depends(student), db=write_
         (user['id'], data.organization, key, organization_id, data.new_organization,
          '', data.statement, data.proof_url, filename, content, now()),
     ).lastrowid
+    notify_admins(db, '收到新的组织者身份申请，请前往审核。',
+                  event_key=f'organizer-pending:{request_id}', target_path='/admin/organizers?view=identity')
     record(db, user, 'organizer.apply', str(request_id), user_id=user['id'], organization_id=organization_id)
     return {'id': request_id}
 
@@ -466,6 +468,8 @@ def apply_claim(topic_id: int, data: ClaimApplication, user=Depends(student), db
         'INSERT INTO topic_claim_requests(topic_id,identity_id,statement,created_at) VALUES(?,?,?,?)',
         (topic_id, identity['id'], data.statement, now()),
     ).lastrowid
+    notify_admins(db, '收到新的主题接管申请，请前往审核。',
+                  event_key=f'claim-pending:{request_id}', target_path='/admin/organizers?view=claim')
     record(db, user, 'claim.applied', f'{identity["organization"]}：#{request_id}',
            topic_id=topic_id, user_id=user['id'], organization_id=identity['organization_id'])
     return {'id': request_id}
@@ -534,6 +538,8 @@ def apply_merge(data: MergeApplication, user=Depends(student), db=write_db):
     ).lastrowid
     db.executemany('INSERT INTO topic_merge_sources(request_id,topic_id) VALUES(?,?)',
                    [(request_id, source_id) for source_id in source_ids[1:]])
+    notify_admins(db, '收到新的主题合并申请，请前往审核。',
+                  event_key=f'merge-pending:{request_id}', target_path='/admin/organizers?view=merge')
     record(db, user, 'merge.applied', str(request_id), topic_id=data.target_id)
     return {'id': request_id}
 

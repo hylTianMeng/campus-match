@@ -239,7 +239,7 @@ export function Field({
 }) {
   return (
     <label className="field react-field" id={id}>
-      <span>{label}</span>
+      <span>{label.split(/(\*)/).map((part, index) => part === '*' ? <span className="required-marker" key={index}>*</span> : part)}</span>
       {children}
     </label>
   );

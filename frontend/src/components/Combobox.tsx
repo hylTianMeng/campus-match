@@ -1,6 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type AriaAttributes, type KeyboardEvent } from 'react';
 
-type Props = {
+type Props = Pick<AriaAttributes, 'aria-invalid' | 'aria-describedby'> & {
   label: string;
   required?: boolean;
   value: string;
@@ -16,7 +16,7 @@ function Icon({ kind }: { kind: 'chevron' | 'search' | 'check' }) {
   return <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg>;
 }
 
-export function Combobox({ label, value, options, formatOption = option => option, onChange, searchPlaceholder, disabled, required }: Props) {
+export function Combobox({ label, value, options, formatOption = option => option, onChange, searchPlaceholder, disabled, required, ...validation }: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -100,11 +100,11 @@ export function Combobox({ label, value, options, formatOption = option => optio
   }, [open, active, query, height]);
 
   return <div className="field react-field">
-    <label htmlFor={id} id={id + '-label'}>{label}{required && <span aria-hidden="true"> *</span>}</label>
+    <label htmlFor={id} id={id + '-label'}>{label}{required && <span className="required-marker" aria-hidden="true"> *</span>}</label>
     <div className="combo" ref={root} onBlur={e => {
       if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
     }}>
-      <button type="button" id={id} ref={trigger} role="combobox" aria-required={required} aria-labelledby={id + '-label'}
+      <button {...validation} type="button" id={id} ref={trigger} role="combobox" aria-required={required} aria-labelledby={id + '-label'}
         aria-expanded={open} aria-controls={open ? id + '-list' : undefined}
         aria-activedescendant={!searchPlaceholder ? activeId : undefined} disabled={disabled}
         className="combo-trigger" data-selected={!!value} onClick={() => open ? close() : expand()} onKeyDown={keyDown}>

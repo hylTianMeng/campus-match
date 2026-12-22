@@ -165,18 +165,12 @@ export function Discover() {
         >
           <button
             type="button"
-            className="btn secondary discover-filter-toggle"
-            aria-label={filterCount ? `筛选（${filterCount}）` : '筛选'}
-            title={filtersOpen ? '收起筛选' : '展开筛选'}
+            className="btn secondary"
             aria-expanded={filtersOpen}
             aria-controls="discover-filters"
             onClick={() => setFiltersOpen((open) => !open)}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 4h18v2l-7 8v5l-4 2v-7L3 6z" />
-            </svg>
-            {filterCount > 0 && <span aria-hidden="true">{filterCount}</span>}
+            筛选{filterCount > 0 ? `（${filterCount}）` : ''}
           </button>
         </RecruitmentSearch>
         <div id="discover-filters" hidden={!filtersOpen}>
@@ -357,10 +351,11 @@ function DiscoverShell({
 function DiscoverZoneCard({ category, to }: { category: string; to: string }) {
   return (
     <Link className="discover-zone-card" data-category={category} to={to}>
+      <span className="discover-zone-card-eyebrow">继续探索</span>
       <span className={'discover-zone-card-art zone-entry-art zone-art-' + zoneArtByCategory[category]} aria-hidden="true" />
       <div className="discover-zone-card-copy">
-        <h3>{category}专区</h3>
-        <p>浏览相关主题和招募。</p>
+        <h3>走进{category}专区</h3>
+        <p>浏览相关主题和招募信息，发现更多组队机会。</p>
       </div>
       <span className="discover-zone-card-action">探索{category}专区 <span aria-hidden="true">↗</span></span>
     </Link>

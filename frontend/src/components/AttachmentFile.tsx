@@ -55,7 +55,7 @@ export function AttachmentFile({ filename, url }: { filename: string; url: strin
           <img src={previewUrl} alt="" loading="lazy" decoding="async" onError={() => setThumbnailError(true)} />
         </button>
       )}
-      <span>{filename}</span>
+      <span title={filename}>{filename}</span>
       <div className="attachment-actions">
         {(text || (image && thumbnailError)) && (
           <button

@@ -1,10 +1,11 @@
+import { AdminPendingBadge } from './AdminPendingBadge';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from '../context';
 import { useData, MESSAGE_POLL_MS } from '../api';
 import { Avatar, Modal } from './ui';
 export function Layout() {
-  const { user, logout, toast } = useSession();
+  const { user, logout, toast, adminPending } = useSession();
   const [loggingOut, setLoggingOut] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
@@ -121,7 +122,7 @@ export function Layout() {
               </button>
               {user.is_admin && (
                 <Link className="btn secondary" to="/admin">
-                  后台
+                  后台<AdminPendingBadge count={adminPending?.total} />
                 </Link>
               )}
             </>
@@ -159,7 +160,7 @@ const links = [
   ['/reports', '我的举报'],
 ];
 export function PersonalLayout() {
-  const { user } = useSession();
+  const { user, adminPending } = useSession();
   return (
     <div className="side-layout">
       <nav className="sidemenu" aria-label="个人中心">
@@ -172,7 +173,7 @@ export function PersonalLayout() {
             {title}
           </NavLink>
         ))}
-        {user?.is_admin && <NavLink className="sidemenu-admin" to="/admin">后台管理</NavLink>}
+        {user?.is_admin && <NavLink to="/admin">后台管理<AdminPendingBadge count={adminPending?.total} /></NavLink>}
       </nav>
       <section>
         <Outlet />

@@ -233,21 +233,22 @@ export function Posts() {
       <LoadState {...data} retry={data.refresh} />
       {data.data?.length === 0 && <Empty />}
       {Boolean(data.data?.length) && (
-        <div className="panel managed-posts">
+        <div className="panel">
           {data.data?.map((p) => (
             <div className="row" key={p.id}>
               <div className="grow">
                 <h3>
                   <Link to={'/detail/' + p.id}>{p.title}</Link>
                 </h3>
-                <div className="managed-post-meta">
-                  <Badge color={p.status === 'open' ? 'green' : p.end_reason === 'taken_down' ? 'red' : 'gray'}>
-                    {p.status === 'open' ? '招募中' : p.end_reason === 'taken_down' ? '已下架' : '已结束'}
-                  </Badge>
-                  <span>{p.category}</span>
-                  <strong>{p.pending_count} 人待审核</strong>
-                </div>
-                <time className="small muted" dateTime={p.updated_at}>更新于 {date(p.updated_at)}</time>
+                <p>
+                  {p.category} ·{' '}
+                  {p.status === 'open'
+                    ? '招募中'
+                    : p.end_reason === 'taken_down'
+                      ? '已下架'
+                      : '已结束'}{' '}
+                  · {p.pending_count} 人待审核 · 更新于 {date(p.updated_at)}
+                </p>
               </div>
               <div className="actions">
                 <Link className="btn secondary" to={'/posts/' + p.id + '/applications'}>
@@ -274,7 +275,7 @@ export function Posts() {
                   </>
                 )}
                 <button
-                  className="link managed-post-delete"
+                  className="link"
                   onClick={() =>
                     ask({
                       title: '删除招募',
