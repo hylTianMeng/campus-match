@@ -99,6 +99,15 @@ def test_organizer_validity_expiration_and_admin_renewal(client):
     assert client.post(review_url, json={'approve': False, 'reason': '材料需补充'}).status_code == 200
 
 
+def test_identity_without_proof(client):
+    login(client, 'chen')
+    response = client.post('/api/organizer/requests', json={
+        'organization': '课程教学团队', 'statement': '负责课程项目组织',
+        'proof_url': '', 'proof': None,
+    })
+    assert response.status_code == 201, response.text
+
+
 def test_identity_proof_privacy_review_and_revocation(client):
     request_id = identity(client)
     assert client.get('/api/organizer').json()['active']
