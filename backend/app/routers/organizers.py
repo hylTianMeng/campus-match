@@ -221,8 +221,6 @@ def apply_organizer(data: OrganizerApplication, user=Depends(student), db=write_
         (user['id'], organization_id, normalize_topic_part(organization_name), int(new_organization)),
     ).fetchone():
         raise HTTPException(409, '你已有该组织的待审核申请')
-    if not data.proof_url and not data.proof:
-        raise HTTPException(422, '请提供证明链接或附件')
     filename, content = None, None
     if data.proof:
         filename, _, content = decode_attachment(data.proof)

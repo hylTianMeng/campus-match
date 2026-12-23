@@ -180,7 +180,7 @@ function ApplyIdentity({ onClose, onSaved }: {
           </Field>
         </div>
         <section className="organizer-form-section">
-          <h3>证明材料（至少一项）</h3>
+          <h3>证明材料（选填）</h3>
           <Field label="证明链接">
             <input name="proof_url" type="url" maxLength={1000} placeholder="https://" />
           </Field>
