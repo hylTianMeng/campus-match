@@ -37,8 +37,8 @@ def block_person(person_id: int, user=Depends(student), db=write_db):
         raise HTTPException(404, "用户不存在")
     if target["is_admin"]:
         raise HTTPException(403, "不能拉黑管理员")
-    created = db.execute(
-        "INSERT OR IGNORE INTO blocks VALUES(?,?,?)", (user["id"], person_id, now())
+    created = db.insert_ignore(
+        "INSERT INTO blocks VALUES(?,?,?)", (user["id"], person_id, now())
     ).rowcount
     if created:
         for app in db.execute(
@@ -299,7 +299,7 @@ def moderation_history(
                FROM admin_post_actions ap
                JOIN users au ON au.id=ap.admin_id
                LEFT JOIN posts po ON po.id=ap.post_id
-            ) ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?""",
+            ) actions ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?""",
             (limit, offset),
         )
     ]

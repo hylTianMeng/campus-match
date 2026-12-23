@@ -135,7 +135,7 @@ def unread(user=Depends(current_user), db=Depends(get_db_readonly)):
     chats = db.execute('''SELECT count(*) FROM chat_messages x
         JOIN chat_members m ON m.chat_id=x.chat_id AND m.user_id=? AND m.deleted_at IS NULL
         JOIN group_chats c ON c.id=m.chat_id AND c.retention_until IS NULL
-        WHERE x.id>max(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
+        WHERE x.id>GREATEST(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
           AND x.id NOT IN (
               SELECT d.message_id FROM chat_message_deletions d
               WHERE d.chat_id=m.chat_id AND d.user_id=m.user_id
@@ -214,7 +214,7 @@ def hide_conversation(peer_id: int, user=Depends(student), db=write_db):
                          (user['id'], peer_id, peer_id, user['id'])).fetchone()[0]
     if last_id is None:
         raise HTTPException(404, '会话不存在')
-    db.execute('INSERT INTO hidden_conversations(user_id,peer_id,through_id) VALUES(?,?,?) ON CONFLICT(user_id,peer_id) DO UPDATE SET through_id=excluded.through_id',
+    db.execute('INSERT INTO hidden_conversations(user_id,peer_id,through_id) VALUES(?,?,?) ON DUPLICATE KEY UPDATE through_id=VALUES(through_id)',
                (user['id'], peer_id, last_id))
     db.execute('UPDATE messages SET is_read=1 WHERE recipient_id=? AND sender_id=? AND id<=?', (user['id'], peer_id, last_id))
     return {'ok': True}
@@ -264,7 +264,7 @@ def recall_message(message_id: int, user=Depends(student), db=write_db):
 def delete_message(message_id: int, user=Depends(student), db=write_db):
     if not db.execute('SELECT 1 FROM messages WHERE id=? AND (sender_id=? OR recipient_id=?)', (message_id, user['id'], user['id'])).fetchone():
         raise HTTPException(404, '消息不存在')
-    db.execute('INSERT OR IGNORE INTO message_deletions VALUES(?,?,?)', (user['id'], message_id, now()))
+    db.insert_ignore('INSERT INTO message_deletions VALUES(?,?,?)', (user['id'], message_id, now()))
     return {'ok': True}
 
 

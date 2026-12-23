@@ -4,14 +4,17 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 backend = Path(__file__).resolve().parents[1] / "backend"
-with tempfile.TemporaryDirectory(prefix="campuscrew-e2e-") as temp:
+sys.path.insert(0, str(backend))
+from dotenv import load_dotenv
+load_dotenv(backend / '.env')
+from tools.mysql_test_database import temporary_database
+with temporary_database() as database_url:
     env = {
         **os.environ,
-        "DATABASE_PATH": str(Path(temp) / "test.sqlite3"),
+        "DATABASE_URL": database_url,
         "SEED_PASSWORD": "CampusCrew-Dev-2026",
         "ALLOWED_ORIGINS": "http://127.0.0.1:5174",
     }

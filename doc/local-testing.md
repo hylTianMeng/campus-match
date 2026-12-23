@@ -1,6 +1,6 @@
 # 本地运行与测试指南
 
-本机已配置 Node.js 22.22.0、Python 3.12 虚拟环境、前后端依赖、Chrome 浏览器测试、开发配置与演示数据。当前使用 SQLite，数据保存于 `backend/data/campuscrew.sqlite3`。
+本机已配置 Node.js 22.22.0、Python 3.12 虚拟环境、前后端依赖、Chrome 浏览器测试、开发配置与演示数据。当前使用 SQLite，数据保存于 由 `backend/.env` 的 `DATABASE_URL` 指定的 MySQL 库。
 
 ## 访问页面
 
@@ -120,7 +120,7 @@ npm --prefix frontend run test:e2e
 | 本次浏览器测试结果 | `.run/logs/e2e-final.log` |
 | 浏览器失败报告与追踪 | `frontend/test-results/` |
 | 本地后端配置 | `backend/.env` |
-| 持久化开发数据库及招募附件 | `backend/data/campuscrew.sqlite3` |
+| 持久化开发数据库及招募附件 | 由 `backend/.env` 的 `DATABASE_URL` 指定的 MySQL 库 |
 | 用户头像 | `backend/app/static/avatars/` |
 
 运行环境、配置和数据已在 Git 忽略规则中。需要保留测试数据时，应先停止服务，再备份数据库和用户头像目录。
@@ -156,3 +156,9 @@ npm --prefix frontend run test:e2e
 使用两个独立浏览器账号，在开发者工具 Network 的 WS 中确认 101 握手。发送私信时接收方应收到 dm.changed 和对端编号，随后通过 HTTP 读取正文。断开 WebSocket 后 HTTP 仍可使用，轮询恢复为 10 秒，重连会重新加载当前会话。在线时，消息、通知、列表和未读数的兜底周期为 60 秒。打开会话的资料与权限仍每 10 秒核对，以覆盖账号资料和招募状态的变化。运行 pytest tests/test_realtime.py 和 Playwright 的 e2e/realtime.spec.ts 可在独立测试库验证。
 
 Playwright 可通过 E2E_PYTHON 指定 Python 路径，通过 E2E_BROWSER_CHANNEL 指定已安装浏览器（例如 msedge）。
+
+## MySQL 测试隔离
+
+数据库改为 MySQL 8.4，初始化及旧库迁移见 [mysql-migration.md](mysql-migration.md)。`TEST_DATABASE_URL` 为单独测试账号；API 测试逐例创建和删除临时数据库，浏览器测试每次创建独立数据库。测试不会读取或清空应用数据库。
+
+本机可用 `python3 scripts/mysql_local.py status` 查看 3307 的 MySQL；`local.py start` 会自动启动已安装在 `.run/mysql` 的实例，停止前后端不会删除数据库。

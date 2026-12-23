@@ -348,7 +348,7 @@ def test_legacy_migration_and_notification_transaction(client):
     init_db()
     init_db()
     with connect() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.begin_write()
         notify(
             db, 1, "once", event_key="one-event", kind="report", target_path="/reports"
         )
@@ -362,7 +362,7 @@ def test_legacy_migration_and_notification_transaction(client):
             ).fetchone()[0]
             == 1
         )
-        db.execute("BEGIN IMMEDIATE")
+        db.begin_write()
         notify(db, 1, "rolled back", event_key="failed")
         db.rollback()
         assert (
@@ -386,12 +386,13 @@ def test_legacy_migration_and_notification_transaction(client):
 
 
 def test_real_legacy_schema_migration_preserves_records(tmp_path, monkeypatch):
+    from migrations.legacy_sqlite.db import connect, init_db
     from pathlib import Path
 
     path = tmp_path / "legacy.sqlite3"
     monkeypatch.setenv("DATABASE_PATH", str(path))
     with sqlite3.connect(path) as db:
-        db.executescript((Path(__file__).parents[1] / "app/schema.sql").read_text(encoding="utf-8"))
+        db.executescript((Path(__file__).parents[1] / "migrations/legacy_sqlite/schema.sql").read_text(encoding="utf-8"))
         db.execute(
             "INSERT INTO users(id,email,password_hash,name) VALUES(1,'legacy@example.test','hash','历史用户')"
         )
@@ -426,11 +427,12 @@ def test_real_legacy_schema_migration_preserves_records(tmp_path, monkeypatch):
 
 
 def test_legacy_report_migration_rebuilds_to_conversation_and_chat(tmp_path, monkeypatch):
+    from migrations.legacy_sqlite.db import connect, init_db
     from pathlib import Path
 
     path = tmp_path / "legacy-reports.sqlite3"
     monkeypatch.setenv("DATABASE_PATH", str(path))
-    schema = (Path(__file__).parents[1] / "app/schema.sql").read_text(encoding="utf-8")
+    schema = (Path(__file__).parents[1] / "migrations/legacy_sqlite/schema.sql").read_text(encoding="utf-8")
     with sqlite3.connect(path) as db:
         db.executescript(schema)
         db.executescript(
@@ -524,7 +526,7 @@ def test_notice_failure_rolls_back_blacklist_and_can_retry(client):
     login(client, "chen")
     with connect() as db:
         db.execute(
-            "CREATE TRIGGER fail_notice BEFORE INSERT ON notices BEGIN SELECT RAISE(ABORT,'temporary notice failure'); END"
+            "CREATE TRIGGER fail_notice BEFORE INSERT ON notices FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='temporary notice failure'"
         )
     with TestClient(app, raise_server_exceptions=False) as other:
         other.cookies.update(client.cookies)

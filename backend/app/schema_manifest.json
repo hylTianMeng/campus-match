@@ -1,0 +1,605 @@
+{
+  "schema_version": {
+    "columns": [
+      "version"
+    ],
+    "primary_key": [
+      "version"
+    ]
+  },
+  "users": {
+    "columns": [
+      "id",
+      "email",
+      "password_hash",
+      "name",
+      "dept",
+      "year",
+      "bio",
+      "tags",
+      "resources",
+      "verified",
+      "banned",
+      "searchable",
+      "public_posts",
+      "public_teams",
+      "avatar_path",
+      "is_admin",
+      "deleted_at",
+      "is_organizer",
+      "organization",
+      "organizer_title",
+      "organizer_expires_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "sessions": {
+    "columns": [
+      "token_hash",
+      "user_id",
+      "expires_at"
+    ],
+    "primary_key": [
+      "token_hash"
+    ]
+  },
+  "login_attempts": {
+    "columns": [
+      "email",
+      "attempts",
+      "reset_at"
+    ],
+    "primary_key": [
+      "email"
+    ]
+  },
+  "categories": {
+    "columns": [
+      "id",
+      "name"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "topics": {
+    "columns": [
+      "id",
+      "category",
+      "name",
+      "period",
+      "normalized_name",
+      "normalized_period",
+      "status",
+      "merged_into_id",
+      "created_by",
+      "created_at",
+      "updated_at",
+      "description",
+      "official_url",
+      "manager_id",
+      "certification",
+      "certified_at",
+      "certified_by",
+      "organization_key",
+      "organization_label",
+      "resources_json",
+      "organization_id"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "topic_aliases": {
+    "columns": [
+      "id",
+      "topic_id",
+      "category",
+      "name",
+      "period",
+      "normalized_name",
+      "normalized_period",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "posts": {
+    "columns": [
+      "id",
+      "owner_id",
+      "title",
+      "category",
+      "description",
+      "tags",
+      "place",
+      "deadline",
+      "event_time",
+      "extras",
+      "topic_id",
+      "status",
+      "end_reason",
+      "created_at",
+      "updated_at",
+      "taken_down"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "roles": {
+    "columns": [
+      "id",
+      "post_id",
+      "name",
+      "capacity",
+      "description",
+      "tags",
+      "accepting",
+      "grades",
+      "schools"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "post_embeddings": {
+    "columns": [
+      "post_id",
+      "model_key",
+      "source",
+      "vector"
+    ],
+    "primary_key": [
+      "post_id"
+    ]
+  },
+  "applications": {
+    "columns": [
+      "id",
+      "post_id",
+      "role_id",
+      "user_id",
+      "status",
+      "message",
+      "experience",
+      "portfolio",
+      "resources",
+      "reason",
+      "created_at",
+      "updated_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "application_bans": {
+    "columns": [
+      "id",
+      "post_id",
+      "user_id",
+      "reason",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "application_events": {
+    "columns": [
+      "id",
+      "application_id",
+      "actor_id",
+      "status",
+      "reason",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "drafts": {
+    "columns": [
+      "id",
+      "user_id",
+      "payload",
+      "updated_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "attachments": {
+    "columns": [
+      "id",
+      "owner_id",
+      "post_id",
+      "filename",
+      "content_type",
+      "content",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "profile_attachments": {
+    "columns": [
+      "id",
+      "owner_id",
+      "filename",
+      "content_type",
+      "content",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "application_attachments": {
+    "columns": [
+      "id",
+      "owner_id",
+      "application_id",
+      "filename",
+      "content_type",
+      "content",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "favorites": {
+    "columns": [
+      "user_id",
+      "post_id"
+    ],
+    "primary_key": [
+      "user_id",
+      "post_id"
+    ]
+  },
+  "notices": {
+    "columns": [
+      "id",
+      "user_id",
+      "body",
+      "post_id",
+      "is_read",
+      "created_at",
+      "actor_id",
+      "event_key",
+      "kind",
+      "target_path"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "messages": {
+    "columns": [
+      "id",
+      "sender_id",
+      "recipient_id",
+      "body",
+      "is_read",
+      "created_at",
+      "recalled_at",
+      "client_id"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "message_attachments": {
+    "columns": [
+      "message_id",
+      "filename",
+      "content"
+    ],
+    "primary_key": [
+      "message_id"
+    ]
+  },
+  "email_codes": {
+    "columns": [
+      "id",
+      "email",
+      "purpose",
+      "code_hash",
+      "user_id",
+      "expires_at",
+      "attempts",
+      "consumed",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "admin_actions": {
+    "columns": [
+      "id",
+      "admin_id",
+      "target_user_id",
+      "action",
+      "reason",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "admin_post_actions": {
+    "columns": [
+      "id",
+      "admin_id",
+      "post_id",
+      "action",
+      "reason",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "group_chats": {
+    "columns": [
+      "id",
+      "post_id",
+      "dissolved_by",
+      "dissolved_at",
+      "read_only",
+      "retention_until",
+      "full_at",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "chat_members": {
+    "columns": [
+      "chat_id",
+      "user_id",
+      "history_after_id",
+      "last_read_id",
+      "muted",
+      "role_name",
+      "deleted_at"
+    ],
+    "primary_key": [
+      "chat_id",
+      "user_id"
+    ]
+  },
+  "chat_message_deletions": {
+    "columns": [
+      "chat_id",
+      "user_id",
+      "message_id",
+      "created_at"
+    ],
+    "primary_key": [
+      "chat_id",
+      "user_id",
+      "message_id"
+    ]
+  },
+  "chat_messages": {
+    "columns": [
+      "id",
+      "chat_id",
+      "sender_id",
+      "body",
+      "client_id",
+      "created_at",
+      "recalled_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "chat_message_attachments": {
+    "columns": [
+      "message_id",
+      "filename",
+      "content"
+    ],
+    "primary_key": [
+      "message_id"
+    ]
+  },
+  "organizations": {
+    "columns": [
+      "id",
+      "name",
+      "name_key",
+      "legacy_key"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "organizer_requests": {
+    "columns": [
+      "id",
+      "user_id",
+      "organization",
+      "organization_key",
+      "title",
+      "statement",
+      "proof_url",
+      "filename",
+      "content",
+      "status",
+      "reviewer_id",
+      "reason",
+      "created_at",
+      "reviewed_at",
+      "organization_id",
+      "new_organization"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "organizer_identities": {
+    "columns": [
+      "id",
+      "user_id",
+      "organization_key",
+      "organization",
+      "title",
+      "expires_at",
+      "revoked_at",
+      "organization_id"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "topic_claim_requests": {
+    "columns": [
+      "id",
+      "topic_id",
+      "identity_id",
+      "statement",
+      "status",
+      "reviewer_id",
+      "reason",
+      "created_at",
+      "reviewed_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "topic_merge_requests": {
+    "columns": [
+      "id",
+      "applicant_id",
+      "source_id",
+      "target_id",
+      "statement",
+      "status",
+      "reviewer_id",
+      "reason",
+      "created_at",
+      "reviewed_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "topic_merge_sources": {
+    "columns": [
+      "request_id",
+      "topic_id"
+    ],
+    "primary_key": [
+      "request_id",
+      "topic_id"
+    ]
+  },
+  "topic_attachments": {
+    "columns": [
+      "id",
+      "owner_id",
+      "topic_id",
+      "filename",
+      "content",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "topic_identity_events": {
+    "columns": [
+      "id",
+      "actor_id",
+      "user_id",
+      "topic_id",
+      "action",
+      "detail",
+      "created_at",
+      "organization_id"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "blocks": {
+    "columns": [
+      "blocker_id",
+      "blocked_id",
+      "created_at"
+    ],
+    "primary_key": [
+      "blocker_id",
+      "blocked_id"
+    ]
+  },
+  "message_deletions": {
+    "columns": [
+      "user_id",
+      "message_id",
+      "created_at"
+    ],
+    "primary_key": [
+      "user_id",
+      "message_id"
+    ]
+  },
+  "hidden_conversations": {
+    "columns": [
+      "user_id",
+      "peer_id",
+      "through_id"
+    ],
+    "primary_key": [
+      "user_id",
+      "peer_id"
+    ]
+  },
+  "reports": {
+    "columns": [
+      "id",
+      "reporter_id",
+      "target_type",
+      "target_id",
+      "subject_user_id",
+      "post_id",
+      "subject_message_id",
+      "reason",
+      "target_summary",
+      "status",
+      "resolution",
+      "action",
+      "admin_id",
+      "created_at",
+      "resolved_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  },
+  "post_actions": {
+    "columns": [
+      "id",
+      "admin_id",
+      "post_id",
+      "action",
+      "reason",
+      "created_at"
+    ],
+    "primary_key": [
+      "id"
+    ]
+  }
+}

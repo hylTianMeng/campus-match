@@ -5,7 +5,7 @@
 以及 name 截断 / 空 username 回退 / 允许重名。
 """
 
-import sqlite3
+from pymysql import IntegrityError
 from unittest.mock import Mock
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -34,7 +34,6 @@ def _reset_consumed_codes():
 @pytest.fixture
 def gitlab_client(tmp_path, monkeypatch):
     """全新临时库 + 固定的前端地址与 GitLab OAuth 配置（无种子账号）。"""
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "gitlab.sqlite3"))
     monkeypatch.setenv("FRONTEND_ORIGIN", FRONTEND_ORIGIN)
     monkeypatch.setattr(gitlab.client, "client_id", "test-client-id")
     monkeypatch.setattr(gitlab.client, "client_secret", "test-client-secret")
@@ -258,7 +257,7 @@ def test_d11_link_or_create_requeries_after_integrity_error():
                 calls["select"] += 1
                 return Cursor(None if calls["select"] == 1 else existing)
             if sql.startswith("INSERT INTO users"):
-                raise sqlite3.IntegrityError("UNIQUE constraint failed: users.email")
+                raise IntegrityError("UNIQUE constraint failed: users.email")
             raise AssertionError(f"unexpected sql: {sql}")
 
     assert gitlab_router._link_or_create(FakeDb(), CAMPUS_EMAIL, "kou") == (existing, False)

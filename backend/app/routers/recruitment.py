@@ -190,7 +190,7 @@ def categories(db=Depends(get_db_readonly)):
 def post_tags(db=write_db):
     rows = db.execute(
         "SELECT value FROM posts p JOIN users u ON u.id=p.owner_id "
-        f"JOIN json_each(p.tags) WHERE {PUBLIC_RECRUITMENT} "
+        f"JOIN JSON_TABLE(p.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) json_values WHERE {PUBLIC_RECRUITMENT} "
         "AND value<>'' GROUP BY value ORDER BY count(*) DESC,value"
     ).fetchall()
     return [row["value"] for row in rows]
@@ -242,7 +242,7 @@ def search_suggestions(
         "description": " · ".join(filter(None, (row["category"], row["topic_name"]))),
     } for row in posts)
 
-    term_cte = "WITH terms(term) AS (SELECT value FROM json_each(?)) "
+    term_cte = "WITH terms(term) AS (SELECT value FROM JSON_TABLE(?, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) json_values) "
     term_params = (params[0],)
     topics = db.execute(
         term_cte + f"""
@@ -271,7 +271,7 @@ def search_suggestions(
 
     tags = db.execute(
         term_cte + f"""
-        SELECT j.value FROM posts p JOIN users u ON u.id=p.owner_id JOIN json_each(p.tags) j
+        SELECT j.value FROM posts p JOIN users u ON u.id=p.owner_id JOIN JSON_TABLE(p.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) j
         WHERE {PUBLIC_RECRUITMENT} AND j.value<>'' AND {every_term(field_contains('j.value'))}
         GROUP BY j.value ORDER BY count(*) DESC,j.value LIMIT 5
         """,
@@ -886,7 +886,7 @@ def favorites(user=Depends(current_user), db=Depends(get_db_readonly)):
 @router.put("/posts/{post_id}/favorite")
 def favorite(post_id: int, user=Depends(student), db=write_db):
     require_post(db, post_id)
-    db.execute("INSERT OR IGNORE INTO favorites VALUES(?,?)", (user["id"], post_id))
+    db.insert_ignore("INSERT INTO favorites VALUES(?,?)", (user["id"], post_id))
     return {"ok": True}
 
 

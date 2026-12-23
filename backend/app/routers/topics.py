@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import json
-import sqlite3
+from pymysql import IntegrityError
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -204,7 +204,7 @@ def topic_detail(
             UNION SELECT t.id FROM topics t JOIN sources s ON t.merged_into_id=s.id
         )
         SELECT t.* FROM topics t JOIN sources s ON s.id=t.id
-        WHERE t.description<>'' OR t.official_url<>'' OR json_array_length(t.resources_json)>0
+        WHERE t.description<>'' OR t.official_url<>'' OR JSON_LENGTH(t.resources_json)>0
         ORDER BY t.name,t.id""",
         (topic_id,),
     ).fetchall()
@@ -348,7 +348,7 @@ def edit_admin_topic(topic_id: int, data: TopicAdminEdit, user=Depends(admin), d
             (new_name, new_category, new_period, new_normalized_name, new_normalized_period,
              data.description, now(), topic_id),
         )
-    except sqlite3.IntegrityError as exc:
+    except IntegrityError as exc:
         # 并发兜底：唯一索引 topic_canonical_key 命中时给出更友好的 409。
         raise HTTPException(409, "该名称已属于其他主题，请刷新后重试") from exc
 
@@ -397,8 +397,8 @@ def add_topic_alias(topic_id: int, data: TopicAliasCreate, user=Depends(admin), 
     ).fetchone()
     if (canonical and canonical["id"] != topic_id) or (alias and alias["topic_id"] != topic_id):
         raise HTTPException(409, "该名称和学期/届次已属于其他主题")
-    db.execute(
-        "INSERT OR IGNORE INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
+    db.insert_ignore(
+        "INSERT INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
         (topic_id, topic["category"], name, period, normalized_name, normalized_period, now()),
     )
     return {"ok": True}
@@ -435,8 +435,8 @@ def merge_topic(topic_id: int, data: TopicMerge, user=Depends(admin), db=write_d
             "UPDATE topic_aliases SET topic_id=? WHERE category=? AND normalized_name=? AND normalized_period=?",
             (target["id"], source["category"], *source_key),
         )
-        db.execute(
-            "INSERT OR IGNORE INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
+        db.insert_ignore(
+            "INSERT INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
             (target["id"], source["category"], source["name"], source["period"], *source_key, now()),
         )
     db.execute("UPDATE topic_aliases SET topic_id=? WHERE topic_id=?", (target["id"], source["id"]))
@@ -487,8 +487,8 @@ def edit_topic_period(topic_id: int, data: TopicPeriodEdit, user=Depends(admin),
     db.executemany("DELETE FROM topic_aliases WHERE id=?", [(alias["id"],) for alias in aliases])
     for alias in aliases:
         if alias["normalized_name"] != topic["normalized_name"]:
-            db.execute(
-                "INSERT OR IGNORE INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
+            db.insert_ignore(
+                "INSERT INTO topic_aliases(topic_id,category,name,period,normalized_name,normalized_period,created_at) VALUES(?,?,?,?,?,?,?)",
                 (topic_id, topic["category"], alias["name"], period, alias["normalized_name"], key, alias["created_at"]),
             )
     record(db, user, 'topic.period_edited', f'{topic["period"]} → {period}', topic_id=topic_id)

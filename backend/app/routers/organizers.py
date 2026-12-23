@@ -122,7 +122,7 @@ def merge_sources(db, request):
 def merge_impact(db, request):
     return [dict(row) for row in db.execute(
         'SELECT t.id,t.name,t.category,t.period,count(p.id) AS post_count,'
-        "(t.description<>'' OR t.official_url<>'' OR json_array_length(t.resources_json)>0) AS has_information "
+        "(t.description<>'' OR t.official_url<>'' OR JSON_LENGTH(t.resources_json)>0) AS has_information "
         'FROM topics t LEFT JOIN posts p ON p.topic_id=t.id WHERE t.id=? OR t.id IN '
         '(SELECT topic_id FROM topic_merge_sources WHERE request_id=?) GROUP BY t.id ORDER BY t.name,t.id',
         (request['source_id'], request['id']),
@@ -310,8 +310,8 @@ def review_organizer(request_id: int, data: OrganizerReview, user=Depends(admin)
         expires_at = (datetime.now(timezone.utc) + timedelta(days=data.valid_days)).isoformat()
         db.execute(
             'INSERT INTO organizer_identities(user_id,organization_key,organization_id,organization,title,expires_at) '
-            'VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,organization_key) DO UPDATE SET organization=excluded.organization, '
-            'title=excluded.title,expires_at=excluded.expires_at,revoked_at=NULL',
+            'VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE organization=VALUES(organization), '
+            'title=VALUES(title),expires_at=VALUES(expires_at),revoked_at=NULL',
             (row['user_id'], organization['legacy_key'], organization_id, organization['name'], '', expires_at),
         )
     status = 'approved' if data.approve else 'rejected'
@@ -398,9 +398,9 @@ def upload_topic_attachment(data: AttachmentUpload, user=Depends(student), db=wr
     cutoff = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
     db.execute(
         "DELETE FROM topic_attachments WHERE owner_id=? AND topic_id IS NULL AND created_at<? "
-        "AND id NOT IN (SELECT json_extract(item.value,'$.attachment_id') FROM drafts d, "
-        "json_each(d.payload,'$.topic_resources') item WHERE d.user_id=? AND item.type='object' "
-        "AND json_type(item.value,'$.attachment_id')='integer')",
+        "AND id NOT IN (SELECT item.attachment_id FROM drafts d, "
+        "JSON_TABLE(d.payload, '$.topic_resources[*]' COLUMNS(attachment_id BIGINT PATH '$.attachment_id' NULL ON ERROR)) item WHERE d.user_id=? "
+        "AND item.attachment_id IS NOT NULL)",
         (user['id'], cutoff, user['id']),
     )
     attachment_id = db.execute(

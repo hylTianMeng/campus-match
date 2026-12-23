@@ -164,7 +164,7 @@ def my_chats(user=Depends(current_user), db=Depends(get_db_readonly)):
                      WHERE d.chat_id=c.id AND d.user_id=m.user_id
                  ) ORDER BY id DESC LIMIT 1) AS last_recalled_at,
                (SELECT count(*) FROM chat_messages x
-                 WHERE x.chat_id=c.id AND x.id>max(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
+                 WHERE x.chat_id=c.id AND x.id>GREATEST(m.last_read_id,m.history_after_id) AND x.sender_id<>m.user_id
                    AND x.id NOT IN (
                        SELECT d.message_id FROM chat_message_deletions d
                        WHERE d.chat_id=c.id AND d.user_id=m.user_id
@@ -265,8 +265,8 @@ def delete_chat_message(
     ).fetchone()
     if not message:
         raise HTTPException(404, "消息不存在")
-    db.execute(
-        "INSERT OR IGNORE INTO chat_message_deletions(chat_id,user_id,message_id,created_at) VALUES(?,?,?,?)",
+    db.insert_ignore(
+        "INSERT INTO chat_message_deletions(chat_id,user_id,message_id,created_at) VALUES(?,?,?,?)",
         (chat_id, user["id"], message_id, now()),
     )
     return {"ok": True}

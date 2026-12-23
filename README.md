@@ -40,7 +40,7 @@ npm.cmd run dev
 `npm.cmd run build -- --configLoader runner`，再运行
 `npm.cmd run preview -- --configLoader runner` 来预览构建结果。
 
-校园组队平台的初版代码，技术栈为 **React + TypeScript + FastAPI + SQLite**。
+校园组队平台的初版代码，技术栈为 **React + TypeScript + FastAPI + MySQL**。
 页面沿用 `static-page-complete/dist` 当前静态原型的布局和样式；原型独立保留，不参与应用运行。
 
 ## 目录
@@ -52,11 +52,11 @@ frontend/                 React 19 + TypeScript + Vite
   src/api.ts              API 客户端、加载/错误状态、轮询
   src/context.tsx         当前会话与操作反馈
   e2e/                    浏览器端完整流程测试
-backend/                  FastAPI + Python sqlite3
+backend/                  FastAPI + MySQL 8.4 / PyMySQL
   app/routers/            账户、招募申请、同学消息 HTTP 接口
   app/services.py         申请审核与招募状态转换
-  app/db.py               SQLite 事务、数据库连接、截止处理
-  app/schema.sql          v1 数据结构与约束
+  app/db.py               MySQL 事务、数据库连接、截止处理
+  app/schema.sql          MySQL 数据结构、外键与条件唯一约束
   app/schemas.py          请求校验
   app/auth.py             密码校验、会话与权限依赖
   app/seed.py              显式导入本地开发数据
@@ -66,7 +66,9 @@ scripts/e2e_server.py      使用临时数据库启动测试后端
 
 ## 本地启动
 
-需要 **Node.js 22.12+、npm、Python 3.10+**（新环境推荐 Python 3.12）。以下命令从仓库根目录开始。
+需要 **Node.js 22.12+、npm、Python 3.10+、MySQL 8.4**（新环境推荐 Python 3.12）。以下命令从仓库根目录开始。
+
+先按 [MySQL 配置与迁移](doc/mysql-migration.md) 创建数据库及账号，复制 `backend/.env.example` 为 `backend/.env` 并填写 `DATABASE_URL`。
 
 终端一，启动后端：
 
@@ -90,7 +92,7 @@ npm run dev
 - API 文档：<http://127.0.0.1:8000/docs>
 - 健康检查：<http://127.0.0.1:8000/api/health>
 
-开发数据库默认保存在 `backend/data/campuscrew.sqlite3`，重启后保留数据，不提交到 Git。招募附件、个人主页附件及申请附件也保存在此数据库中；备份或迁移时需一并保留。
+应用通过 `DATABASE_URL` 连接 MySQL，重启后数据保留。招募、个人资料、申请和消息附件均保存在数据库中。已有 SQLite 文件通过离线迁移工具导入，源文件保留，不自动清空或覆盖。
 `app.seed` 只在没有用户时添加演示账号、六条原型招募和一条完整功能示例（含岗位、附件及申请状态），不覆盖已有业务数据；它不会随服务启动自动执行。
 
 ### 本地开发账号
@@ -153,14 +155,14 @@ npm run dev
 ..\.conda\python.exe -m app.recruitment_embeddings
 ```
 
-模型及分词器约 487 MB，默认保存在 `backend/data/semantic-model/`，也可通过 `SEARCH_MODEL_DIR` 指定目录。后端在本机 CPU 推理，启动后构建 SQLite 索引，每 10 秒检查公开招募的变化。更新中的索引会按当前公开权限和内容校验。模型缺失或加载失败时，发现页仍可使用关键词搜索和拼写建议。
+模型及分词器约 487 MB，默认保存在 `backend/data/semantic-model/`，也可通过 `SEARCH_MODEL_DIR` 指定目录。后端在本机 CPU 推理，启动后构建 MySQL 索引，每 10 秒检查公开招募的变化。更新中的索引会按当前公开权限和内容校验。模型缺失或加载失败时，发现页仍可使用关键词搜索和拼写建议。
 
 消息与治理的逐项实现状态见 [临时清单](TEMP-message-governance-checklist.md)。
 
 ## 验证
 
 ```bash
-# API、权限及真实 SQLite 并发测试
+# API、权限及真实 MySQL 并发测试
 backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
 cd backend
 .venv/bin/python -m pytest -q
@@ -197,7 +199,8 @@ npm run test:e2e
 
 后端启动会自动读取工作目录中的 `.env`，shell 环境变量优先。参考 `backend/.env.example`，本机配置保存在 `backend/.env`。
 
-- `DATABASE_PATH`：SQLite 文件路径，推荐绝对路径。
+- `DATABASE_URL`：MySQL 连接地址（密码中的特殊字符须 URL 编码）。
+- `TEST_DATABASE_URL`：隔离测试凭证，测试只创建并删除 `campusmatch_test_` 前缀的临时数据库。
 - `ALLOWED_ORIGINS`：允许浏览器写入的来源，逗号分隔；默认仅本地开发地址。
 - `COOKIE_SECURE=1`：HTTPS 部署时启用 Secure Cookie。
 - `SEED_PASSWORD`：首次导入开发账号使用的密码。

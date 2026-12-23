@@ -14,7 +14,6 @@ PUBLIC_RECRUITMENT = """p.status='open' AND u.banned=0 AND u.deleted_at IS NULL
 
 
 def search_terms(db, query):
-    db.create_function("search_text", 1, normalize_topic_part, deterministic=True)
     return list(dict.fromkeys(normalize_topic_part(query).split()))
 
 
@@ -43,21 +42,21 @@ POST_SCORE = f"""(
         SELECT CASE
             WHEN search_text(p.title)=term THEN 10
             WHEN instr(search_text(p.title), term)=1 THEN 9
-            WHEN EXISTS (SELECT 1 FROM json_each(p.tags) WHERE search_text(value)=term) THEN 8
+            WHEN EXISTS (SELECT 1 FROM JSON_TABLE(p.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) json_values WHERE search_text(value)=term) THEN 8
             WHEN {field_contains('p.title')} THEN 7
             WHEN t.id IS NOT NULL AND {topic_match()} THEN 6
-            WHEN EXISTS (SELECT 1 FROM json_each(p.tags) WHERE {field_contains('value')}) THEN 5
+            WHEN EXISTS (SELECT 1 FROM JSON_TABLE(p.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) json_values WHERE {field_contains('value')}) THEN 5
             WHEN EXISTS (
                 SELECT 1 FROM roles r WHERE r.post_id=p.id AND (
                     {field_contains('r.name')}
-                    OR EXISTS (SELECT 1 FROM json_each(r.tags) WHERE {field_contains('value')})
+                    OR EXISTS (SELECT 1 FROM JSON_TABLE(r.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) json_values WHERE {field_contains('value')})
                 )
             ) THEN 4
             WHEN {field_contains('p.category')} THEN 3
             WHEN {field_contains('p.description')} THEN 2
             ELSE 0
         END AS weight FROM terms
-    )
+    ) weights
 )"""
 
 
@@ -78,21 +77,21 @@ def matching_posts(visibility, terms, category="", tag="", semantic=None, *, unt
     if tag_values:
         placeholders = ",".join("?" for _ in tag_values)
         filters.append(
-            f"EXISTS (SELECT 1 FROM json_each(p.tags) WHERE search_text(value) IN ({placeholders}))"
+            f"EXISTS (SELECT 1 FROM JSON_TABLE(p.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) json_values WHERE search_text(value) IN ({placeholders}))"
         )
         params.extend(tag_values)
     topic_join = "LEFT JOIN topics t ON t.id=p.topic_id" if terms else ""
     score = POST_SCORE if terms else "0"
     if semantic:
         matches = """SELECT c.*,coalesce(s.value, 0) AS semantic
-            FROM candidates c LEFT JOIN json_each(?) s ON c.id=CAST(s.key AS INTEGER)
+            FROM candidates c LEFT JOIN JSON_TABLE(?, '$[*]' COLUMNS(`key` BIGINT PATH '$.id', value DOUBLE PATH '$.score')) s ON c.id=CAST(s.`key` AS SIGNED)
             WHERE c.relevance>0 OR s.value IS NOT NULL"""
-        params.append(json.dumps(semantic))
+        params.append(json.dumps([{'id': key, 'score': value} for key, value in semantic.items()]))
     else:
         matches = "SELECT *,0 AS semantic FROM candidates"
         if terms:
             matches += " WHERE relevance>0"
-    query = f"""WITH terms(term) AS (SELECT value FROM json_each(?)),
+    query = f"""WITH terms(term) AS (SELECT value FROM JSON_TABLE(?, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) json_values),
         candidates AS (
             SELECT p.id, p.title, p.category, p.topic_id, p.created_at, p.deadline, {score} AS relevance
             FROM posts p JOIN users u ON u.id=p.owner_id {topic_join}
@@ -127,10 +126,10 @@ def spelling_suggestion(db, query, category, tag, *, unthemed_only=False, themed
     matches, params = matching_posts(PUBLIC_RECRUITMENT, [], category, tag, unthemed_only=unthemed_only, themed_only=themed_only)
     rows = db.execute(matches + """
         SELECT value,count(*) AS uses FROM (
-            SELECT j.value FROM matches m JOIN posts p ON p.id=m.id JOIN json_each(p.tags) j
+            SELECT j.value FROM matches m JOIN posts p ON p.id=m.id JOIN JSON_TABLE(p.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) j
             UNION ALL
-            SELECT j.value FROM matches m JOIN roles r ON r.post_id=m.id JOIN json_each(r.tags) j
-        )
+            SELECT j.value FROM matches m JOIN roles r ON r.post_id=m.id JOIN JSON_TABLE(r.tags, '$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) j
+        ) tag_values
         GROUP BY value ORDER BY uses DESC, value
         """, params)
     tags = [row["value"] for row in rows if SPELLING_WORD.fullmatch(row["value"])]
