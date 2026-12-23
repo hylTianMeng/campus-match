@@ -19,13 +19,6 @@ const TOPIC_NAME_LABELS: Record<string, string> = {
   '兴趣活动': '活动 / 活动系列名称 *',
   '公益实践': '实践项目 / 活动名称 *',
 };
-const TOPIC_NAME_EXAMPLES: Record<string, string> = {
-  '课程项目': '例如：思想道德与法治',
-  '学科竞赛': '例如：中国国际大学生创新大赛',
-  '学术科研': '例如：校园无障碍环境调研',
-  '兴趣活动': '例如：周末摄影活动',
-  '公益实践': '例如：社区数字助老实践',
-};
 const PERIOD_REQUIRED_CATEGORIES = ['课程项目', '学科竞赛'];
 const blankPost = (): PostInput => ({
   title: '',
@@ -600,37 +593,37 @@ export function Publish() {
               <ErrorNote error={categories.error} />
               {!ended && topicCategory && (
                 <>
-                  <Field label="主题" id="pf-topic">
-                    <select
-                      {...invalidField('topic')}
+                  <div id="pf-topic">
+                    <Combobox label="主题" {...invalidField('topic')}
                       disabled={topicOptions.loading || uploading}
-                      value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : ''}
-                      onChange={(e) => {
-                        if (e.target.value === 'new') {
-                          clearTopic('new');
-                        } else if (e.target.value) {
-                          const selected = topicOptions.data?.find((item) => item.id === Number(e.target.value));
-                          if (selected) selectTopic(selected.id, selected);
-                        } else {
-                          clearTopic();
-                        }
+                      value={topicMode === 'new' ? 'new' : form.topic_id ? String(form.topic_id) : 'none'}
+                      options={[
+                        'none',
+                        ...(form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) ? [String(form.topic_id)] : []),
+                        ...(topicOptions.data ?? []).map((item) => String(item.id)),
+                        'new',
+                      ]}
+                      formatOption={(value) => {
+                        if (value === 'none') return '暂不关联主题';
+                        if (value === 'new') return '＋ 创建新主题';
+                        const item = topicOptions.data?.find((topic) => String(topic.id) === value);
+                        if (item) return item.name + (item.period ? ' · ' + item.period : '') + (item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 官方认证' : '');
+                        return (form.topic_name || `主题 #${form.topic_id}`) + (form.topic_period ? ' · ' + form.topic_period : '') + (form.topic_id === archivedTopicId ? '（已归档）' : '');
                       }}
-                    >
-                      <option value="">暂不关联主题</option>
-                      {form.topic_id && !topicOptions.data?.some((item) => item.id === form.topic_id) && (
-                      <option value={form.topic_id}>{form.topic_name || `主题 #${form.topic_id}`}{form.topic_period ? ` · ${form.topic_period}` : ''}{form.topic_id === archivedTopicId ? '（已归档）' : ''}</option>
-                      )}
-                      {topicOptions.data?.map((item) => (
-                        <option key={item.id} value={item.id}>{item.name}{item.period ? ' · ' + item.period : ''}{item.certification === 'platform' ? ' ✓ 平台认证' : item.certification === 'organizer' ? ' ✓ 官方认证' : ''}</option>
-                      ))}
-                      <option value="new">＋ 创建新主题</option>
-                    </select>
+                      onChange={(value) => {
+                        if (value === 'new') clearTopic('new');
+                        else if (value === 'none') clearTopic();
+                        else {
+                          const selected = topicOptions.data?.find((item) => item.id === Number(value));
+                          if (selected) selectTopic(selected.id, selected);
+                        }
+                      }} />
                     {fieldErr('topic')}
-                  </Field>
+                  </div>
                   <LoadState loading={topicOptions.loading} error={topicOptions.error} retry={topicOptions.refresh} />
                   {topicMode === 'new' && (
-                    <div className={'formgrid' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
-                      <Field label={TOPIC_NAME_LABELS[topicCategory] + ' *'} id="pf-topic_name">
+                    <div className={'formgrid publish-topic-form' + (topicRequiresPeriod ? '' : ' topic-name-only-form')}>
+                      <Field label={TOPIC_NAME_LABELS[topicCategory]} id="pf-topic_name">
                         <input
                           {...invalidField('topic_name')}
                           maxLength={100}
@@ -639,7 +632,6 @@ export function Publish() {
                             setTopicMode('new');
                             set('topic_name', e.target.value);
                           }}
-                          placeholder={TOPIC_NAME_EXAMPLES[topicCategory]}
                         />
                         {fieldErr('topic_name')}
                       </Field>
@@ -656,9 +648,11 @@ export function Publish() {
                           {fieldErr('topic_period')}
                         </Field>
                       )}
-                      <Field label="主题介绍">
-                        <textarea value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} placeholder="可以暂不填写，主题无需设置负责人。" />
-                      </Field>
+                      <div className="publish-topic-intro">
+                        <Field label="主题介绍">
+                          <AutoGrowTextarea aria-label="主题介绍" value={form.topic_description ?? ''} maxLength={10000} onChange={e => set('topic_description', e.target.value)} />
+                        </Field>
+                      </div>
                       <div id="pf-topic_resources">
                         <ResourceEditor compact purpose="topic" value={form.topic_resources ?? []}
                           onChange={(items) => set('topic_resources', items)} busy={busy || uploading} onUploading={setUploading} />
@@ -666,16 +660,6 @@ export function Publish() {
                       </div>
                     </div>
                   )}
-                  <p className="small muted">
-                    {topicCategory === '课程项目' || topicCategory === '学科竞赛'
-                      ? '主题按课程与学期或赛事与届次聚合。'
-                      : topicCategory === '学术科研'
-                        ? '可按具体课题或科研项目聚合同一方向的招募，无需填写周期。'
-                        : topicCategory === '兴趣活动'
-                          ? '可按活动或活动系列聚合招募，无需填写周期。'
-                          : '可按实践项目或活动聚合招募，无需填写周期。'}
-                    {' '}关联后，招募会显示在对应主题页面；不关联也可以正常发布。
-                  </p>
                 </>
               )}
               {ended && form.topic_name && (

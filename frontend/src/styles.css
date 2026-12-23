@@ -5350,3 +5350,15 @@ dialog:has(.organizer-apply-form) { width: min(620px, calc(100% - 32px)); }
 @media (max-width: 600px) {
   .organizer-form-actions .btn { flex: 1 1 auto; }
 }
+
+/* 创建主题：基本字段并排，介绍与资料独立整行。 */
+.publish-page .publish-topic-form { margin: 8px 0 24px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fcfaff; align-items: start; gap: 18px 20px; }
+.publish-topic-form .topic-period-selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.publish-topic-form .topic-period-selects > select { min-width: 0; }
+.publish-topic-form .publish-topic-intro, .publish-topic-form #pf-topic_resources { grid-column: 1 / -1; min-width: 0; }
+.publish-topic-form .field { margin-bottom: 0; }
+.publish-topic-form #pf-topic_resources { border-top: 1px solid var(--line); padding-top: 18px; }
+.publish-page .publish-topic-form.topic-name-only-form { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 740px) {
+  .publish-page .publish-topic-form { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+}
