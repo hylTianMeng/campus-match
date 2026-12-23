@@ -66,6 +66,8 @@ export function Admin() {
       <Header title="后台用户管理" />
       <form
         className="search"
+        role="search"
+        aria-label="筛选用户"
         onSubmit={(e) => {
           e.preventDefault();
           setQuery(q);
@@ -86,7 +88,7 @@ export function Admin() {
       {data.data?.length === 0 && <Empty title="没有符合条件的用户" />}
       {Boolean(data.data?.length) && (
         <div className="panel" style={{ overflowX: 'auto' }}>
-          <table>
+          <table className="admin-user-results" aria-label="用户列表">
             <thead>
               <tr>
                 <th>ID</th>

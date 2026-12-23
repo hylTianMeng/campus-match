@@ -250,7 +250,7 @@ export function Posts() {
                   · 更新于 {date(p.updated_at)}
                 </p>
               </div>
-              <div className="actions">
+              <div className="actions managed-post-actions">
                 <Link className="btn secondary" to={'/posts/' + p.id + '/applications'}>
                   管理申请
                 </Link>
@@ -275,7 +275,7 @@ export function Posts() {
                   </>
                 )}
                 <button
-                  className="link"
+                  className="link managed-post-delete"
                   onClick={() =>
                     ask({
                       title: '删除招募',

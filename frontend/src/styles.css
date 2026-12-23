@@ -1529,6 +1529,14 @@ dialog .actions {
     padding: 5px 0;
     border: 0;
   }
+  .admin-user-results td[data-label] {
+    display: grid;
+    grid-template-columns: 4em minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .admin-user-results td > .badge { justify-self: start; }
   td[data-label]:before {
     content: attr(data-label) '：';
     color: var(--muted);
@@ -2482,6 +2490,17 @@ button:disabled {
   min-height: 0;
   overflow-y: auto;
 }
+.notice-list .row.unread { background: var(--surface-tint); }
+.notice-list .num { white-space: nowrap; }
+.notice-list .actions:empty { display: none; }
+.notice-list .link,
+.managed-post-actions .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+.notice-pagination { justify-content: center; padding-block: 10px; }
+.managed-post-delete { color: var(--red); }
 
 .application-heading {
   display: flex;
@@ -3425,7 +3444,10 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 .post-roles .roleline {
   gap: 8px;
 }
+.post-roles .roleline > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .post-roles .roleline > span:last-child {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--p);
 }
@@ -3435,6 +3457,7 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   flex-wrap: wrap;
   gap: 7px;
 }
+.post-place { min-width: 0; overflow-wrap: anywhere; }
 .post-card .cardfoot {
   margin-top: 0;
   padding-top: 10px;
@@ -3450,6 +3473,10 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   margin-top: 18px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
+}
+.detail-description .bodycopy {
+  max-inline-size: 66ch;
+  overflow-wrap: anywhere;
 }
 .detail-description h2 {
   margin-bottom: 10px;
@@ -3562,6 +3589,8 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
 @media (max-width: 740px) {
   .chat .notice-head { min-height: 64px; padding: 8px 14px; flex-wrap: wrap; }
   .notice-back { display: inline-flex; min-height: 44px; padding-inline: 10px; }
+  .notice-list { padding-inline: 12px; }
+  .notice-list .link, .managed-post-actions .link { min-height: 44px; }
   .notice-head .actions button { min-height: 44px; }
 }
 
@@ -4143,7 +4172,29 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   gap: 8px;
 }
 .discover-search-actions .btn {
+  min-height: 44px;
   padding-inline: 14px;
+}
+.discover-search-actions .btn.discover-filter-toggle {
+  position: relative;
+  width: 44px;
+  padding: 0;
+}
+.discover-filter-toggle[aria-expanded="true"] {
+  background: #f6f0fb;
+  border-color: currentColor;
+}
+.discover-filter-toggle > span {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--p);
+  color: white;
+  font-size: 11px;
+  line-height: 18px;
 }
 .discover-search-submit-icon {
   display: none;
@@ -4235,7 +4286,7 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: -4px 2px 3px;
+  margin-top: 12px;
 }
 .discover-active-label {
   color: var(--muted);
@@ -4287,6 +4338,7 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   align-items: center;
   margin: 24px 0 16px;
 }
+.discover-results-heading:has(.discover-results-title:empty) { display: none; }
 .discover-results-title {
   display: flex;
   align-items: baseline;
@@ -4318,7 +4370,8 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   min-height: 38px;
   padding-block: 7px;
 }
-.discover-results-grid {
+.discover-results-grid,
+.discover-results .skeleton-cards {
   gap: 16px;
 }
 .discover-results-grid .post-card {
@@ -4398,6 +4451,11 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   overflow: hidden;
   flex-wrap: nowrap;
 }
+.discover-post-card .post-place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .discover-post-card .post-meta .badge {
   flex: 0 0 auto;
 }
@@ -4432,7 +4490,6 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   .discover-search-submit {
     width: 42px;
     min-width: 42px;
-    min-height: 42px;
     padding: 0;
     justify-content: center;
   }
@@ -4449,19 +4506,8 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
     stroke-linejoin: round;
     stroke-width: 2;
   }
-  .discover-tag-filter {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    scrollbar-width: thin;
-  }
-  .discover-tag-filter .tag,
-  .discover-tag-filter .small {
-    flex: 0 0 auto;
-  }
   .discover-active-filters {
     gap: 6px;
-    margin: -5px 1px 0;
   }
   .discover-active-label {
     flex: 0 0 auto;
@@ -4631,6 +4677,15 @@ dialog .profile-reminder-body { margin-bottom: 20px; }
   grid-column: 1 / -1;
   margin: 14px 0 0;
 }
+.settings-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 44px;
+  padding: 8px 0;
+  gap: 12px;
+  cursor: pointer;
+}
+.settings-option input { margin: 0; }
 .profile-editor-form {
   display: grid;
   gap: 0;

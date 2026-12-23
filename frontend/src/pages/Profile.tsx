@@ -282,13 +282,13 @@ export function Profile({ settings = false }: { settings?: boolean }) {
                 ['public_teams', '公开我的组队历史'],
               ] as const
             ).map(([key, label]) => (
-              <label className="row" key={key}>
+              <label className="row settings-option" key={key}>
                 <input
                   type="checkbox"
                   checked={form[key]}
                   onChange={(e) => setForm({ ...form, [key]: e.target.checked })}
                 />
-                {label}
+                <span>{label}</span>
               </label>
             ))}
             <p className="small muted" style={{ margin: '16px 0' }}>
@@ -353,7 +353,7 @@ export function Profile({ settings = false }: { settings?: boolean }) {
             </section>
             <section className="panel profile-edit-section profile-edit-resources">
               <div className="profile-edit-section-heading">
-                <div><span className="eyebrow">03 / MATERIALS</span><h2>资料与连接</h2></div>
+                <div><span className="eyebrow">03 / MATERIALS</span><h2>资料与链接</h2></div>
               </div>
               <ResourceEditor compact purpose="profile" key={user!.id} value={form.resources}
                 onChange={(resources) => setForm((current) => ({ ...current, resources }))}
