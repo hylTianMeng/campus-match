@@ -90,12 +90,11 @@ def test_group_targets_and_read_cursor(client, monkeypatch):
 
 
 def test_failed_commit_does_not_publish(client, monkeypatch):
-    import sqlite3
+    from pymysql import IntegrityError
     captured = []
     monkeypatch.setattr(realtime, "publish", captured.extend)
     with closing(connect()) as db:
-        with pytest.raises(sqlite3.IntegrityError), realtime.write_transaction(db, WRITE_LOCK):
-            db.execute("PRAGMA defer_foreign_keys=ON")
+        with pytest.raises(IntegrityError), realtime.write_transaction(db, WRITE_LOCK):
             notify(db, -1, "invalid recipient")
     assert not captured
 

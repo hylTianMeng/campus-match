@@ -3,7 +3,7 @@
 import re
 import json
 import unicodedata
-import sqlite3
+from pymysql import IntegrityError
 
 from fastapi import HTTPException
 
@@ -196,7 +196,7 @@ def resolve_post_topic(
             (category, name, period, normalized_name, normalized_period, creator_id, created, created),
         ).lastrowid
         db.execute('UPDATE topics SET description=? WHERE id=?', (description, topic_id))
-    except sqlite3.IntegrityError as exc:
+    except IntegrityError as exc:
         # A concurrent request may have created the same topic after the lookup.
         topic = db.execute(
             "SELECT id,status FROM topics WHERE category=? AND normalized_name=? AND normalized_period=?",

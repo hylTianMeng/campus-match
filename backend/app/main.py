@@ -1,5 +1,5 @@
 # Load ``.env`` before any application module reads environment variables
-# (db.py / emailing.py read DATABASE_PATH / SMTP_* at import time).
+# (database and email modules read DATABASE_URL / SMTP_*).
 from dotenv import load_dotenv
 
 load_dotenv()

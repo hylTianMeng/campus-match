@@ -1,4 +1,4 @@
-"""Recruitment state transitions; all callers run inside one SQLite transaction."""
+"""Recruitment state transitions; all callers run inside one MySQL transaction."""
 
 import json
 from collections import defaultdict
@@ -10,7 +10,7 @@ from .governance import require_interaction, post_visible, blocked
 
 
 OPEN_POSITIONS_BY_POST = """
-    SELECT r.post_id,sum(max(r.capacity-coalesce(a.accepted,0),0)) AS vacancies
+    SELECT r.post_id,sum(GREATEST(r.capacity-coalesce(a.accepted,0),0)) AS vacancies
     FROM roles r LEFT JOIN (
         SELECT role_id,count(*) AS accepted FROM applications WHERE status='accepted' GROUP BY role_id
     ) a ON a.role_id=r.id
@@ -207,7 +207,7 @@ def ensure_group_chat(db, post, user_id, role_name="成员"):
     db.execute(
         """INSERT INTO chat_members(chat_id,user_id,role_name,history_after_id)
            SELECT ?,?,?,coalesce(max(id),0) FROM chat_messages WHERE chat_id=?
-           ON CONFLICT(chat_id,user_id) DO UPDATE SET role_name=excluded.role_name""",
+           ON DUPLICATE KEY UPDATE role_name=VALUES(role_name)""",
         (chat_id, user_id, role_name, chat_id),
     )
     if user_id != post["owner_id"]:
@@ -280,8 +280,8 @@ def decide(db, app_id, user, action, reason, allow_reapply=True):
             raise HTTPException(422, "请填写原因")
         text = ("撤销录取：" if action == "revoke" else "未通过：") + reason
         if action == "reject" and not allow_reapply:
-            db.execute(
-                "INSERT OR IGNORE INTO application_bans(post_id,user_id,reason,created_at) VALUES(?,?,?,?)",
+            db.insert_ignore(
+                "INSERT INTO application_bans(post_id,user_id,reason,created_at) VALUES(?,?,?,?)",
                 (post["id"], app["user_id"], reason, now()),
             )
         transition(db, app, "rejected", text, user["id"])

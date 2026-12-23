@@ -84,7 +84,7 @@ def login(data: Login, response: Response, db=write_db):
             attempt["attempts"] + 1 if attempt and attempt["reset_at"] > now() else 1
         )
         db.execute(
-            "INSERT OR REPLACE INTO login_attempts VALUES(?,?,?)",
+            "INSERT INTO login_attempts VALUES(?,?,?) ON DUPLICATE KEY UPDATE attempts=VALUES(attempts),reset_at=VALUES(reset_at)",
             (email, count, attempt["reset_at"] if count > 1 else reset),
         )
         db.commit()  # Persist failed attempts even though the request raises.

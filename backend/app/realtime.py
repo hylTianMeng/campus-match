@@ -57,11 +57,19 @@ def publish(events):
             log.info("WebSocket event loop closed during publish")
 
 
-# Connection-local triggers record exactly the rows changed, including cascades,
-# INSERT OR IGNORE and changes made by background expiry. Nothing is persisted.
+# Transaction-scoped events are collected by InnoDB triggers and removed before
+# commit. A rollback removes both business writes and their invalidations.
 def trigger(name, operation, table, query, condition=""):
-    when = f" WHEN {condition}" if condition else ""
-    return f"CREATE TEMP TRIGGER IF NOT EXISTS {name} AFTER {operation} ON main.{table}{when} BEGIN INSERT OR IGNORE INTO events {query}; END;"
+    import re
+    if query.startswith('VALUES'):
+        rows = re.findall(r'\(([^()]*)\)', query)
+        query = ' UNION ALL '.join('SELECT CONNECTION_ID(),' + row for row in rows)
+    else:
+        query = re.sub(r'\bSELECT\b', 'SELECT CONNECTION_ID(),', query)
+    condition = condition.replace('old.deleted_at IS NOT new.deleted_at', 'NOT(old.deleted_at <=> new.deleted_at)')
+    check = '@campus_write_transaction=1' + (' AND (' + condition + ')' if condition else '')
+    sql = f"CREATE TRIGGER `{name}` AFTER {operation} ON `{table}` FOR EACH ROW BEGIN IF {check} THEN INSERT IGNORE INTO realtime_events(connection_id,uid,kind,subject) {query}; END IF; END"
+    return name, sql
 
 
 def group_targets(chat, kind):
@@ -107,18 +115,27 @@ for op in ("INSERT", "UPDATE"):
     TRIGGERS.append(trigger("hide_" + op, op, "hidden_conversations", "VALUES(new.user_id,'dm.info_changed',new.peer_id)"))
 
 
+def install_triggers(db):
+    existing = {row['TRIGGER_NAME'] for row in db.execute(
+        'SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()')}
+    for name, sql in TRIGGERS:
+        if name not in existing: db.execute(sql)
+    if 'preserve_message_body' not in existing:
+        db.execute("""CREATE TRIGGER preserve_message_body BEFORE UPDATE ON messages FOR EACH ROW
+            BEGIN IF NOT(new.body <=> old.body) OR new.sender_id<>old.sender_id
+                OR new.recipient_id<>old.recipient_id OR new.created_at<>old.created_at THEN
+                SIGNAL SQLSTATE '23000' SET MESSAGE_TEXT='message content is immutable';
+            END IF; END""")
+
+
 @contextmanager
 def write_transaction(db, lock):
-    enabled = loop is not None
-    if enabled:
-        db.executescript("CREATE TEMP TABLE IF NOT EXISTS events(uid,kind,subject,PRIMARY KEY(uid,kind,subject));" + "".join(TRIGGERS))
     with lock:
-        db.execute("BEGIN IMMEDIATE")
+        db.begin_write()
         try:
-            if enabled:
-                db.execute("DELETE FROM temp.events")
             yield
-            events = db.execute("SELECT * FROM temp.events").fetchall() if enabled else []
+            events = [tuple(row.values()) for row in db.execute(
+                'SELECT uid,kind,subject FROM realtime_events WHERE connection_id=CONNECTION_ID()')]
             db.commit()
         except BaseException:
             db.rollback()
@@ -126,7 +143,7 @@ def write_transaction(db, lock):
     try:
         publish(events)
     except Exception:
-        log.exception("Could not schedule committed inbox changes")
+        log.exception('Could not schedule committed inbox changes')
 
 
 def identity(digest, message_chat=None, admin_only=False):

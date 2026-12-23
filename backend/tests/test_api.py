@@ -594,6 +594,7 @@ def test_copy_recruitment_to_draft_preserves_source_and_copies_files(client):
 
 
 def test_existing_posts_receive_updated_at(tmp_path, monkeypatch):
+    from migrations.legacy_sqlite.db import connect, init_db
     path = tmp_path / "legacy.sqlite3"
     with sqlite3.connect(path) as db:
         db.execute("CREATE TABLE posts(id INTEGER PRIMARY KEY, created_at TEXT NOT NULL)")
@@ -1720,7 +1721,9 @@ def test_profile_academic_choices_and_rollover(client, monkeypatch):
     with connect() as db:
         # Reproduce a legacy literal grade and verify startup normalizes it only once.
         db.execute("UPDATE users SET year='大三' WHERE id=?", (uid,))
-        init_db()
+        db.commit()
+    init_db()
+    with connect() as db:
         assert db.execute("SELECT year FROM users WHERE id=?", (uid,)).fetchone()[0] == "2024"
     monkeypatch.setattr(academic, "academic_year", lambda day=None: 2027)
     init_db()

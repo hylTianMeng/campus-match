@@ -88,7 +88,7 @@ def seed_showcase(db):
     role_ids = {}
     for name, capacity, description, tags, accepting in [
         ("前端开发伙伴", 2, "使用 React / TypeScript 完成页面和移动端适配。", ["React", "TypeScript", "协作开发"], 1),
-        ("后端开发伙伴", 2, "参与 FastAPI 接口、SQLite 数据维护与权限验证。", ["Python", "FastAPI", "SQLite"], 1),
+        ("后端开发伙伴", 2, "参与 FastAPI 接口、MySQL 数据维护与权限验证。", ["Python", "FastAPI", "MySQL"], 1),
         ("产品与用户研究伙伴", 1, "整理需求、设计访谈问题并绘制简单流程图。", ["用户研究", "产品设计", "零基础友好"], 1),
         ("视觉设计伙伴（暂停接收）", 1, "负责界面视觉规范和展示材料，当前暂停接收新申请。", ["UI 设计", "视觉表达"], 0),
     ]:
@@ -157,9 +157,9 @@ def seed():
     db = connect()
     WRITE_LOCK.acquire()
     try:
-        db.execute("BEGIN IMMEDIATE")
+        db.begin_write()
         for name in CATEGORIES:
-            db.execute("INSERT OR IGNORE INTO categories(name) VALUES(?)", (name,))
+            db.insert_ignore("INSERT INTO categories(name) VALUES(?)", (name,))
         if db.execute("SELECT 1 FROM users").fetchone():
             # 幂等提权：无论新库还是老库，都确保开发库始终有管理员。
             db.execute("UPDATE users SET is_admin=1 WHERE email=?", (ADMIN_EMAIL,))

@@ -24,7 +24,6 @@ NAME = "严过关"
 @pytest.fixture
 def reg_client(tmp_path, monkeypatch):
     """全新临时库（无种子账号）+ 开发态直通（返回 dev_code）。"""
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "reg.sqlite3"))
     # SMTP_ENABLED 在 import 时被绑定，须同时覆盖两个模块的模块级常量，
     # 确保 register_request 返回 dev_code 且 send_code 不真正发信。
     monkeypatch.setattr(account_mod, "SMTP_ENABLED", False)

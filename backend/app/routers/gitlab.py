@@ -8,7 +8,7 @@
 
 import hmac
 import os
-import sqlite3
+from pymysql import IntegrityError
 import threading
 import time
 from urllib.parse import quote
@@ -165,10 +165,10 @@ def _link_or_create(db, email: str, username: str) -> tuple[object | None, bool]
     """按邮箱关联账号：已存在且未注销则直接返回，否则自动建号。
 
     并发下「查无 → 插入」可能撞上 ``users.email`` 唯一索引；捕获
-    ``sqlite3.IntegrityError`` 后重查，返回并发赢家（与注册确认同模式）。
+    ``IntegrityError`` 后重查，返回并发赢家（与注册确认同模式）。
 
     返回 ``(user, is_new)``：
-    - ``user`` 为账号行（sqlite3.Row），``None`` 表示邮箱对应账号已注销，应拒绝登录；
+    - ``user`` 为账号行（mapping），``None`` 表示邮箱对应账号已注销，应拒绝登录；
     - ``is_new=True`` 表示本次回调新建了账号，前端据此提示初始密码。
     """
     user = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
@@ -182,7 +182,7 @@ def _link_or_create(db, email: str, username: str) -> tuple[object | None, bool]
             "INSERT INTO users(email,password_hash,name,verified) VALUES(?,?,?,1)",
             (email, hash_password(DEFAULT_GITLAB_PASSWORD), name),
         ).lastrowid
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         user = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
         return (None, False) if (not user or user["deleted_at"]) else (user, False)
     return db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone(), True

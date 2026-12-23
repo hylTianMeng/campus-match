@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import sys
 import subprocess
 import time
 import urllib.error
@@ -59,6 +60,8 @@ def ready(url):
 
 def start():
     RUN.mkdir(exist_ok=True)
+    if (RUN / 'mysql/bin/mysqld').is_file():
+        run([sys.executable, str(ROOT / 'scripts/mysql_local.py'), 'start'], ROOT)
     (RUN / 'logs').mkdir(exist_ok=True)
     if not owned_pid('frontend'):
         run([str(NPM), 'run', 'build'], ROOT / 'frontend')

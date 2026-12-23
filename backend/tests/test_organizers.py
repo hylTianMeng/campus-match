@@ -3,7 +3,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from conftest import login
 from app.db import connect, init_db
-from app.organizer_service import manages_topic, migrate_organizers
+from app.organizer_service import manages_topic
+from migrations.legacy_sqlite.organizer_service import migrate_organizers
 
 
 def identity(client, name='chen', organization='课程教学团队'):
@@ -204,7 +205,7 @@ def test_reviewed_merge_preserves_target_and_moves_posts(client):
     assert detail['organization'] == target['organization'] and detail['certification'] == 'organizer'
     db = connect()
     assert db.execute('SELECT 1 FROM topic_aliases WHERE topic_id=? AND name=?', (target['id'], source['name'])).fetchone()
-    assert not db.execute('PRAGMA foreign_key_check').fetchall()
+    assert db.execute('SELECT @@foreign_key_checks').fetchone()[0] == 1
     db.close()
 
 

@@ -1,4 +1,4 @@
-"""Local E5 inference and the SQLite index of public recruitments."""
+"""Local E5 inference and the MySQL index of public recruitments."""
 
 import hashlib
 import json
@@ -11,11 +11,11 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
-from .db import DEFAULT_DB, WRITE_LOCK, connect
+from .db import WRITE_LOCK, connect
 from .recruitment_search import PUBLIC_RECRUITMENT
 
 LOGGER = logging.getLogger(__name__)
-DEFAULT_MODEL_DIR = DEFAULT_DB.parent / "semantic-model"
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[1] / "data" / "semantic-model"
 MODEL_BASE = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/ccc66d3/onnx"
 MODEL_FILES = ("tokenizer.json", "model.onnx")
 BATCH_SIZE = 16
@@ -23,18 +23,13 @@ MIN_SIMILARITY = 0.79
 REFRESH_SECONDS = 10
 
 PUBLIC_DOCUMENTS = f"""
-    SELECT p.id, json_array(
-        p.title, p.category, coalesce(t.name || ' ' || t.period, ''),
-        coalesce((SELECT group_concat(value, ' ') FROM json_each(p.tags)), ''),
-        coalesce((
-            SELECT group_concat(role_text, ' ') FROM (
-                SELECT r.name || ' ' || coalesce(
-                    (SELECT group_concat(value, ' ') FROM json_each(r.tags)), ''
-                ) AS role_text
-                FROM roles r WHERE r.post_id=p.id ORDER BY r.id
-            )
-        ), ''), substr(p.description, 1, 1000)
-    ) AS source
+    SELECT p.id, CAST(JSON_ARRAY(
+        p.title,p.category,coalesce(CONCAT(t.name,' ',t.period),''),
+        coalesce((SELECT GROUP_CONCAT(value SEPARATOR ' ') FROM JSON_TABLE(p.tags,'$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) tags),''),
+        coalesce((SELECT GROUP_CONCAT(CONCAT(r.name,' ',coalesce((
+            SELECT GROUP_CONCAT(value SEPARATOR ' ') FROM JSON_TABLE(r.tags,'$[*]' COLUMNS(value VARCHAR(5000) PATH '$')) tags),'')) ORDER BY r.id SEPARATOR ' ')
+            FROM roles r WHERE r.post_id=p.id),''), SUBSTRING(p.description,1,1000)
+    ) AS CHAR CHARACTER SET utf8mb4) AS source
     FROM posts p JOIN users u ON u.id=p.owner_id LEFT JOIN topics t ON t.id=p.topic_id
     WHERE {PUBLIC_RECRUITMENT}
 """
@@ -131,7 +126,7 @@ def refresh_index(embedder):
         pending = db.execute(
             f"""WITH documents AS ({PUBLIC_DOCUMENTS})
                 SELECT d.id,d.source FROM documents d LEFT JOIN post_embeddings e ON e.post_id=d.id
-                WHERE e.model_key IS NOT ? OR e.source IS NOT d.source""",
+                WHERE NOT(e.model_key <=> ?) OR NOT(e.source <=> d.source)""",
             (embedder.key,),
         ).fetchall()
         obsolete = db.execute(
@@ -151,12 +146,12 @@ def refresh_index(embedder):
 
     # Inference runs outside the write lock. Check the source again before publishing vectors.
     with WRITE_LOCK, closing(connect()) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+        db.begin_write()
         current = {row["id"]: row["source"] for row in db.execute(PUBLIC_DOCUMENTS)}
         db.executemany(
             """INSERT INTO post_embeddings(post_id,model_key,source,vector) VALUES(?,?,?,?)
-               ON CONFLICT(post_id) DO UPDATE SET
-               model_key=excluded.model_key,source=excluded.source,vector=excluded.vector""",
+               ON DUPLICATE KEY UPDATE
+               model_key=VALUES(model_key),source=VALUES(source),vector=VALUES(vector)""",
             (change for change in changes if current.get(change[0]) == change[2]),
         )
         db.execute(

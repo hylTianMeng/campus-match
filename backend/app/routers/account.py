@@ -1,7 +1,7 @@
 """Account management: register, campus verification, password reset, avatar, and self-deletion."""
 
 import secrets
-import sqlite3
+from pymysql import IntegrityError
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -121,7 +121,7 @@ def register_confirm(data: RegisterConfirm, response: Response, db=write_db):
             "INSERT INTO users(email,password_hash,name,verified) VALUES(?,?,?,1)",
             (email, hash_password(data.password), data.name),
         ).lastrowid
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "该邮箱已注册")
     user = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     start_session(db, response, user)
