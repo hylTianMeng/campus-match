@@ -191,6 +191,33 @@ test('discover shares homepage suggestions and exposes tags through filters', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
+test('selected tags stay below the wrapped tags and open picker', async ({ page }) => {
+  await page.route('**/api/categories', route => route.fulfill({ json: ['课程项目'] }));
+  await page.route('**/api/posts?*', route => route.fulfill({ json: [] }));
+  await page.route('**/api/post-tags', route => route.fulfill({
+    json: ['零基础友好', '用户研究', '数据可视化', '无障碍', '信息设计', 'React', 'Python'],
+  }));
+  await page.goto('/#/discover');
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  const tags = page.getByRole('group', { name: '相关标签筛选' });
+  const selected = page.getByRole('group', { name: '已选标签' });
+  await tags.getByRole('button', { name: '零基础友好' }).click();
+  await expect(selected).toBeVisible();
+
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await tags.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const tagBox = await tags.boundingBox();
+    expect((await selected.boundingBox())!.y).toBeGreaterThan(tagBox!.y + tagBox!.height);
+    await tags.getByRole('button', { name: '+ 指定标签' }).click();
+    await page.getByLabel('搜索要添加的小标签').fill('React');
+    await expect(page.getByRole('option', { name: /React/ })).toBeVisible();
+    const picker = await page.locator('#discover-tag-picker').boundingBox();
+    expect((await selected.boundingBox())!.y).toBeGreaterThan(picker!.y + picker!.height);
+    await tags.getByRole('button', { name: '收起' }).click();
+  }
+});
+
 test('discover appends pages and resets them when the sort changes', async ({ page }) => {
   await page.route('**/api/categories', (route) => route.fulfill({ json: ['课程项目'] }));
   await page.route('**/api/post-tags', (route) => route.fulfill({ json: [] }));

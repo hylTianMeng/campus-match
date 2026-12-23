@@ -123,12 +123,12 @@ function Notices() {
       <div className={'notice-list' + (data.data?.length === 0 ? ' chat-placeholder' : '')}>
         {data.data?.length === 0 && <h2>暂无系统通知</h2>}
         {data.data?.map((n) => (
-          <div className="row" key={n.id}>
+          <div className={n.is_read ? 'row' : 'row unread'} key={n.id}>
             <div className="grow">
               <h3>
-                {!n.is_read && <span className="num">新</span>} {n.body}
+                {!n.is_read && <span className="num">未读</span>} {n.body}
               </h3>
-              <p>{date(n.created_at)}</p>
+              <p><time dateTime={n.created_at}>{date(n.created_at)}</time></p>
             </div>
             <div className="actions">
               <NoticeLink notice={n} onRead={() => void mark(n.id)} />

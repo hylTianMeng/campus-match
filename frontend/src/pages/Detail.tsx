@@ -303,14 +303,12 @@ export function Detail() {
               <div>
                 <h3>{post.owner.name}</h3>
                 <p className="small">
-                  {post.owner.dept ? post.owner.dept + ' · ' + post.owner.year : '发布者'}
+                  {[post.owner.dept, post.owner.year].filter(Boolean).join(' · ') || '发布者'}
                 </p>
               </div>
             </div>
-            <p className="small" style={{ margin: '18px 0' }}>
-              {post.owner.bio}
-            </p>
-            <div className="actions">
+            {post.owner.bio && <p className="small" style={{ marginTop: 18 }}>{post.owner.bio}</p>}
+            <div className="actions" style={{ marginTop: 18 }}>
               <Link className="btn secondary" to={'/person/' + post.owner_id}>
                 查看主页
               </Link>
